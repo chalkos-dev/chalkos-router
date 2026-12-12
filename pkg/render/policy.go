@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,9 +34,10 @@ const (
 	// policyUnit names the Network that holds the rules and the unreachable defaults when no
 	// Network of the config matches lo.
 	policyUnit = "00-policy-routing"
-	// replyKind marks a connection's mark as the table of a NextHop that routes the connection's
-	// replies, not as the table of a rule that routed its first packet.
-	replyKind = 0x80000000
+	// connChose is set in the mark of a connection that the chain saw and no rule routed; its other
+	// bits are the table of the NextHop that routes its replies, or 0. A rule keeps its target's
+	// table, below the bit, as the mark of the connection it routes.
+	connChose = 0x80000000
 )
 
 // routeTarget is a table the PolicyRoute documents send traffic to, and the mark that sends it.
@@ -47,8 +49,9 @@ type routeTarget struct {
 // policyTargets gives each distinct table of the PolicyRoute documents' targets and of the NextHops
 // that route replies, sorted by number, its mark, (index+1)<<16; rules that name one table share
 // it. Other NextHops that no rule names take no mark. It refuses more than 255 tables, which the
-// mark's 8 bits cannot tell apart, naming the rule whose target is the 256th table, and a target's
-// table that a connection's mark of a NextHop that routes replies would take for its own.
+// mark's 8 bits cannot tell apart, naming the rule whose target is the 256th table, a table whose
+// highest bit, connChose, a connection's mark keeps for itself, and two NextHops that route the
+// replies on one link and family.
 func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error) {
 	tables := map[uint32]bool{}
 	// past and pastRule name the rule whose target is the 256th table, if any.
@@ -59,6 +62,9 @@ func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error)
 			if err != nil {
 				return nil, render.Within(fmt.Sprintf("PolicyRoute %s rule %d", p.Name, i+1), err)
 			}
+			if table&connChose != 0 {
+				return nil, refusals.Errorf("PolicyRoute", p.Name, fmt.Sprintf("spec.rules[%d].to", i), "the rule sends traffic to table %d, whose highest bit the connections' marks keep for themselves; send it to a table below 2147483648", table)
+			}
 			if !tables[table] && len(tables) == 255 && pastRule < 0 {
 				past, pastRule = p.Name, i
 			}
@@ -68,16 +74,19 @@ func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error)
 	if pastRule >= 0 {
 		return nil, refusals.Errorf("PolicyRoute", past, fmt.Sprintf("spec.rules[%d].to", pastRule), "the PolicyRoute documents send traffic to %d tables, more than the 255 their marks tell apart", len(tables))
 	}
+	replying := map[string]string{}
 	for _, h := range t.Hops {
 		if !h.RouteReplies {
 			continue
 		}
-		if h.Table&replyKind != 0 {
-			return nil, render.InternalErrorf("NextHop %s routes replies with table %d, whose highest bit marks a reply", h.Name, h.Table)
+		if h.Table&connChose != 0 {
+			return nil, refusals.Errorf("NextHop", h.Name, "spec.table", "the NextHop routes replies with table %d, whose highest bit the connections' marks keep for themselves; take a table below 2147483648", h.Table)
 		}
-		if tables[h.Table|replyKind] {
-			return nil, refusals.Errorf("NextHop", h.Name, "spec.table", "a PolicyRoute rule targets table %d, which a connection whose replies the NextHop routes keeps as its mark; give the rule another table", h.Table|replyKind)
+		on := h.Link + " " + family(h.Address)
+		if other, ok := replying[on]; ok {
+			return nil, refusals.Errorf("NextHop", h.Name, "spec.routeReplies", "NextHop %s routes the replies of the connections on %s of its family already; let one NextHop route them", other, h.Link)
 		}
+		replying[on] = h.Name
 		if !tables[h.Table] && len(tables) == 255 {
 			return nil, refusals.Errorf("NextHop", h.Name, "spec.routeReplies", "the PolicyRoute documents and the NextHops that route replies send traffic to more than the 255 tables their marks tell apart")
 		}
@@ -90,6 +99,14 @@ func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error)
 	return targets, nil
 }
 
+// family is the nfproto of an address.
+func family(a netip.Addr) string {
+	if a.Is6() {
+		return "ipv6"
+	}
+	return "ipv4"
+}
+
 // markOf is the mark of the table of a rule's target among the targets.
 func markOf(targets []routeTarget, table uint32) uint32 {
 	for _, t := range targets {
@@ -100,22 +117,25 @@ func markOf(targets []routeTarget, table uint32) uint32 {
 	return 0
 }
 
-// policyLines are the lines of the chain policy-routing: a packet another pass marked keeps its
-// mark; a packet of a connection whose first packet a rule routed takes that rule's target again,
-// as do the replies to a connection that came in on the link of a NextHop that routes replies; any
-// other packet of a connection past its first packet takes no mark; a packet to an address of the
-// router in the VRF of its link takes no mark; then each rule of each PolicyRoute document in order
-// marks the packets it matches with the mark of its target, keeps the target's table as the
-// connection's mark, and ends the chain, counting them; last, a connection that comes in on the
-// link of a NextHop that routes replies, and that no rule routed, keeps the NextHop's table with
-// replyKind set. A document's in matches the links themselves, as prerouting sees a packet from a
-// VRF's link first with the link, the pass whose mark the routing decision after the VRF's pass
-// keeps.
+// policyLines are the lines of the chain policy-routing. A packet another pass marked keeps its
+// mark. A packet of a connection whose first packet a rule routed takes that rule's target again
+// in the original direction, a reply to a connection that came in on the link of a NextHop that
+// routes replies takes the NextHop's, and other replies take no mark. A connection the chain saw
+// takes no mark past its first packets; one opened before the chain existed meets the rules once.
+// A new connection keeps connChose, with the table of the NextHop that routes the replies on its
+// link and family, if any. connChose is set only on a connection without a mark: prerouting sees
+// a packet from a VRF's link first with the link, then with the VRF's device, and the second pass
+// keeps the first pass's NextHop. A packet to an address of the router in the VRF of its link takes
+// no mark; the line follows the NextHops' replies, as a port forward's packets are still to an
+// address of the router before DNAT. Then each rule of each PolicyRoute document in order marks
+// the packets it matches with the mark of its target, keeps the target's table as the connection's
+// mark, and ends the chain, counting them. A document's in matches the links themselves, the pass
+// whose mark the routing decision after the VRF's pass keeps.
 //
 // The connection's mark is the target's table, not its packet mark, which a delivery that adds or
 // removes a target renumbers: a connection keeps its table, and one whose table no rule targets
 // any longer takes the main table. Nothing else on the router marks connections.
-//
+
 // The kernel puts the local routes of a VRF's links and device into the VRF's table, where the
 // rule of the local table at priority 0 does not see them, and a mark's rule at 900 would send
 // the packet past the VRF's rule at 1000. fib without iif looks the address up in the table of
@@ -123,13 +143,14 @@ func markOf(targets []routeTarget, table uint32) uint32 {
 // would find local only an address of that very link.
 func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 	lines := []string{fmt.Sprintf("meta mark & 0x%08x != 0 return", policyMarkMask)}
-	var originals, replies []string
+	var originals, replies, replying []string
 	for _, t := range f.targets {
 		originals = append(originals, fmt.Sprintf("0x%08x : 0x%08x", t.table, t.mark))
 	}
 	for _, h := range f.tables.Hops {
 		if h.RouteReplies {
-			replies = append(replies, fmt.Sprintf("0x%08x : 0x%08x", h.Table|replyKind, markOf(f.targets, h.Table)))
+			replies = append(replies, fmt.Sprintf("0x%08x : 0x%08x", h.Table|connChose, markOf(f.targets, h.Table)))
+			replying = append(replying, fmt.Sprintf("meta nfproto %s iifname %q counter ct mark set 0x%08x comment %q", family(h.Address), h.Link, h.Table|connChose, h.Name+" replies"))
 		}
 	}
 	if len(originals) > 0 {
@@ -138,7 +159,12 @@ func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 	if len(replies) > 0 {
 		lines = append(lines, "ct direction reply meta mark set ct mark map { "+strings.Join(replies, ", ")+" } return")
 	}
-	lines = append(lines, "ct state != new return", "fib daddr type local return")
+	lines = append(lines,
+		"ct direction reply return",
+		"ct state != new ct mark != 0 return",
+		fmt.Sprintf("ct mark 0 ct mark set 0x%08x", connChose))
+	lines = append(lines, replying...)
+	lines = append(lines, "fib daddr type local return")
 	for _, p := range d.PolicyRoutes {
 		head, err := f.policyHead(p)
 		if err != nil {
@@ -160,16 +186,6 @@ func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 				lines = append(lines, joinWords(head, m, set))
 			}
 		}
-	}
-	for _, h := range f.tables.Hops {
-		if !h.RouteReplies {
-			continue
-		}
-		family := "ipv4"
-		if h.Address.Is6() {
-			family = "ipv6"
-		}
-		lines = append(lines, fmt.Sprintf("meta nfproto %s iifname %q counter ct mark set 0x%08x comment %q", family, h.Link, h.Table|replyKind, h.Name+" replies"))
 	}
 	return lines, nil
 }

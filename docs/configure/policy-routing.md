@@ -288,7 +288,6 @@ each `PolicyRoute` and `NextHop` rule's refusal with the document that gets it:
 | `NextHop/wanb4: spec.table: the table is that of VRF transit; give the NextHop a table of its own` | Take a table that no VRF uses. |
 | `NextHop/wanb4: spec.interface: the interface is lo, which no next hop is on; name the link the next hop is on` | Name the link the next hop is on in `interface`. |
 | `NextHop/wanb6: spec.address: the next hop ::ffff:198.51.100.130 is no unicast address of a router, or is an IPv4-mapped IPv6 address; give the router's address, an IPv4 one as IPv4` | Give the next hop's unicast address, an IPv4 address as IPv4. |
-| `NextHop/wanb4: spec: the NextHop routes replies, whose connections keep its table with the highest bit set; give it a table below 2147483648` | Take a table below 2147483648. |
 
 Name a VRF's links in `in.interfaces`, not the VRF's device, and keep NAT64 links, `n64-<name>`,
 out of `in`: no check compares `in` with the VRFs' devices or the NAT64s' links.
@@ -308,7 +307,9 @@ delivery, and `chalkctl` prints it after `the config is refused:`:
 | `Network/00-policy-routing: metadata.name: Network 00-policy-routing takes the name of the policy routing's unit; rename the document` | Rename the `Network`. |
 | `PolicyRoute/servers: spec.rules[3].to: the PolicyRoute documents send traffic to 256 tables, more than the 255 their marks tell apart` | Send the traffic to fewer tables. The refusal names the rule whose target is the 256th table, in the order of the documents and their rules. |
 | `NextHop/wanb4: spec.routeReplies: the PolicyRoute documents and the NextHops that route replies send traffic to more than the 255 tables their marks tell apart` | Send the traffic to fewer tables, or route fewer next hops' replies. |
-| `NextHop/wanb4: spec.table: a PolicyRoute rule targets table 2147483848, which a connection whose replies the NextHop routes keeps as its mark; give the rule another table` | Give the rule's `table` target another number. |
+| `PolicyRoute/lan: spec.rules[0].to: the rule sends traffic to table 2147483848, whose highest bit the connections' marks keep for themselves; send it to a table below 2147483648` | Take a table below 2147483648, or a VRF whose table is. |
+| `NextHop/wanb4: spec.table: the NextHop routes replies with table 2147483848, whose highest bit the connections' marks keep for themselves; take a table below 2147483648` | Take a table below 2147483648. |
+| `NextHop/wanb4b: spec.routeReplies: NextHop wanb4 routes the replies of the connections on wanb0 of its family already; let one NextHop route them` | Set `routeReplies` on one `NextHop` of each link and family. |
 
 The router writes the kernel's rules into the `Network` that networkd applies to `lo`. A
 `Network` that matches `lo` by a glob together with other links, such as `Name=*`, would carry

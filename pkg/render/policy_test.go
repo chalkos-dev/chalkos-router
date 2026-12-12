@@ -76,11 +76,21 @@ func TestPolicyRouteRefusals(t *testing.T) {
 			d["NextHop"] = []any{routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 200, "routeReplies": true}`)}
 			return d
 		}(), "NextHop/b4: spec.routeReplies: the PolicyRoute documents and the NextHops that route replies send traffic to more than the 255 tables their marks tell apart"},
+		"two NextHops that route the replies on one link": {func() map[string][]any {
+			d := policyDocs0(t)
+			d["NextHop"] = []any{
+				routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 200, "routeReplies": true}`),
+				routerDoc(t, "NextHop", "b6", `{"address": "2001:db8:b::2", "interface": "wanb0", "table": 201, "routeReplies": true}`),
+				routerDoc(t, "NextHop", "c4", `{"address": "198.51.100.131", "interface": "wanb0", "table": 202, "routeReplies": true}`),
+			}
+			return d
+		}(), "NextHop/c4: spec.routeReplies: NextHop b4 routes the replies of the connections on wanb0 of its family already; let one NextHop route them"},
+		"a rule's table with the highest bit": {policyDocs(t, "a", `{"rules": [{"match": {"dscp": [46]}, "to": {"table": 2147483848}}]}`), "PolicyRoute/a: spec.rules[0].to: the rule sends traffic to table 2147483848, whose highest bit the connections' marks keep for themselves; send it to a table below 2147483648"},
 		"a NextHop's table of replies with the highest bit": {func() map[string][]any {
 			d := policyDocs0(t)
 			d["NextHop"] = []any{routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 2147483848, "routeReplies": true}`)}
 			return d
-		}(), "internal error: NextHop b4 routes replies with table 2147483848, whose highest bit marks a reply"},
+		}(), "NextHop/b4: spec.table: the NextHop routes replies with table 2147483848, whose highest bit the connections' marks keep for themselves; take a table below 2147483648"},
 	} {
 		t.Run(name, func(t *testing.T) { refused(t, nft, c.docs, c.want) })
 	}
@@ -104,7 +114,9 @@ func TestPolicyRouteChain(t *testing.T) {
 		"\tchain policy-routing {\n\t\ttype filter hook prerouting priority mangle + 20; policy accept;\n" +
 			"\t\tmeta mark & 0x00ff0000 != 0 return\n" +
 			"\t\tct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000 } return\n" +
-			"\t\tct state != new return\n" +
+			"\t\tct direction reply return\n" +
+			"\t\tct state != new ct mark != 0 return\n" +
+			"\t\tct mark 0 ct mark set 0x80000000\n" +
 			"\t\tfib daddr type local return\n" +
 			"\t\tip dscp { 46 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 ct mark set 0x000000c8 return comment \"a 1\"\n" +
 			"\t\tip saddr { 192.0.2.0/24 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 ct mark set 0x00000064 return comment \"a 2\"\n" +
@@ -233,24 +245,23 @@ func TestPolicyRouteUnits(t *testing.T) {
 	}
 }
 
-// A NextHop that routes replies has a mark, also without a rule that names it: the chain marks a
-// new connection that comes in on its link, of its family, with its table and the reply kind, and
-// gives the replies of such a connection its mark. A rule's target table that such a connection's
-// mark would take is refused.
+// A NextHop that routes replies has a mark, also without a rule that names it: the chain gives a
+// new connection that comes in on its link, of its family, its table with connChose, before the
+// line of the router's addresses, which a port forward's packets are to, and gives the replies of
+// such a connection its mark.
 func TestPolicyRouteReplies(t *testing.T) {
 	docs := policyDocs0(t)
 	docs["NextHop"] = []any{routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 200, "routeReplies": true}`)}
 	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
-	for _, want := range []string{
-		"\t\tct direction original meta mark set ct mark map { 0x000000c8 : 0x00010000 } return\n" +
-			"\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 } return\n" +
-			"\t\tct state != new return\n" +
-			"\t\tfib daddr type local return\n" +
-			"\t\tmeta nfproto ipv4 iifname \"wanb0\" counter ct mark set 0x800000c8 comment \"b4 replies\"\n\t}\n",
-	} {
-		if !strings.Contains(ruleset, want) {
-			t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
-		}
+	want := "\t\tct direction original meta mark set ct mark map { 0x000000c8 : 0x00010000 } return\n" +
+		"\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 } return\n" +
+		"\t\tct direction reply return\n" +
+		"\t\tct state != new ct mark != 0 return\n" +
+		"\t\tct mark 0 ct mark set 0x80000000\n" +
+		"\t\tmeta nfproto ipv4 iifname \"wanb0\" counter ct mark set 0x800000c8 comment \"b4 replies\"\n" +
+		"\t\tfib daddr type local return\n\t}\n"
+	if !strings.Contains(ruleset, want) {
+		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
 	}
 	units, err := unitFiles(t, []string{"router-networkd", networkFixture}, docs)
 	if err != nil {
@@ -259,7 +270,4 @@ func TestPolicyRouteReplies(t *testing.T) {
 	if lo := units["00-policy-routing.network"]; !strings.Contains(lo, "FirewallMark=0x10000/0xff0000\n") || !strings.Contains(lo, "Table=200\n") {
 		t.Errorf("the rule of the NextHop's mark:\n%s", lo)
 	}
-
-	docs["PolicyRoute"] = []any{routerDoc(t, "PolicyRoute", "far", `{"rules": [{"match": {"dscp": [46]}, "to": {"table": 2147483848}}]}`)}
-	refused(t, []string{"router-nftables", "50000"}, docs, "a PolicyRoute rule targets table 2147483848, which a connection whose replies the NextHop routes keeps as its mark")
 }
