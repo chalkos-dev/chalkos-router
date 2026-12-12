@@ -24,7 +24,7 @@ table inet router {
 		iifname != { "transit" } ct mark != 0 return
 		ct state != new ct mark != 0 return
 		ct mark 0 ct mark set 0x80000000
-		meta nfproto ipv4 iifname "wanb0" counter ct mark set 0x800000c8 comment "wanb4 replies"
+		meta nfproto ipv4 iifname { "wanb0" } counter ct mark set 0x800000c8 comment "wanb4 replies"
 		fib daddr type local return
 		iifname { "lan0", "lan1" } ip daddr { 192.0.2.0/24 } counter meta mark set meta mark & 0xff00ffff | 0x00040000 ct mark set 0x000000fe return comment "lan 1"
 		iifname { "lan0", "lan1" } ip6 daddr { 2001:db8:1::/64, 2001:db8:2::/64 } counter meta mark set meta mark & 0xff00ffff | 0x00040000 ct mark set 0x000000fe return comment "lan 1"

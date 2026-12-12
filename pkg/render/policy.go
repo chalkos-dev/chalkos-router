@@ -40,10 +40,12 @@ const (
 	connChose = 0x80000000
 )
 
-// routeTarget is a table the PolicyRoute documents send traffic to, and the mark that sends it.
+// routeTarget is a table the PolicyRoute documents or a NextHop's replies send traffic to, the mark
+// that sends it, and whether a rule targets it.
 type routeTarget struct {
 	table uint32
 	mark  uint32
+	ruled bool
 }
 
 // policyTargets gives each distinct table of the PolicyRoute documents' targets and of the NextHops
@@ -53,6 +55,7 @@ type routeTarget struct {
 // highest bit, connChose, a connection's mark keeps for itself, and two NextHops that route the
 // replies on one link and family.
 func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error) {
+	// tables tells whether a rule targets each table.
 	tables := map[uint32]bool{}
 	// past and pastRule name the rule whose target is the 256th table, if any.
 	past, pastRule := "", -1
@@ -87,14 +90,16 @@ func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error)
 			return nil, refusals.Errorf("NextHop", h.Name, "spec.routeReplies", "NextHop %s routes the replies of the connections on %s of its family already; let one NextHop route them", other, h.Link)
 		}
 		replying[on] = h.Name
-		if !tables[h.Table] && len(tables) == 255 {
-			return nil, refusals.Errorf("NextHop", h.Name, "spec.routeReplies", "the PolicyRoute documents and the NextHops that route replies send traffic to more than the 255 tables their marks tell apart")
+		if _, ok := tables[h.Table]; !ok {
+			if len(tables) == 255 {
+				return nil, refusals.Errorf("NextHop", h.Name, "spec.routeReplies", "the PolicyRoute documents and the NextHops that route replies send traffic to more than the 255 tables their marks tell apart")
+			}
+			tables[h.Table] = false
 		}
-		tables[h.Table] = true
 	}
 	targets := make([]routeTarget, 0, len(tables))
 	for i, table := range slices.Sorted(maps.Keys(tables)) {
-		targets = append(targets, routeTarget{table: table, mark: uint32(i+1) << policyMarkShift})
+		targets = append(targets, routeTarget{table: table, mark: uint32(i+1) << policyMarkShift, ruled: tables[table]})
 	}
 	return targets, nil
 }
@@ -132,12 +137,11 @@ func markOf(targets []routeTarget, table uint32) uint32 {
 // order marks the packets it matches with the mark of its target, keeps the target's table as the
 // connection's mark, and ends the chain, counting them. A document's in matches the links
 // themselves, the pass whose mark the routing decision after the VRF's pass keeps.
-
 //
 // The connection's mark is the target's table, not its packet mark, which a delivery that adds or
 // removes a target renumbers: a connection keeps its table, and one whose table no rule targets
 // any longer takes the main table. Nothing else on the router marks connections.
-
+//
 // The kernel puts the local routes of a VRF's links and device into the VRF's table, where the
 // rule of the local table at priority 0 does not see them, and a mark's rule at 900 would send
 // the packet past the VRF's rule at 1000. fib without iif looks the address up in the table of
@@ -147,11 +151,13 @@ func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 	lines := []string{fmt.Sprintf("meta mark & 0x%08x != 0 return", policyMarkMask)}
 	var originals, replying []string
 	for _, t := range f.targets {
-		originals = append(originals, fmt.Sprintf("0x%08x : 0x%08x", t.table, t.mark))
+		if t.ruled {
+			originals = append(originals, fmt.Sprintf("0x%08x : 0x%08x", t.table, t.mark))
+		}
 	}
 	for _, h := range f.tables.Hops {
 		if h.RouteReplies {
-			replying = append(replying, fmt.Sprintf("meta nfproto %s iifname %q counter ct mark set 0x%08x comment %q", family(h.Address), h.Link, h.Table|connChose, h.Name+" replies"))
+			replying = append(replying, fmt.Sprintf("meta nfproto %s iifname %s counter ct mark set 0x%08x comment %q", family(h.Address), interfaceSet(f.withDevices([]string{h.Link})), h.Table|connChose, h.Name+" replies"))
 		}
 	}
 	if len(originals) > 0 {

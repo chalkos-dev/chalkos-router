@@ -167,8 +167,9 @@ spec: {address: 198.51.100.130, interface: wanb0, table: 200, routeReplies: true
 ```
 
 A connection that a rule routes keeps the rule's target instead. Set it on an uplink alone: the
-replies to a host on `wanb0` itself would go through the next hop too. Each connection keeps the
-path of its first packet, see
+replies to a host on `wanb0` itself would go through the next hop too. The router's own replies
+need a route to the client in the main table as well. Each connection keeps the path of its first
+packet, see
 [Policy routing on a router](../how-it-works/policy-routing.md#a-connection-keeps-the-path-of-its-first-packet).
 
 ## Send traffic to another table

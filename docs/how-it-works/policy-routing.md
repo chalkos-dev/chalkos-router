@@ -21,7 +21,7 @@ chain policy-routing {
 	iifname != { "transit" } ct mark != 0 return
 	ct state != new ct mark != 0 return
 	ct mark 0 ct mark set 0x80000000
-	meta nfproto ipv4 iifname "wanb0" counter ct mark set 0x800000c8 comment "wanb4 replies"
+	meta nfproto ipv4 iifname { "wanb0" } counter ct mark set 0x800000c8 comment "wanb4 replies"
 	fib daddr type local return
 	iifname { "lan0", "lan1" } ip daddr { 192.0.2.0/24 } counter meta mark set meta mark & 0xff00ffff | 0x00040000 ct mark set 0x000000fe return comment "lan 1"
 	iifname { "lan0", "lan1" } ip6 daddr { 2001:db8:1::/64, 2001:db8:2::/64 } counter meta mark set meta mark & 0xff00ffff | 0x00040000 ct mark set 0x000000fe return comment "lan 1"
@@ -78,18 +78,20 @@ device, meets the rules again while conntrack calls the connection new, until it
 
 The connection's mark is the table, not the packet's mark. A delivery that adds or removes a
 target can renumber the marks, but a connection keeps its table, and one whose table no rule
-targets any longer takes the main table. A delivery that changes the rules routes the connections
-that start after it. The highest bit is the chain's, so a rule's target table stays below
-2147483648, and the renderer refuses a higher one.
+targets any longer takes the main table. A table that moves to another next hop takes its open
+connections along. A delivery that changes the rules routes the connections that start after it.
+The highest bit is the chain's, so a rule's target table stays below 2147483648, and the renderer
+refuses a higher one.
 
 ## Replies leave through the next hop they came in by
 
 A `NextHop` with `routeReplies: true`, as the example's `wanb4`, sends the replies to the
 connections that come in on its link through itself, not by the main table. The line `meta
-nfproto ipv4 iifname "wanb0" ... ct mark set 0x800000c8` gives such a connection, of the next
-hop's family, the next hop's table with the highest bit. The third line gives its forwarded
-replies the next hop's mark, `0x00020000`, and the route chain `policy-replies` the router's own,
-such as those of a WireGuard endpoint or SSH on `wanb0`:
+nfproto ipv4 iifname { "wanb0" } ... ct mark set 0x800000c8` gives such a connection, of the next
+hop's family, the next hop's table with the highest bit. The set holds the devices of the link's
+virtual routers too, which the packets to a virtual address come in through. The third line gives
+its forwarded replies the next hop's mark, `0x00020000`, and the route chain `policy-replies` the
+router's own, such as those of a WireGuard endpoint or SSH on `wanb0`:
 
 ```nft
 chain policy-replies {
@@ -271,7 +273,9 @@ Connections keep their tables across the reload.
   reload in the same delivery, in no set order. While they reload, a packet may take another
   target's table or the main table.
 - The rules see the forwarded traffic and the traffic to the router in prerouting. The router's
-  own traffic takes no policy, except its replies through a `NextHop` that routes replies.
+  own traffic takes no policy, except its replies through a `NextHop` that routes replies. Those
+  need a route to the client in the main table too: the kernel looks one up before
+  `policy-replies` marks them, and without one the router's service does not answer.
 - A delivery that changes the rules routes the connections that start after it. A connection
   already open keeps its path until conntrack forgets it.
 - A rule matches the first packet of a connection, never its replies.
