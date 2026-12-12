@@ -172,8 +172,8 @@ spec:
 The router sends an echo request to each address every second. Once none answered for 5 seconds
 in a row, it adds two throw routes to the table, which send the lookup on to the main table; once
 one answered for 5 seconds in a row, it removes them. Every policy that names the next hop falls
-back alike. Connections through the next hop move to the main table and back, so those that
-source NAT translated on its link break.
+back alike; traffic from a VRF's link takes the VRF's table. Connections through the next hop
+move to the main table and back, so those that source NAT translated on its link break.
 
 The main table routes each probe address through its next hop, for every sender, so the probes
 leave through the next hop while its table falls back too. Give a probe up to four addresses of

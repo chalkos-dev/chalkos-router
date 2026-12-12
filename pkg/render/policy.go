@@ -188,8 +188,9 @@ func (f *firewall) policyMatches(r derive.PolicyRule) ([]string, error) {
 	return out, nil
 }
 
-// withPolicyRoutes is docs with the kernel's rules of the PolicyRoute targets and every NextHop
-// table's unreachable defaults in the Network of lo, and each NextHop's default route in its link's
+// withPolicyRoutes is docs with the kernel's rules of the PolicyRoute targets, every NextHop
+// table's unreachable defaults and an unreachable route of each probe address in the Network of lo,
+// and each NextHop's default route and the routes of its probe addresses through it in its link's
 // Network. A NextHop that no rule names gets its table too, so the units do not depend on the
 // rules. A Network that matches lo or the link alone by Name= takes them; without one for lo, a
 // Network 00-policy-routing holds them. It refuses a NextHop link no Network matches, a Network
@@ -237,6 +238,15 @@ func withPolicyRoutes(d derive.Model, docs map[string]any) (map[string]any, erro
 	}
 	for _, h := range tables.Hops {
 		unreachable = append(unreachable, unreachableDefaults(h.Table)...)
+		// A probe address loses its route through the next hop while the link is down; this keeps
+		// its probes from answering through another uplink then.
+		for _, a := range h.Probes {
+			unreachable = append(unreachable, map[string]any{
+				"type":        "unreachable",
+				"destination": netip.PrefixFrom(a, a.BitLen()).String(),
+				"metric":      json.Number(vrfDefaultMetric),
+			})
+		}
 	}
 	lo, err := loNetwork(units)
 	if err != nil {

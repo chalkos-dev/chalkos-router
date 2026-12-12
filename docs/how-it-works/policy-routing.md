@@ -203,11 +203,14 @@ The output `router-probe` lists the `NextHop` documents with a probe, and `route
 sends an echo request to each of their addresses every second over a raw ICMP socket. The main
 table routes each probe address through its next hop, by a route networkd adds in the `Network`
 of the next hop's link, so the probes leave through the next hop whatever its table holds.
+While the link is down and that route is gone, an unreachable route of the address in the
+`Network` of `lo` keeps the probes from answering through another uplink.
 
 Once none of a next hop's addresses answered in 5 rounds in a row, the unit adds throw routes of
 `0.0.0.0/1` and `128.0.0.0/1`, or `::/1` and `8000::/1`, of protocol 66 to the next hop's table.
 They are longer than its default routes, so the lookup takes them first and goes on with the
-rules after the table's, which end in the main table. Once an address answered in 5 rounds in a
+rules after the table's, which end in the main table. Traffic from a VRF's link meets the VRF's
+rule first and takes the VRF's table, as it would without the policy. Once an address answered in 5 rounds in a
 row, the unit removes them. networkd keeps routes it did not add, as router images turn
 `ManageForeignRoutes=` off, and a link that goes down takes no throw route along, as it has no
 device.
