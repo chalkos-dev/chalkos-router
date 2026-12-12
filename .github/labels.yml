@@ -17,13 +17,16 @@
   color: "ededed"
   description: A merged release pull request whose release release-please has tagged
 # The end-to-end checks of nix/e2e.nix, which CI runs on a pull request with their label: e2e runs
-# them all, and e2e:<check> one.
+# them all, and e2e:<check> one; e2e:container runs the container test, which runs Docker.
 - name: e2e
   color: "5319e7"
   description: Runs every end-to-end check
 - name: "e2e:router-pair"
   color: "5319e7"
   description: Runs the end-to-end check router-pair, TestRouterPair
+- name: "e2e:container"
+  color: "5319e7"
+  description: Runs the container test, the containerlab example's routers and client in Docker
 # The VM checks of nix/checks, which CI runs on a pull request with their label: vm runs them all,
 # and vm:<check> one.
 - name: vm

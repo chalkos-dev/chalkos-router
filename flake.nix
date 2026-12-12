@@ -85,9 +85,25 @@
         images = builtins.filter (i: i.platform != "container") imageList;
       };
 
-      # nix run .#govulncheck: chalkos's govulncheck, with the Go release chalkos's go.mod names,
-      # which go.mod here follows; it checks the Go code of the working directory.
-      apps.${system}.govulncheck = chalkos.apps.${system}.govulncheck;
+      apps.${system} = {
+        # nix run .#govulncheck: chalkos's govulncheck, with the Go release chalkos's go.mod names,
+        # which go.mod here follows; it checks the Go code of the working directory.
+        govulncheck = chalkos.apps.${system}.govulncheck;
+        # nix run .#container-test: the containerlab example's routers and client in Docker,
+        # nix/container-test.nix.
+        container-test = {
+          type = "app";
+          program = pkgs.lib.getExe (
+            import ./nix/container-test.nix {
+              inherit pkgs chalkos-router;
+              inherit (pkgs) lib;
+              inherit (chalkos.packages.${system}) chalkctl;
+              image = images.router-container;
+            }
+          );
+          meta.description = "Run the containerlab example's routers and client as containers of router-container in Docker";
+        };
+      };
 
       # nix flake check: the image's tests, the Go tests, the lint and the strict docs build.
       checks.${system} =
