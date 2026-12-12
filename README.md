@@ -24,11 +24,13 @@ from `examples/homelab`.
 ## Releases
 
 release-please cuts the releases from the Conventional Commits on main. Each release pushes the
-images `router-kvm`, `router-kvm-disk` (a KubeVirt containerDisk of `router-kvm`) and
-`router-metal` to `ghcr.io/chalkos-dev/chalkos-router`, and lists their digests in the release
-notes. cosign signs all three, and each carries a provenance attestation. `router-kvm` and
-`router-metal` also carry an SBOM attestation; `router-kvm-disk` holds the same image as
-`router-kvm`, whose SBOM describes it. Verify an image with:
+images `router-kvm`, `router-kvm-disk` (a KubeVirt containerDisk of `router-kvm`),
+`router-metal` and `router-container` (a runnable OCI image for containerlab and Docker) to
+`ghcr.io/chalkos-dev/chalkos-router`, and lists their digests in the release notes. cosign signs
+all four, and `router-container`'s contract, which the image carries as an OCI referrer. Each image
+carries a provenance attestation, and all but `router-kvm-disk` an SBOM attestation;
+`router-kvm-disk` holds the same image as `router-kvm`, whose SBOM describes it. Verify an image
+with:
 
 ```sh
 cosign verify ghcr.io/chalkos-dev/chalkos-router/router-kvm:<tag> \

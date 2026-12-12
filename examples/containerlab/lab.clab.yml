@@ -1,8 +1,9 @@
 # A containerlab topology of two routers that share the LAN's gateway over VRRP and a client on
 # the LAN, the Linux bridge lab-lan, which the host provides. Each node runs unprivileged from the
 # state chalkctl node state wrote to state/<node>, with its VAR in var/<node>, a directory root
-# owns. Replace the image's tag with the one docker load printed. docs/operate/containers.md
-# walks through it.
+# owns. Replace the image's tag with the one docker load printed, or name a released image's
+# reference, ghcr.io/chalkos-dev/chalkos-router/router-container:<tag>@sha256:<digest>, as
+# chalkos.yaml does. docs/operate/containers.md walks through it.
 name: router-lab
 topology:
   defaults:

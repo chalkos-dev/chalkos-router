@@ -55,27 +55,25 @@ with it, as [Operations and diagnostics](operations.md) lists.
 
 ## Published images
 
-Each release pushes three images to `ghcr.io/chalkos-dev/chalkos-router`:
+Each release pushes four images to `ghcr.io/chalkos-dev/chalkos-router`:
 
 | Image | What it is |
 | --- | --- |
 | `router-kvm` | the router image for KVM virtual machines, every feature on |
 | `router-kvm-disk` | `router-kvm`'s raw disk as a KubeVirt containerDisk, for a virtual machine's DataVolume |
 | `router-metal` | the router image for amd64 machines, every feature on |
+| `router-container` | the router image of the container platform, a runnable OCI image for containerlab and Docker, with its contract as an OCI referrer |
 
-cosign signs all three, and each carries a provenance attestation. `router-kvm` and
-`router-metal` carry an SBOM attestation too. `router-kvm-disk` carries none of its own: it holds
-the same image as `router-kvm`, whose SBOM describes it. The release notes list each image's
-digest, and the release's assets hold the SBOMs of `router-kvm` and `router-metal` with their
-checksums and signatures.
+cosign signs all four, and `router-container`'s contract too. Each image carries a provenance
+attestation. `router-kvm`, `router-metal` and `router-container` carry an SBOM attestation too.
+`router-kvm-disk` carries none of its own: it holds the same image as `router-kvm`, whose SBOM
+describes it. The release notes list each image's digest and the digest of `router-container`'s
+contract, and the release's assets hold the images' SBOMs with their checksums and signatures.
+[Run routers in containers](../operate/containers.md#use-a-released-image) runs
+`router-container` from its reference.
 
-Releases do not publish `router-container`, the router image of the container platform, yet. The
-flake builds it: `nix build github:chalkos-dev/chalkos-router/<tag>#router-container` of a release
-tag gives its OCI image and its image directory, as [Run routers in
-containers](../operate/containers.md#build-and-load-the-image) describes.
-
-The published images carry no Bootstrap CA, so in maintenance mode they accept any client until
-they are installed. They are not signed for Secure Boot either: whoever enrols Secure Boot keys
-signs them with [`chalkbuild sign`](https://chalkos.dev/build/sign-images/). A site that wants its
+The published node images carry no Bootstrap CA, so in maintenance mode they accept any client
+until they are installed. They are not signed for Secure Boot either: whoever enrols Secure Boot
+keys signs them with [`chalkbuild sign`](https://chalkos.dev/build/sign-images/). A site that wants its
 own Bootstrap CA in the images builds them from `chalkos-router.nixosModules.router`, as the
 [quick start](../get-started/quick-start.md) does.

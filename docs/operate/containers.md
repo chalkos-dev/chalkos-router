@@ -17,11 +17,11 @@ each `docker run` option is for, and which operations chalkd refuses. Here, the 
 `examples/containerlab` runs two routers, `r1` and `r2`, that share an IPv6-only LAN's gateway over
 VRRP and run a NAT64, and a `client` on the LAN that reaches IPv4 hosts through them.
 
-In short:
+In short, with the image built from the flake:
 
 ```sh
 nix build .#router-container
-./result/oci | docker load
+./result/stream | docker load
 chalkctl node state r1 --out state/r1
 sudo containerlab deploy -t lab.clab.yml
 chalkctl status r1
@@ -84,19 +84,73 @@ does not depend on that:
 sudo modprobe -a nf_tables nf_nat macvlan tun vrf
 ```
 
-## Build and load the image
+## Get the image
 
-The flake of chalkos-router builds `router-container` beside `router-kvm` and `router-metal`.
-Releases do not publish it yet, so build it from the flake, at a release's tag `<tag>` for a
-released version:
+Each release publishes `router-container` to `ghcr.io/chalkos-dev/chalkos-router/router-container`,
+and the flake of chalkos-router builds it beside `router-kvm` and `router-metal`. The lab below
+builds it, so that it runs the image of your checkout. A released image needs no Nix: Docker and
+containerlab pull it, and chalkctl reads its contract from the registry.
+
+### Use a released image
+
+The release notes list the image's reference with its tag and digest:
+
+```text
+ghcr.io/chalkos-dev/chalkos-router/router-container:<tag>@sha256:<digest>
+```
+
+In the registry, the image carries its contract as an OCI referrer of the runnable image. The
+contract holds the image's metadata and schemas, which chalkctl checks the nodes' configs against.
+The runnable image pins the contract by digest, so one reference serves both chalkctl and the
+container runtime. Name it as the image's `oci` source in the cluster files:
+
+```yaml title="chalkos.yaml"
+spec:
+  images:
+    router-container:
+      source: {oci: "ghcr.io/chalkos-dev/chalkos-router/router-container:<tag>@sha256:<digest>"}
+```
+
+`chalkctl validate` and `chalkctl node state` then read the contract from the registry. Name the
+same reference as the image that runs: `image` in `lab.clab.yml`, or the last argument of
+`docker run`. A router needs `SYS_ADMIN`, `NET_ADMIN` and `/dev/net/tun`, for TAYGA. With r1's
+state from [Write the nodes' state](#write-the-nodes-state):
+
+```sh
+IMAGE=ghcr.io/chalkos-dev/chalkos-router/router-container:<tag>@sha256:<digest>
+docker run -d --name r1 --hostname r1 --cgroupns=private --tty --read-only \
+  --cap-add SYS_ADMIN --cap-add NET_ADMIN --device /dev/net/tun \
+  --tmpfs /run:nosuid,nodev,noexec --tmpfs /tmp:nosuid,nodev,noexec \
+  -v "$PWD/state/r1:/state" -v r1-var:/var \
+  -p 127.0.0.1:50101:50000 "$IMAGE"
+```
+
+Pin the image by digest in both places. chalkctl resolves a tag once per command and Docker at
+each pull, so a tag that moved in between gives the container another image than the one
+`chalkctl node state` wrote the config for.
+
+The release signs both the runnable image and its contract with cosign. The release notes list the
+contract's digest below the images. Verify each:
+
+```sh
+for digest in <digest> <contract digest>; do
+  cosign verify ghcr.io/chalkos-dev/chalkos-router/router-container@sha256:$digest \
+    --certificate-identity https://github.com/chalkos-dev/chalkos-router/.github/workflows/release.yml@refs/heads/main \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+done
+```
+
+### Build the image yourself
+
+Build the image from the flake, at a release's tag `<tag>` or from your checkout:
 
 ```sh
 nix build github:chalkos-dev/chalkos-router/<tag>#router-container -o images/router-container
 ```
 
-The build gives both parts of the image: `oci`, a program that writes the runnable OCI image for
-`docker load`, and `image`, the image directory that chalkctl reads. To run routers of your own
-image, add an entry of the `container` platform to your flake's `mkImages`:
+The build gives both parts of the image: `stream`, a program that writes the runnable OCI image
+for `docker load`, and `image`, the image directory that chalkctl reads. To run routers of your
+own image, add an entry of the `container` platform to your flake's `mkImages`:
 
 ```nix
 images = chalkos.lib.mkImages {
@@ -114,7 +168,7 @@ Build it, or the flake's own as above, and load its OCI image into Docker:
 
 ```sh
 nix build .#router-container -o images/router-container
-./images/router-container/oci | docker load
+./images/router-container/stream | docker load
 ```
 
 ```text
@@ -124,10 +178,25 @@ Loaded image: chalkos/router-container:d09089e1d842
 `images/router-container/image` is the image directory that the cluster files name. The tag is
 the first 12 characters of the image's root hash.
 
+To run your build from a registry instead, as a release does, push its OCI layout, which holds the
+runnable image and its contract. The image's `oci` attribute builds it, and
+[`chalkbuild push`](https://chalkos.dev/build/publish-images/#container-images) attaches the
+contract as the runnable image's referrer:
+
+```sh
+nix build .#router-container.oci -o oci/router-container
+chalkbuild push oci/router-container localhost:5000/router-container:dev
+```
+
+The push prints the reference by digest, which the cluster files' `oci` source and Docker then
+name.
+
 ## Write the nodes' config
 
 The lab's cluster files name the three nodes and the address where each container publishes
-chalkd's port on the host:
+chalkd's port on the host. They take the image built above from its directory; for a released
+image, name its reference as the `oci` source instead, as in
+[Use a released image](#use-a-released-image):
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -255,7 +324,8 @@ client: wrote an installed state for image router-container (container, root has
 
 ## Deploy the lab with containerlab
 
-`lab.clab.yml` runs the three nodes unprivileged and joins their `eth1` on the bridge `lab-lan`:
+`lab.clab.yml` runs the three nodes unprivileged and joins their `eth1` on the bridge `lab-lan`.
+Its `image` is the tag `docker load` printed, or a released image's reference:
 
 ```yaml title="lab.clab.yml"
 name: router-lab
