@@ -307,8 +307,8 @@ Connections keep their tables across the reload.
   router's connection or reply fails.
 - The router's own connection that a rule sends through a link of a VRF with `conntrackZone` is
   tracked in zone 0, and its replies come back in the VRF's zone, where they match no connection.
-  The renderer refuses a `vrf` target of such a VRF in a document from `local`; a `NextHop` or
-  `table` target through such a link passes.
+  The renderer refuses such a VRF, or a `NextHop` on its link, as a target of a document from
+  `local`; a `table` target through such a link passes.
 - A delivery that changes the rules routes the connections that start after it. A connection
   already open keeps its path until conntrack forgets it.
 - A rule matches the first packet of a connection, never its replies.

@@ -89,7 +89,13 @@ func TestPolicyRouteRefusals(t *testing.T) {
 			d := policyDocs0(t, "a", `{"in": {"zone": "local"}, `+dscp+`}`)
 			d["VRF"] = []any{routerDoc(t, "VRF", "transit", `{"table": 100, "interfaces": ["vt0"], "conntrackZone": 7}`)}
 			return d
-		}(), "PolicyRoute/a: spec.rules[0].to: the router's own traffic to VRF transit would be tracked outside the VRF's conntrack zone 7, which its replies come back in; send it to a VRF without conntrackZone"},
+		}(), "PolicyRoute/a: spec.rules[0].to: the router's own traffic to VRF transit would be tracked outside the VRF's conntrack zone 7, which its replies come back in; send it to a target outside a VRF with conntrackZone"},
+		"the router's own traffic to a NextHop on a link of a VRF with a conntrack zone": {func() map[string][]any {
+			d := policyDocs0(t, "a", `{"in": {"zone": "local"}, "rules": [{"match": {"dscp": [46]}, "to": {"nextHop": "t4"}}]}`)
+			d["VRF"] = []any{routerDoc(t, "VRF", "transit", `{"table": 100, "interfaces": ["vt0"], "conntrackZone": 7}`)}
+			d["NextHop"] = []any{hopDoc(t, "t4", "203.0.113.2", "vt0", 300)}
+			return d
+		}(), "PolicyRoute/a: spec.rules[0].to: the router's own traffic to VRF transit would be tracked outside the VRF's conntrack zone 7, which its replies come back in; send it to a target outside a VRF with conntrackZone"},
 		"a rule's table with the highest bit": {policyDocs(t, "a", `{"rules": [{"match": {"dscp": [46]}, "to": {"table": 2147483848}}]}`), "PolicyRoute/a: spec.rules[0].to: the rule sends traffic to table 2147483848, whose highest bit the connections' marks keep for themselves; send it to a table below 2147483648"},
 		"a NextHop's table of replies with the highest bit": {func() map[string][]any {
 			d := policyDocs0(t)
