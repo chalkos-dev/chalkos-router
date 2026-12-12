@@ -30,8 +30,9 @@ func nextHopRoute(hop string) string {
 // The firewall's renderer refuses more than 255 tables, which its marks cannot tell apart. It
 // guards, with an internal error, values that would add syntax to the ruleset, a zone of no link,
 // whose empty set nftables would not load, a rule of no target, a NextHop the input lacks, a
-// NextHop's address of a zone and table 0, should a document bypass the schemas, the rules, the
-// reference check and the validator router.
+// NextHop's address of a zone, table 0 and the reply bit in the table of a NextHop that routes
+// replies, should a document bypass the schemas, the rules, the reference check and the validator
+// router.
 func TestPolicyRouteRefusals(t *testing.T) {
 	nft := []string{"router-nftables", "50000"}
 	dscp := `"rules": [{"match": {"dscp": [46]}, "to": {"vrf": "transit"}}]`
@@ -66,13 +67,37 @@ func TestPolicyRouteRefusals(t *testing.T) {
 			}
 			return policyDocs(t, "a", `{"rules": [`+strings.Join(rules, ", ")+`]}`)
 		}(), "PolicyRoute/a: spec.rules[255].to: the PolicyRoute documents send traffic to 256 tables, more than the 255 their marks tell apart"},
+		"a 256th table of replies": {func() map[string][]any {
+			var rules []string
+			for i := range 255 {
+				rules = append(rules, `{"match": {"dscp": [46]}, "to": {"table": `+strconv.Itoa(1000+i)+`}}`)
+			}
+			d := policyDocs(t, "a", `{"rules": [`+strings.Join(rules, ", ")+`]}`)
+			d["NextHop"] = []any{routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 200, "routeReplies": true}`)}
+			return d
+		}(), "NextHop/b4: spec.routeReplies: the PolicyRoute documents and the NextHops that route replies send traffic to more than the 255 tables their marks tell apart"},
+		"two NextHops that route the replies on one link": {func() map[string][]any {
+			d := policyDocs0(t)
+			d["NextHop"] = []any{
+				routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 200, "routeReplies": true}`),
+				routerDoc(t, "NextHop", "b6", `{"address": "2001:db8:b::2", "interface": "wanb0", "table": 201, "routeReplies": true}`),
+				routerDoc(t, "NextHop", "c4", `{"address": "198.51.100.131", "interface": "wanb0", "table": 202, "routeReplies": true}`),
+			}
+			return d
+		}(), "NextHop/c4: spec.routeReplies: NextHop b4 routes the replies of the connections on wanb0 of its family already; let one NextHop route them"},
+		"a rule's table with the highest bit": {policyDocs(t, "a", `{"rules": [{"match": {"dscp": [46]}, "to": {"table": 2147483848}}]}`), "PolicyRoute/a: spec.rules[0].to: the rule sends traffic to table 2147483848, whose highest bit the connections' marks keep for themselves; send it to a table below 2147483648"},
+		"a NextHop's table of replies with the highest bit": {func() map[string][]any {
+			d := policyDocs0(t)
+			d["NextHop"] = []any{routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 2147483848, "routeReplies": true}`)}
+			return d
+		}(), "NextHop/b4: spec.table: the NextHop routes replies with table 2147483848, whose highest bit the connections' marks keep for themselves; take a table below 2147483648"},
 	} {
 		t.Run(name, func(t *testing.T) { refused(t, nft, c.docs, c.want) })
 	}
 }
 
-// The chain policy-routing keeps a mark another pass set and leaves a packet to an address of the
-// router unmarked, and each rule marks with its target table's mark, (index+1)<<16 in the order
+// The chain policy-routing keeps a mark another pass set, gives a connection's later packets its
+// target again or no mark, and leaves a packet to an address of the router unmarked, and each rule marks with its target table's mark, (index+1)<<16 in the order
 // of the tables, rules of one table alike: two documents' rules that name one NextHop share its
 // mark, and a NextHop no rule names takes none. A NextHop of IPv4 marks IPv4 alone. The VRFs'
 // devices accept a marked packet in the reverse-path filter, and a ruleset without PolicyRoute
@@ -88,10 +113,15 @@ func TestPolicyRouteChain(t *testing.T) {
 			"\t\tiifname { \"transit\" } meta mark & 0x00ff0000 != 0 accept\n\t\tmeta nfproto ipv4 udp sport",
 		"\tchain policy-routing {\n\t\ttype filter hook prerouting priority mangle + 20; policy accept;\n" +
 			"\t\tmeta mark & 0x00ff0000 != 0 return\n" +
+			"\t\tct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000 } return\n" +
+			"\t\tct direction reply return\n" +
+			"\t\tiifname != { \"transit\" } ct mark != 0 return\n" +
+			"\t\tct status confirmed ct mark != 0 return\n" +
+			"\t\tct mark 0 ct mark set 0x80000000\n" +
 			"\t\tfib daddr type local return\n" +
-			"\t\tip dscp { 46 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 return comment \"a 1\"\n" +
-			"\t\tip saddr { 192.0.2.0/24 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 return comment \"a 2\"\n" +
-			"\t\tiifname { \"lan0\" } ip dscp { 10 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 return comment \"b 1\"\n\t}\n",
+			"\t\tip dscp { 46 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 ct mark set 0x000000c8 return comment \"a 1\"\n" +
+			"\t\tip saddr { 192.0.2.0/24 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 ct mark set 0x00000064 return comment \"a 2\"\n" +
+			"\t\tiifname { \"lan0\" } ip dscp { 10 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 ct mark set 0x000000c8 return comment \"b 1\"\n\t}\n",
 	} {
 		if !strings.Contains(ruleset, want) {
 			t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
@@ -213,5 +243,39 @@ func TestPolicyRouteUnits(t *testing.T) {
 	delete(docs, "NextHop")
 	if got := units(); strings.Contains(got, "RoutingPolicyRule") || strings.Contains(got, "Gateway=") || strings.Contains(got, "Table=200") {
 		t.Errorf("the units without PolicyRoute and NextHop documents:\n%s", got)
+	}
+}
+
+// A NextHop that routes replies has a mark, also without a rule that names it: the chain gives a
+// new connection that comes in on its link or the link's virtual routers, of its family, its table
+// with connChose, before the line of the router's addresses, which a port forward's packets are to,
+// and gives the replies of such a connection its mark, the router's own in the route chain
+// policy-replies. No rule targets its table, so the original direction restores no mark.
+func TestPolicyRouteReplies(t *testing.T) {
+	docs := policyDocs0(t)
+	docs["NextHop"] = []any{routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 200, "routeReplies": true}`)}
+	units, err := unitFiles(t, []string{"router-networkd", networkFixture}, docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lo := units["00-policy-routing.network"]; !strings.Contains(lo, "FirewallMark=0x10000/0xff0000\n") || !strings.Contains(lo, "Table=200\n") {
+		t.Errorf("the rule of the NextHop's mark:\n%s", lo)
+	}
+	docs["Network"][1] = doc(t, "Network", "21-wanb", `{"match": {"name": "wanb0"}, "network": {"address": ["198.51.100.2/24"]}}`)
+	docs["VRRP"] = []any{routerDoc(t, "VRRP", "wanb", vrrpSpec("wanb0", 7, 100, true, `"198.51.100.1/24"`))}
+	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
+	want := "\t\tmeta mark & 0x00ff0000 != 0 return\n" +
+		"\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 } return\n" +
+		"\t\tct direction reply return\n" +
+		"\t\tiifname != { \"transit\" } ct mark != 0 return\n" +
+		"\t\tct status confirmed ct mark != 0 return\n" +
+		"\t\tct mark 0 ct mark set 0x80000000\n" +
+		"\t\tmeta nfproto ipv4 iifname { \"wanb0\", \"vrrp4-7\" } counter ct mark set 0x800000c8 comment \"b4 replies\"\n" +
+		"\t\tfib daddr type local return\n\t}\n"
+	if !strings.Contains(ruleset, "\tchain policy-replies {\n\t\ttype route hook output priority mangle; policy accept;\n\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 }\n\t}\n") {
+		t.Errorf("the ruleset lacks the chain policy-replies:\n%s", ruleset)
+	}
+	if !strings.Contains(ruleset, want) {
+		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
 	}
 }

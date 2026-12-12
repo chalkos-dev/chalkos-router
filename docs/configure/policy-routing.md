@@ -153,6 +153,25 @@ The router still keeps one table 200 with one route through `198.51.100.130`, an
 kernel that sends the mark of table 200 there. To move both policies to another router, change
 the address of `wanb4` alone.
 
+### Answer through the next hop
+
+`21-wanb` has no gateway, so the replies to a connection that comes in on `wanb0`, such as to a
+port the firewall forwards to a server or to a service on the router, would leave through
+`wana0`. `routeReplies: true` sends them back through `wanb4`:
+
+```yaml
+apiVersion: router.chalkos.dev/v1alpha1
+kind: NextHop
+metadata: {name: wanb4}
+spec: {address: 198.51.100.130, interface: wanb0, table: 200, routeReplies: true}
+```
+
+A connection that a rule routes keeps the rule's target instead. Set it on an uplink alone: the
+replies to a host on `wanb0` itself would go through the next hop too. The router's own replies
+need a route to the client in the main table as well. Each connection keeps the path of its first
+packet, see
+[Policy routing on a router](../how-it-works/policy-routing.md#a-connection-keeps-the-path-of-its-first-packet).
+
 ## Send traffic to another table
 
 `to: {table: <number>}` sends the traffic to a table you fill yourself, with `[Route] Table=` in a
@@ -288,6 +307,10 @@ delivery, and `chalkctl` prints it after `the config is refused:`:
 | `Network/99-all: spec.match.name: Network 99-all matches lo and other links, which would take its policy routing too; give lo a Network of its own` | Add a `Network` of `Name=lo` that sorts before `99-all`. |
 | `Network/00-policy-routing: metadata.name: Network 00-policy-routing takes the name of the policy routing's unit; rename the document` | Rename the `Network`. |
 | `PolicyRoute/servers: spec.rules[3].to: the PolicyRoute documents send traffic to 256 tables, more than the 255 their marks tell apart` | Send the traffic to fewer tables. The refusal names the rule whose target is the 256th table, in the order of the documents and their rules. |
+| `NextHop/wanb4: spec.routeReplies: the PolicyRoute documents and the NextHops that route replies send traffic to more than the 255 tables their marks tell apart` | Send the traffic to fewer tables, or route fewer next hops' replies. |
+| `PolicyRoute/lan: spec.rules[0].to: the rule sends traffic to table 2147483848, whose highest bit the connections' marks keep for themselves; send it to a table below 2147483648` | Take a table below 2147483648, or a VRF whose table is. |
+| `NextHop/wanb4: spec.table: the NextHop routes replies with table 2147483848, whose highest bit the connections' marks keep for themselves; take a table below 2147483648` | Take a table below 2147483648. |
+| `NextHop/wanb4b: spec.routeReplies: NextHop wanb4 routes the replies of the connections on wanb0 of its family already; let one NextHop route them` | Set `routeReplies` on one `NextHop` of each link and family. |
 
 The router writes the kernel's rules into the `Network` that networkd applies to `lo`. A
 `Network` that matches `lo` by a glob together with other links, such as `Name=*`, would carry
