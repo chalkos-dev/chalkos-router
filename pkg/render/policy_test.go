@@ -247,32 +247,35 @@ func TestPolicyRouteUnits(t *testing.T) {
 }
 
 // A NextHop that routes replies has a mark, also without a rule that names it: the chain gives a
-// new connection that comes in on its link, of its family, its table with connChose, before the
-// line of the router's addresses, which a port forward's packets are to, and gives the replies of
-// such a connection its mark, the router's own in the route chain policy-replies.
+// new connection that comes in on its link or the link's virtual routers, of its family, its table
+// with connChose, before the line of the router's addresses, which a port forward's packets are to,
+// and gives the replies of such a connection its mark, the router's own in the route chain
+// policy-replies. No rule targets its table, so the original direction restores no mark.
 func TestPolicyRouteReplies(t *testing.T) {
 	docs := policyDocs0(t)
 	docs["NextHop"] = []any{routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 200, "routeReplies": true}`)}
-	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
-	want := "\t\tct direction original meta mark set ct mark map { 0x000000c8 : 0x00010000 } return\n" +
-		"\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 } return\n" +
-		"\t\tct direction reply return\n" +
-		"\t\tiifname != { \"transit\" } ct mark != 0 return\n" +
-		"\t\tct state != new ct mark != 0 return\n" +
-		"\t\tct mark 0 ct mark set 0x80000000\n" +
-		"\t\tmeta nfproto ipv4 iifname \"wanb0\" counter ct mark set 0x800000c8 comment \"b4 replies\"\n" +
-		"\t\tfib daddr type local return\n\t}\n"
-	if !strings.Contains(ruleset, "\tchain policy-replies {\n\t\ttype route hook output priority mangle; policy accept;\n\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 }\n\t}\n") {
-		t.Errorf("the ruleset lacks the chain policy-replies:\n%s", ruleset)
-	}
-	if !strings.Contains(ruleset, want) {
-		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
-	}
 	units, err := unitFiles(t, []string{"router-networkd", networkFixture}, docs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if lo := units["00-policy-routing.network"]; !strings.Contains(lo, "FirewallMark=0x10000/0xff0000\n") || !strings.Contains(lo, "Table=200\n") {
 		t.Errorf("the rule of the NextHop's mark:\n%s", lo)
+	}
+	docs["Network"][1] = doc(t, "Network", "21-wanb", `{"match": {"name": "wanb0"}, "network": {"address": ["198.51.100.2/24"]}}`)
+	docs["VRRP"] = []any{routerDoc(t, "VRRP", "wanb", vrrpSpec("wanb0", 7, 100, true, `"198.51.100.1/24"`))}
+	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
+	want := "\t\tmeta mark & 0x00ff0000 != 0 return\n" +
+		"\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 } return\n" +
+		"\t\tct direction reply return\n" +
+		"\t\tiifname != { \"transit\" } ct mark != 0 return\n" +
+		"\t\tct state != new ct mark != 0 return\n" +
+		"\t\tct mark 0 ct mark set 0x80000000\n" +
+		"\t\tmeta nfproto ipv4 iifname { \"wanb0\", \"vrrp4-7\" } counter ct mark set 0x800000c8 comment \"b4 replies\"\n" +
+		"\t\tfib daddr type local return\n\t}\n"
+	if !strings.Contains(ruleset, "\tchain policy-replies {\n\t\ttype route hook output priority mangle; policy accept;\n\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 }\n\t}\n") {
+		t.Errorf("the ruleset lacks the chain policy-replies:\n%s", ruleset)
+	}
+	if !strings.Contains(ruleset, want) {
+		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
 	}
 }
