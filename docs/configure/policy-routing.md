@@ -153,6 +153,43 @@ The router still keeps one table 200 with one route through `198.51.100.130`, an
 kernel that sends the mark of table 200 there. To move both policies to another router, change
 the address of `wanb4` alone.
 
+### Fall back when a next hop stops answering
+
+A `probe` names hosts beyond the next hop that answer echo requests. While none of them answers,
+the next hop's table sends its traffic on to the main table, here out of `wana0`:
+
+```yaml
+apiVersion: router.chalkos.dev/v1alpha1
+kind: NextHop
+metadata: {name: wanb4}
+spec:
+  address: 198.51.100.130
+  interface: wanb0
+  table: 200
+  probe: {addresses: [198.18.0.53]}
+```
+
+The router sends an echo request to each address every second. Once none answered for 5 seconds
+in a row, it adds two throw routes to the table, which send the lookup on to the main table; once
+one answered for 5 seconds in a row, it removes them. Every policy that names the next hop falls
+back alike; traffic from a VRF's link takes the VRF's table. Connections through the next hop
+move to the main table and back, so those that source NAT translated on its link break.
+
+The main table routes each probe address through its next hop, for every sender, so the probes
+leave through the next hop while its table falls back too. Give a probe up to four addresses of
+the next hop's family, beyond the link, that no other `NextHop` probes. A next hop on a VRF's link
+takes no probe.
+
+The journal of `router-probe.service` says when a next hop goes down or comes back:
+
+```sh
+chalkctl logs r1 --unit=router-probe.service
+```
+
+```text
+chalkos-router: next hop wanb4 is down: none of its probe addresses answered in 5 rounds
+```
+
 ## Send traffic to another table
 
 `to: {table: <number>}` sends the traffic to a table you fill yourself, with `[Route] Table=` in a
@@ -270,6 +307,9 @@ each `PolicyRoute` and `NextHop` rule's refusal with the document that gets it:
 | `NextHop/wanb4: spec.table: the table is that of VRF transit; give the NextHop a table of its own` | Take a table that no VRF uses. |
 | `NextHop/wanb4: spec.interface: the interface is lo, which no next hop is on; name the link the next hop is on` | Name the link the next hop is on in `interface`. |
 | `NextHop/wanb6: spec.address: the next hop ::ffff:198.51.100.130 is no unicast address of a router, or is an IPv4-mapped IPv6 address; give the router's address, an IPv4 one as IPv4` | Give the next hop's unicast address, an IPv4 address as IPv4. |
+| `NextHop/wanb4: spec: the probe address 2001:db8:ffff::53 is not of the next hop's family; give addresses of ipv4` | Probe addresses of the next hop's family. |
+| `NextHop/wanb4: spec.probe: the probe address 169.254.0.1 is no unicast address beyond the link; give a host's address that answers echo requests` | Probe a host beyond the link. |
+| `NextHop/wanb4, NextHop/wanc4: spec.probe.addresses[0] "198.18.0.53" is not unique; give each address to one NextHop, whose link it is routed through` | Give each probe address to one `NextHop`. |
 
 Name a VRF's links in `in.interfaces`, not the VRF's device, and keep NAT64 links, `n64-<name>`,
 out of `in`: no check compares `in` with the VRFs' devices or the NAT64s' links.
@@ -287,6 +327,7 @@ delivery, and `chalkctl` prints it after `the config is refused:`:
 | `Network/00-nic: spec.match: Network 00-nic may match lo by other [Match] keys; name lo in a Network that its Name= alone matches` | Add a `Network` of `Name=lo` that sorts before `00-nic`. A `00-nic` without `Name=` may instead sort after `00-policy-routing`. |
 | `Network/99-all: spec.match.name: Network 99-all matches lo and other links, which would take its policy routing too; give lo a Network of its own` | Add a `Network` of `Name=lo` that sorts before `99-all`. |
 | `Network/00-policy-routing: metadata.name: Network 00-policy-routing takes the name of the policy routing's unit; rename the document` | Rename the `Network`. |
+| `NextHop/t4: spec.probe: NextHop t4 probes through vt0, which is in VRF transit, whose table the probes' routes would go into; probe next hops on links outside the VRFs` | Drop the probe. |
 | `PolicyRoute/servers: spec.rules[3].to: the PolicyRoute documents send traffic to 256 tables, more than the 255 their marks tell apart` | Send the traffic to fewer tables. The refusal names the rule whose target is the 256th table, in the order of the documents and their rules. |
 
 The router writes the kernel's rules into the `Network` that networkd applies to `lo`. A

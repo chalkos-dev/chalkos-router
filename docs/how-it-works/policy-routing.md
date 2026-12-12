@@ -197,6 +197,31 @@ lookup ends at the unreachable default, and the kernel drops the packet instead 
 the main table. A `table` target gets no unreachable default, so a destination its table has no
 route to takes the route it would take without the policy.
 
+## A probed next hop falls back to the main table
+
+The output `router-probe` lists the `NextHop` documents with a probe, and `router-probe.service`
+sends an echo request to each of their addresses every second over a raw ICMP socket. The main
+table routes each probe address through its next hop, by a route networkd adds in the `Network`
+of the next hop's link, so the probes leave through the next hop whatever its table holds.
+While the link is down and that route is gone, an unreachable route of the address in the
+`Network` of `lo` keeps the probes from answering through another uplink.
+
+Once none of a next hop's addresses answered in 5 rounds in a row, the unit adds throw routes of
+`0.0.0.0/1` and `128.0.0.0/1`, or `::/1` and `8000::/1`, of protocol 66 to the next hop's table.
+They are longer than its default routes, so the lookup takes them first and goes on with the rules
+after the table's, which end in the main table. Traffic from a VRF's link meets the VRF's rule first
+and takes the VRF's table, as it would without the policy. Once an address answered in 5 rounds in a
+row, the unit removes them. It applies each next hop's state every second, so throw routes that
+networkd removed while it configured a link, as it does on images without BGP, whose
+`ManageForeignRoutes=` stays on, come back, and stray ones go. A link that goes down takes no throw
+route along, as it has no device.
+
+The unit removes the throw routes of every table when it starts and takes each next hop as up, so
+after a restart a next hop that does not answer drops its traffic for 5 seconds before it falls
+back again. A delivery that changes the output restarts the unit, and one without a probed next
+hop starts it once to remove the throw routes. The diagnostic `routes` shows them with
+`"protocol":"probe"`.
+
 ## A delivery reloads the firewall and networkd
 
 The outputs `router-nftables` and `networkd` both read the `PolicyRoute` and `NextHop`

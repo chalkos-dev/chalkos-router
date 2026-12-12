@@ -14,11 +14,11 @@ import (
 var tables = map[string]uint32{"default": 253, "main": 254, "local": 255}
 
 // protocols are the route protocols the kernel names, as iproute2 does, nat64, the protocol of the
-// routes of the router's NAT64 prefixes, and dhcp-pd, that of the prefixes its DHCPv6 servers
-// delegate.
+// routes of the router's NAT64 prefixes, dhcp-pd, that of the prefixes its DHCPv6 servers
+// delegate, and probe, that of the routes that divert a probed next hop's table.
 var protocols = map[uint8]string{
 	1: "redirect", 2: "kernel", 3: "boot", 4: "static", 8: "gated", 9: "ra", 10: "mrt", 11: "zebra", 12: "bird",
-	13: "dnrouted", 14: "xorp", 15: "ntk", 16: "dhcp", 17: "mrouted", 18: "keepalived", 42: "babel", 64: "nat64", 65: "dhcp-pd",
+	13: "dnrouted", 14: "xorp", 15: "ntk", 16: "dhcp", 17: "mrouted", 18: "keepalived", 42: "babel", 64: "nat64", 65: "dhcp-pd", 66: "probe",
 	99: "openr", 186: "bgp", 187: "isis", 188: "ospf", 189: "rip", 192: "eigrp",
 }
 

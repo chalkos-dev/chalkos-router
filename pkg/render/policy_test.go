@@ -215,3 +215,58 @@ func TestPolicyRouteUnits(t *testing.T) {
 		t.Errorf("the units without PolicyRoute and NextHop documents:\n%s", got)
 	}
 }
+
+// probedHop is a NextHop document with a probe of the addresses.
+func probedHop(t *testing.T, name, address, link string, table int, probes ...string) any {
+	t.Helper()
+	b, _ := json.Marshal(map[string]any{"address": address, "interface": link, "table": table, "probe": map[string]any{"addresses": probes}})
+	return routerDoc(t, "NextHop", name, string(b))
+}
+
+// A NextHop's probe addresses take routes through the next hop in the main table of its link's
+// Network and an unreachable route in the Network of lo, and the output router-probe lists the probed NextHops by table, with no file without
+// one. A probe on a link of a VRF is refused, as its routes would go into the VRF's table.
+func TestNextHopProbe(t *testing.T) {
+	docs := policyDocs(t, "a", nextHopRoute("b4"))
+	docs["NextHop"] = []any{
+		probedHop(t, "b6", "2001:db8:b::2", "wanb0", 201, "2001:db8:ffff::53"),
+		probedHop(t, "b4", "198.51.100.130", "wanb0", 200, "192.0.2.53", "192.0.2.54"),
+		hopDoc(t, "spare", "198.51.100.131", "wanb0", 150),
+	}
+	units := renderedFiles(t, []string{"router-networkd", networkFixture}, inputOf(t, docs))
+	routes := "[Route]\nDestination=192.0.2.53/32\nGateway=198.51.100.130\n\n[Route]\nDestination=192.0.2.54/32\nGateway=198.51.100.130\n\n"
+	if !strings.Contains(units, "[Route]\nGateway=198.51.100.130\nTable=200\n\n"+routes) ||
+		!strings.Contains(units, "[Route]\nDestination=2001:db8:ffff::53/128\nGateway=2001:db8:b::2\n") ||
+		strings.Count(units, "Destination=192.0.2.53/32\nGateway") != 1 {
+		t.Errorf("the units of probed NextHops:\n%s", units)
+	}
+	want := `[
+  {
+    "name": "b4",
+    "table": 200,
+    "addresses": [
+      "192.0.2.53",
+      "192.0.2.54"
+    ]
+  },
+  {
+    "name": "b6",
+    "table": 201,
+    "addresses": [
+      "2001:db8:ffff::53"
+    ]
+  }
+]
+`
+	if got := renderedFiles(t, []string{"router-probe"}, inputOf(t, docs)); got != "# probe.json\n"+want {
+		t.Errorf("router-probe:\n%s\nwant\n%s", got, want)
+	}
+	if got := renderedFiles(t, []string{"router-probe"}, inputOf(t, policyDocs(t))); got != "" {
+		t.Errorf("router-probe without a probe:\n%s", got)
+	}
+	if !strings.Contains(units, "[Route]\nDestination=192.0.2.53/32\nMetric=4278198272\nType=unreachable\n") {
+		t.Errorf("the units lack the unreachable route of a probe address:\n%s", units)
+	}
+	docs["NextHop"] = []any{probedHop(t, "b4", "203.0.113.2", "vt0", 200, "192.0.2.53")}
+	refused(t, []string{"router-networkd", networkFixture}, docs, "NextHop/b4: spec.probe: NextHop b4 probes through vt0, which is in VRF transit, whose table the probes' routes would go into; probe next hops on links outside the VRFs")
+}

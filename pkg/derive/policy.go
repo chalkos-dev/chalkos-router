@@ -7,12 +7,14 @@ import (
 	"slices"
 )
 
-// NextHop is a NextHop document, its address parsed.
+// NextHop is a NextHop document, its addresses parsed.
 type NextHop struct {
 	Name    string
 	Address netip.Addr
 	Link    string
 	Table   uint32
+	// Probes are the addresses of the NextHop's probe; none without one.
+	Probes []netip.Addr
 }
 
 // PolicyTables are the tables a PolicyRoute rule's target names: VRFs, the VRF documents' by
@@ -35,6 +37,9 @@ func (d Model) PolicyTables() (PolicyTables, error) {
 			return t, render.InternalErrorf("NextHop %s: table 0 is no table", h.Name)
 		}
 		hop := NextHop{Name: h.Name, Address: h.Spec.Address, Link: h.Spec.Interface, Table: h.Spec.Table}
+		if h.Spec.Probe != nil {
+			hop.Probes = h.Spec.Probe.Addresses
+		}
 		t.NextHops[h.Name] = hop
 		t.Hops = append(t.Hops, hop)
 	}
