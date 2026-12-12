@@ -50,21 +50,30 @@ func (Divert) Restore(table uint32, v6 bool) error {
 }
 
 // Reset removes the throw routes from every table.
-func (d Divert) Reset() error {
+func (Divert) Reset() error {
 	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
-		routes, err := ProtocolRoutes(family, DivertProtocol)
+		routes, err := thrown(family)
 		if err != nil {
 			return err
 		}
-		tables := map[uint32]bool{}
 		for _, r := range routes {
-			tables[r.Table] = true
-		}
-		for t := range tables {
-			if err := d.Restore(t, family == netlink.FAMILY_V6); err != nil {
-				return err
+			if err := netlink.RouteDel(&r); err != nil && !errors.Is(err, unix.ESRCH) {
+				return fmt.Errorf("remove the throw route to %v from table %d: %w", r.Dst, r.Table, err)
 			}
 		}
 	}
 	return nil
+}
+
+// thrown lists the routes of DivertProtocol of the family in every table, again while the kernel
+// interrupts the dump, whose routes may then be incomplete.
+func thrown(family int) ([]netlink.Route, error) {
+	filter := &netlink.Route{Table: unix.RT_TABLE_UNSPEC, Protocol: DivertProtocol}
+	for range 5 {
+		routes, err := netlink.RouteListFiltered(family, filter, netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
+		if !errors.Is(err, netlink.ErrDumpInterrupted) {
+			return routes, err
+		}
+	}
+	return nil, errors.New("list the throw routes: the kernel interrupted each of 5 dumps")
 }

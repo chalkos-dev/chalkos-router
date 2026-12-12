@@ -33,20 +33,24 @@ func (s *script) Ping(_ context.Context, _ []netip.Addr, _ time.Duration) (map[n
 	return answered, nil
 }
 
-// kernel records the calls, as "divert 200 v6", "restore 200 v4" and "reset", and fails the
-// calls that fail holds, once each.
+// kernel records the calls that change a table, as "divert 200 v6" and "restore 200 v4", and
+// "reset", and fails the calls that fail holds, once each.
 type kernel struct {
-	calls []string
-	fail  map[string]bool
+	calls    []string
+	fail     map[string]bool
+	diverted map[uint32]bool
 }
 
 func (k *kernel) call(verb string, table uint32, v6 bool) error {
 	family := map[bool]string{false: "v4", true: "v6"}[v6]
 	c := fmt.Sprintf("%s %d %s", verb, table, family)
-	k.calls = append(k.calls, c)
 	if k.fail[c] {
 		delete(k.fail, c)
 		return errors.New("refused")
+	}
+	if down := verb == "divert"; k.diverted[table] != down {
+		k.diverted[table] = down
+		k.calls = append(k.calls, c)
 	}
 	return nil
 }
@@ -66,7 +70,8 @@ func rounds(n int, addrs ...netip.Addr) [][]netip.Addr {
 
 // Watch removes the diversions first, diverts a hop's table after Rounds rounds without an answer
 // from any of its addresses, restores it after Rounds rounds with one, keeps a hop up while one of
-// its addresses answers, and tries a failed change again in the next round.
+// its addresses answers, makes a failed change in the next round and a diversion that went away
+// again.
 func TestWatch(t *testing.T) {
 	a, b := netip.MustParseAddr("192.0.2.53"), netip.MustParseAddr("192.0.2.54")
 	c := netip.MustParseAddr("2001:db8::53")
@@ -91,24 +96,56 @@ func TestWatch(t *testing.T) {
 		"a failed diversion": {
 			rounds: rounds(Rounds + 2),
 			fail:   []string{"divert 201 v6"},
-			want:   []string{"reset", "divert 200 v4", "divert 201 v6", "divert 201 v6"},
+			want:   []string{"reset", "divert 200 v4", "divert 201 v6"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			k := &kernel{fail: map[string]bool{}}
+			k := &kernel{fail: map[string]bool{}, diverted: map[uint32]bool{}}
 			for _, f := range tc.fail {
 				k.fail[f] = true
 			}
 			if err := Watch(ctx, hops, &script{rounds: tc.rounds, cancel: cancel}, k, log.New(io.Discard, "", 0)); err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(k.calls, tc.want) {
-				t.Errorf("calls %q, want %q", k.calls, tc.want)
+			if !slices.Equal(k.calls, tc.want) || len(k.fail) > 0 {
+				t.Errorf("calls %q, want %q; failures left %v", k.calls, tc.want, k.fail)
 			}
 		})
 	}
+	t.Run("a diversion that went away", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		k := &kernel{fail: map[string]bool{}, diverted: map[uint32]bool{}}
+		p := &script{rounds: rounds(Rounds+2, c), cancel: cancel}
+		removed := false
+		gone := &removing{kernel: k, after: 2, removed: &removed}
+		if err := Watch(ctx, hops[:1], p, gone, log.New(io.Discard, "", 0)); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"reset", "divert 200 v4", "divert 200 v4"}; !removed || !slices.Equal(k.calls, want) {
+			t.Errorf("calls %q, want %q", k.calls, want)
+		}
+	})
+}
+
+// removing is a kernel whose diversions go away once, before its call number after, as networkd
+// removes routes it did not add.
+type removing struct {
+	*kernel
+	after   int
+	n       int
+	removed *bool
+}
+
+func (r *removing) Divert(table uint32, v6 bool) error {
+	r.n++
+	if r.n == r.after && !*r.removed {
+		*r.removed = true
+		r.diverted = map[uint32]bool{}
+	}
+	return r.kernel.Divert(table, v6)
 }
 
 // An echo request carries the identifier, the sequence number and, for IPv4, a checksum that sums

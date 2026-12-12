@@ -90,8 +90,9 @@ func (h *health) round(answered bool) bool {
 }
 
 // Watch removes every diversion and probes the hops until ctx ends, taking each as up at the start.
-// It diverts a hop's table once none of its addresses answered for Rounds rounds and restores it
-// once one answered for Rounds rounds. A diversion that fails is tried again in the next round.
+// A hop goes down once none of its addresses answered for Rounds rounds and up once one answered
+// for Rounds rounds. Every round applies each hop's state again, so a diversion that networkd
+// removed, or a change that failed, is made again.
 func Watch(ctx context.Context, hops []Hop, p Pinger, k Kernel, logger *log.Logger) error {
 	if err := k.Reset(); err != nil {
 		return fmt.Errorf("remove the diversions: %w", err)
@@ -101,11 +102,6 @@ func Watch(ctx context.Context, hops []Hop, p Pinger, k Kernel, logger *log.Logg
 		addrs = append(addrs, h.Addresses...)
 	}
 	states := make([]health, len(hops))
-	// applied is whether the kernel holds a hop's state, false after a failed change.
-	applied := make([]bool, len(hops))
-	for i := range applied {
-		applied[i] = true
-	}
 	for {
 		// A round lasts the timeout, which the replies have to arrive in.
 		answered, err := p.Ping(ctx, addrs, Interval)
@@ -117,31 +113,26 @@ func Watch(ctx context.Context, hops []Hop, p Pinger, k Kernel, logger *log.Logg
 		}
 		for i, h := range hops {
 			if states[i].round(anyOf(answered, h.Addresses)) {
-				applied[i] = false
 				if states[i].down {
 					logger.Printf("next hop %s is down: none of its probe addresses answered in %d rounds", h.Name, Rounds)
 				} else {
 					logger.Printf("next hop %s is up: a probe address answered in %d rounds", h.Name, Rounds)
 				}
 			}
-			if !applied[i] {
-				applied[i] = apply(k, h, states[i].down, logger)
-			}
+			apply(k, h, states[i].down, logger)
 		}
 	}
 }
 
-// apply diverts or restores the hop's table and reports whether that worked.
-func apply(k Kernel, h Hop, down bool, logger *log.Logger) bool {
+// apply diverts or restores the hop's table.
+func apply(k Kernel, h Hop, down bool, logger *log.Logger) {
 	change, verb := k.Restore, "restore"
 	if down {
 		change, verb = k.Divert, "divert"
 	}
 	if err := change(h.Table, h.Addresses[0].Is6()); err != nil {
 		logger.Printf("%s the table %d of next hop %s: %v", verb, h.Table, h.Name, err)
-		return false
 	}
-	return true
 }
 
 func anyOf(answered map[netip.Addr]bool, addrs []netip.Addr) bool {

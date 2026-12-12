@@ -208,12 +208,13 @@ While the link is down and that route is gone, an unreachable route of the addre
 
 Once none of a next hop's addresses answered in 5 rounds in a row, the unit adds throw routes of
 `0.0.0.0/1` and `128.0.0.0/1`, or `::/1` and `8000::/1`, of protocol 66 to the next hop's table.
-They are longer than its default routes, so the lookup takes them first and goes on with the
-rules after the table's, which end in the main table. Traffic from a VRF's link meets the VRF's
-rule first and takes the VRF's table, as it would without the policy. Once an address answered in 5 rounds in a
-row, the unit removes them. networkd keeps routes it did not add, as router images turn
-`ManageForeignRoutes=` off, and a link that goes down takes no throw route along, as it has no
-device.
+They are longer than its default routes, so the lookup takes them first and goes on with the rules
+after the table's, which end in the main table. Traffic from a VRF's link meets the VRF's rule first
+and takes the VRF's table, as it would without the policy. Once an address answered in 5 rounds in a
+row, the unit removes them. It applies each next hop's state every second, so throw routes that
+networkd removed while it configured a link, as it does on images without BGP, whose
+`ManageForeignRoutes=` stays on, come back, and stray ones go. A link that goes down takes no throw
+route along, as it has no device.
 
 The unit removes the throw routes of every table when it starts and takes each next hop as up, so
 after a restart a next hop that does not answer drops its traffic for 5 seconds before it falls
