@@ -19,7 +19,7 @@ chain policy-routing {
 	ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 } return
 	ct direction reply return
 	iifname != { "transit" } ct mark != 0 return
-	ct state != new ct mark != 0 return
+	ct status confirmed ct mark != 0 return
 	ct mark 0 ct mark set 0x80000000
 	meta nfproto ipv4 iifname { "wanb0" } counter ct mark set 0x800000c8 comment "wanb4 replies"
 	fib daddr type local return
@@ -72,9 +72,10 @@ therefore keeps the uplink whose address it took. A connection opened before the
 has no mark and meets the rules once more, so an upgrade keeps the connections that a rule routed
 by their packets.
 
-With VRFs, the line reads `iifname != { "transit" } ct mark != 0 return`, and `ct state != new
-ct mark != 0 return` follows it: the second pass of a packet from a VRF's link, with the VRF's
-device, meets the rules again while conntrack calls the connection new, until it sees a reply.
+With VRFs, the line reads `iifname != { "transit" } ct mark != 0 return`, and `ct status
+confirmed ct mark != 0 return` follows it: the second pass of a connection's first packet from a
+VRF's link, with the VRF's device, meets the rules again, before conntrack confirms the
+connection. A later packet of a connection without a reply keeps the path of the first.
 
 The connection's mark is the table, not the packet's mark. A delivery that adds or removes a
 target can renumber the marks, but a connection keeps its table, and one whose table no rule

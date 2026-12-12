@@ -116,7 +116,7 @@ func TestPolicyRouteChain(t *testing.T) {
 			"\t\tct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000 } return\n" +
 			"\t\tct direction reply return\n" +
 			"\t\tiifname != { \"transit\" } ct mark != 0 return\n" +
-			"\t\tct state != new ct mark != 0 return\n" +
+			"\t\tct status confirmed ct mark != 0 return\n" +
 			"\t\tct mark 0 ct mark set 0x80000000\n" +
 			"\t\tfib daddr type local return\n" +
 			"\t\tip dscp { 46 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 ct mark set 0x000000c8 return comment \"a 1\"\n" +
@@ -268,7 +268,7 @@ func TestPolicyRouteReplies(t *testing.T) {
 		"\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 } return\n" +
 		"\t\tct direction reply return\n" +
 		"\t\tiifname != { \"transit\" } ct mark != 0 return\n" +
-		"\t\tct state != new ct mark != 0 return\n" +
+		"\t\tct status confirmed ct mark != 0 return\n" +
 		"\t\tct mark 0 ct mark set 0x80000000\n" +
 		"\t\tmeta nfproto ipv4 iifname { \"wanb0\", \"vrrp4-7\" } counter ct mark set 0x800000c8 comment \"b4 replies\"\n" +
 		"\t\tfib daddr type local return\n\t}\n"
