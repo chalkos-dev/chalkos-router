@@ -177,7 +177,7 @@ func newFirewall(d derive.Model, port int, closed bool) (*firewall, error) {
 	if f.targets, err = policyTargets(d, f.tables); err != nil {
 		return nil, err
 	}
-	if len(d.PolicyRoutes) > 0 {
+	if len(d.PolicyRoutes) > 0 || slices.ContainsFunc(f.tables.Hops, func(h derive.NextHop) bool { return h.RouteReplies }) {
 		if f.policy, err = f.policyLines(d); err != nil {
 			return nil, err
 		}
@@ -455,13 +455,18 @@ func (f *firewall) prerouting(b *strings.Builder) {
 
 // policyRouting is the chain policy-routing, after the reverse-path filter, which judges a packet
 // by the table of the link it came in on: marked before, it would be judged by its policy's
-// table. The routing decision follows every prerouting chain, so the mark decides it. A ruleset
-// without PolicyRoute documents has no chain.
+// table. The routing decision follows every prerouting chain, so the mark decides it. The route
+// chain policy-replies gives the router's own replies to a connection that came in on the link of
+// a NextHop that routes replies the NextHop's mark, and routes them again. A ruleset without
+// PolicyRoute documents and such NextHops has neither chain.
 func (f *firewall) policyRouting(b *strings.Builder) {
 	if len(f.policy) == 0 {
 		return
 	}
 	writeChain(b, "policy-routing", "type filter hook prerouting priority mangle + 20; policy accept;", f.policy)
+	if m := f.replyMarks(); m != "" {
+		writeChain(b, "policy-replies", "type route hook output priority mangle; policy accept;", []string{"ct direction reply meta mark set " + m})
+	}
 }
 
 // input accepts the protected traffic, chalkd's port on the management interfaces and the

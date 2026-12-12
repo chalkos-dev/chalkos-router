@@ -14,6 +14,11 @@ Table=200
 Type=unreachable
 
 [Route]
+Destination=198.18.0.53/32
+Metric=4278198272
+Type=unreachable
+
+[Route]
 Destination=0.0.0.0/0
 Metric=4278198272
 Table=201
@@ -23,6 +28,11 @@ Type=unreachable
 Destination=::/0
 Metric=4278198272
 Table=201
+Type=unreachable
+
+[Route]
+Destination=2001:db8:ffff::53/128
+Metric=4278198272
 Type=unreachable
 
 [RoutingPolicyRule]

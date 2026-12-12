@@ -1,0 +1,16 @@
+[
+  {
+    "name": "wanb4",
+    "table": 200,
+    "addresses": [
+      "198.18.0.53"
+    ]
+  },
+  {
+    "name": "wanb6",
+    "table": 201,
+    "addresses": [
+      "2001:db8:ffff::53"
+    ]
+  }
+]

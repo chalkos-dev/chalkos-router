@@ -1,0 +1,14 @@
+# The table of router-probe.service, rendered by chalkos-router render router-probe. Loading the
+# file replaces the table inet router-probe, whose set down router-probe.service fills.
+table inet router-probe
+delete table inet router-probe
+table inet router-probe {
+	set down {
+		type mark
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority mangle + 21; policy accept;
+		ct status ! confirmed ct mark @down counter meta mark set meta mark & 0xff00ffff ct mark set 0x80000000
+	}
+}

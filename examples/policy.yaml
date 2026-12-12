@@ -98,9 +98,16 @@ spec:
 apiVersion: router.chalkos.dev/v1alpha1
 kind: NextHop
 metadata: {name: wanb4}
-spec: {address: 198.51.100.130, interface: wanb0, table: 200}
+spec:
+  address: 198.51.100.130
+  interface: wanb0
+  table: 200
+  routeReplies: true
+  # While 198.18.0.53 answers no echo request, new connections that a rule sends through wanb4
+  # take the main table, out of wana0.
+  probe: {addresses: [198.18.0.53]}
 ---
 apiVersion: router.chalkos.dev/v1alpha1
 kind: NextHop
 metadata: {name: wanb6}
-spec: {address: "2001:db8:b::2", interface: wanb0, table: 201}
+spec: {address: "2001:db8:b::2", interface: wanb0, table: 201, probe: {addresses: ["2001:db8:ffff::53"]}}

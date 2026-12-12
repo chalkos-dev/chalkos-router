@@ -239,6 +239,46 @@ in
           }
         ];
       };
+      routeReplies = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Whether the replies to the connections that come in on the NextHop's link of its family, and that no PolicyRoute rule routes, leave through the next hop again, by its table, as on a second uplink whose forwarded ports the main table would answer through another one. The connection keeps the choice from its first packet. Set it only on a link where connections come in through the next hop alone, as an uplink: the replies to a host on the link would go through the next hop too. One NextHop of a link and family routes its replies, and its table stays below 2147483648.";
+      };
+      probe = chalkosLib.mkOption {
+        type = types.nullOr (
+          types.submodule {
+            options.addresses = chalkosLib.mkOption {
+              type = types.nonEmptyListOf address;
+              maxItems = 4;
+              unique = {
+                as = "ip";
+                hint = "give each address to one NextHop, whose link it is routed through";
+              };
+              example = [
+                "192.0.2.53"
+                "198.51.100.53"
+              ];
+              description = "Hosts beyond the next hop that answer ICMP echo requests, of the next hop's family. The main table routes each through the next hop alone, for every sender.";
+            };
+          }
+        );
+        default = null;
+        description = "Probes of the next hop: the router sends an echo request to each address every second. Once none answered for 5 seconds, the new connections that a PolicyRoute rule sends through the next hop take the main table instead, for their lifetime, until one answered for 5 seconds in a row. null takes the next hop as up while its link is.";
+        rules = [
+          {
+            description = "A NextHop's probe addresses are unicast addresses beyond the link, not the limited broadcast address.";
+            rule = ''self == null || self.addresses.all(a, ${routerTypes.unicast "a"} && ip(a) != ip("255.255.255.255"))'';
+            messageExpression = ''"the probe address " + self.addresses.filter(a, !(${routerTypes.unicast "a"} && ip(a) != ip("255.255.255.255")))[0] + " is no unicast address beyond the link; give a host's address that answers echo requests"'';
+          }
+        ];
+      };
     };
+    specRules = [
+      {
+        description = "A NextHop probes addresses of its own family.";
+        rule = "self.probe == null || self.probe.addresses.all(a, ip(a).family() == ip(self.address).family())";
+        messageExpression = ''"the probe address " + self.probe.addresses.filter(a, ip(a).family() != ip(self.address).family())[0] + " is not of the next hop's family; give addresses of " + ip(self.address).family()'';
+      }
+    ];
   };
 }
