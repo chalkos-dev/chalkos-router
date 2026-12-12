@@ -196,6 +196,13 @@ in
   NextHop = routerTypes.group // {
     multiple = true;
     description = "A next hop of policy routing: the router at an address on one of the node's links, and a routing table of its own that holds a default route through it and an unreachable default route after it, so that the traffic is dropped while the link is down. PolicyRoute rules name it in `to.nextHop`; the rules that name one NextHop share its table, its route and its mark.";
+    specRules = [
+      {
+        description = "A NextHop that routes replies has a table below 2147483648, as the connections it marks keep its table with the highest bit set.";
+        rule = "!self.routeReplies || self.table < 2147483648";
+        message = "the NextHop routes replies, whose connections keep its table with the highest bit set; give it a table below 2147483648";
+      }
+    ];
     spec = {
       address = chalkosLib.mkOption {
         type = address;
@@ -238,6 +245,11 @@ in
             messageExpression = ''cel.bind(v, ${delivered "VRF"}, "the table is that of VRF " + v.filter(n, v[n].spec.table == self)[0] + "; give the NextHop a table of its own")'';
           }
         ];
+      };
+      routeReplies = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Whether the replies to the connections that come in on the NextHop's link of its family, and that no PolicyRoute rule routes, leave through the next hop again, by its table, as on a second uplink whose forwarded ports the main table would answer through another one. The connection keeps the choice from its first packet. Set it only on a link where connections come in through the next hop alone, as an uplink: the replies to a host on the link would go through the next hop too.";
       };
     };
   };

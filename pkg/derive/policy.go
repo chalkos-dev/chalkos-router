@@ -13,6 +13,8 @@ type NextHop struct {
 	Address netip.Addr
 	Link    string
 	Table   uint32
+	// RouteReplies sends the replies to connections that come in on Link through the next hop.
+	RouteReplies bool
 }
 
 // PolicyTables are the tables a PolicyRoute rule's target names: VRFs, the VRF documents' by
@@ -34,7 +36,7 @@ func (d Model) PolicyTables() (PolicyTables, error) {
 		if h.Spec.Table == 0 {
 			return t, render.InternalErrorf("NextHop %s: table 0 is no table", h.Name)
 		}
-		hop := NextHop{Name: h.Name, Address: h.Spec.Address, Link: h.Spec.Interface, Table: h.Spec.Table}
+		hop := NextHop{Name: h.Name, Address: h.Spec.Address, Link: h.Spec.Interface, Table: h.Spec.Table, RouteReplies: h.Spec.RouteReplies}
 		t.NextHops[h.Name] = hop
 		t.Hops = append(t.Hops, hop)
 	}

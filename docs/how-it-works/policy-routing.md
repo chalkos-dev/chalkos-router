@@ -15,14 +15,18 @@ chain:
 chain policy-routing {
 	type filter hook prerouting priority mangle + 20; policy accept;
 	meta mark & 0x00ff0000 != 0 return
+	ct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000, 0x000000c9 : 0x00030000, 0x000000fe : 0x00040000 } return
+	ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 } return
+	ct state != new return
 	fib daddr type local return
-	iifname { "lan0", "lan1" } ip daddr { 192.0.2.0/24 } counter meta mark set meta mark & 0xff00ffff | 0x00040000 return comment "lan 1"
-	iifname { "lan0", "lan1" } ip6 daddr { 2001:db8:1::/64, 2001:db8:2::/64 } counter meta mark set meta mark & 0xff00ffff | 0x00040000 return comment "lan 1"
-	iifname { "lan0", "lan1" } ip saddr @addresses-guests tcp dport { 443 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 return comment "lan 2"
-	iifname { "lan0", "lan1" } ip dscp { 46 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 return comment "lan 3"
-	iifname { "lan0", "lan1" } ip6 dscp { 46 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 return comment "lan 3"
-	iifname { "lan0" } ip saddr { 192.0.2.32/27 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 return comment "servers 1"
-	iifname { "lan0" } ip6 saddr { 2001:db8:1::20/123 } counter meta mark set meta mark & 0xff00ffff | 0x00030000 return comment "servers 2"
+	iifname { "lan0", "lan1" } ip daddr { 192.0.2.0/24 } counter meta mark set meta mark & 0xff00ffff | 0x00040000 ct mark set 0x000000fe return comment "lan 1"
+	iifname { "lan0", "lan1" } ip6 daddr { 2001:db8:1::/64, 2001:db8:2::/64 } counter meta mark set meta mark & 0xff00ffff | 0x00040000 ct mark set 0x000000fe return comment "lan 1"
+	iifname { "lan0", "lan1" } ip saddr @addresses-guests tcp dport { 443 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 ct mark set 0x00000064 return comment "lan 2"
+	iifname { "lan0", "lan1" } ip dscp { 46 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 ct mark set 0x00000064 return comment "lan 3"
+	iifname { "lan0", "lan1" } ip6 dscp { 46 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 ct mark set 0x00000064 return comment "lan 3"
+	iifname { "lan0" } ip saddr { 192.0.2.32/27 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 ct mark set 0x000000c8 return comment "servers 1"
+	iifname { "lan0" } ip6 saddr { 2001:db8:1::20/123 } counter meta mark set meta mark & 0xff00ffff | 0x00030000 ct mark set 0x000000c9 return comment "servers 2"
+	meta nfproto ipv4 iifname "wanb0" counter ct mark set 0x800000c8 comment "wanb4 replies"
 }
 ```
 
@@ -40,13 +44,42 @@ declares a table that no other document of its kind takes, a `NextHop`'s table i
 Rules that name the same VRF, table or `NextHop` therefore share one target. The renderer sorts
 the distinct tables by number and gives the table at index `i` the mark `(i+1) << 16`. The
 example's tables 100, 200, 201 and 254 take the marks `0x10000`, `0x20000`, `0x30000` and
-`0x40000`. A `NextHop` that no rule names takes no mark. The marks use the bits `0x00ff0000`, so
-the documents can send traffic to 255 tables at most, and the renderer refuses more.
+`0x40000`. A `NextHop` that no rule names takes no mark, unless it routes replies. The marks use
+the bits `0x00ff0000`, so the documents can send traffic to 255 tables at most, and the renderer
+refuses more.
 
 The statement `meta mark set meta mark & 0xff00ffff | 0x00010000` sets these bits and keeps every
 other bit of the mark. `nft list ruleset` prints it as `meta mark & 0xff01ffff | 0x00010000`,
 which sets the same bits. Kubernetes uses single bits outside `0x00ff0000`, and an image carries
 the router flavor or the Kubernetes flavor, never both.
+
+## A connection keeps the path of its first packet
+
+A rule that matches also keeps its target's table as the connection's mark, `ct mark set
+0x000000c8` for table 200. The chain's second line gives each later packet of the connection in
+its original direction that table's mark again. `ct state != new return` ends the chain for every
+other packet of an established connection, so the rules see a connection only until conntrack
+sees its first reply. A TCP connection whose first packets carry DSCP 0 stays on the main table
+when its later packets carry DSCP 46, and one whose first packets matched a rule keeps the rule's
+target, whatever its later packets carry. With masquerade, a connection therefore keeps the uplink
+whose address it took. The replies take no mark and follow the routes of their own direction.
+
+The connection's mark is the table, not the packet's mark. A delivery that adds or removes a
+target can renumber the marks, but a connection keeps its table, and one whose table no rule
+targets any longer takes the main table. A delivery that changes the rules routes the connections
+that start after it.
+
+## Replies leave through the next hop they came in by
+
+A `NextHop` with `routeReplies: true`, as the example's `wanb4`, sends the replies to the
+connections that come in on its link through itself, not by the main table. The chain's last line
+marks such a connection, of the next hop's family, that no rule routed, with the next hop's table
+and the highest bit set, `0x800000c8`. The third line gives its replies the next hop's mark,
+`0x00020000`.
+
+The bit tells such a connection from one a rule routed to the same table, whose replies take no
+mark. A `NextHop` that routes replies takes a mark even when no rule names it, and its table stays
+below 2147483648.
 
 ## The chain follows the reverse-path filter
 
@@ -204,11 +237,12 @@ documents. A delivery that changes them reloads `router-firewall.service` and
 `systemd-networkd.service`, in no set order. A new target's traffic takes the route it had before
 until both have reloaded. A delivery that adds or removes a target table can renumber the marks.
 Until both reloads are done, a packet may take another target's table or the main table.
+Connections keep their tables across the reload.
 
 ## Limits
 
-- `rpFilter: strict` drops the replies that come back through a next hop's link, unless the main
-  table routes their source through that link too.
+- `rpFilter: strict` drops the replies that come back through a next hop's link, and the
+  connections that come in on it, unless the main table routes their source through that link too.
 - The replies to traffic sent into a VRF come back in the VRF and need a route back in its table,
   from a BGP import or a `Network`'s `[Route] Table=`.
 - A delivery that adds or removes a target table can renumber the marks. The firewall and networkd
@@ -216,10 +250,12 @@ Until both reloads are done, a packet may take another target's table or the mai
   target's table or the main table.
 - The rules see the forwarded traffic and the traffic to the router in prerouting. The router's
   own traffic takes no policy.
-- The router does not mark connections. The replies to a connection that came in through an
-  uplink leave by the routes or policies of their own direction.
-- A policy matches packets. A connection whose packets carry different DSCP values can take two
-  paths.
+- A delivery that changes the rules routes the connections that start after it. A connection
+  already open keeps its path until conntrack forgets it.
+- conntrack calls a connection new until it sees a reply. Until then the rules see each of its
+  packets, so a one-way UDP flow whose first packet no rule matched can take a rule's target later.
+- The replies to a connection that came in through an uplink leave by the main table, unless its
+  `NextHop` sets `routeReplies`.
 - A rule's `destination` matches the address before the firewall's DNAT rules translate it. A
   packet from a VRF's link that no rule marked meets the chain again with the VRF's device, after
   DNAT, where a document without `in` matches its translated address.
