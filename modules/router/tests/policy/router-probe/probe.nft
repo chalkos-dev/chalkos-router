@@ -9,6 +9,6 @@ table inet router-probe {
 
 	chain prerouting {
 		type filter hook prerouting priority mangle + 21; policy accept;
-		ct state new ct mark @down counter meta mark set meta mark & 0xff00ffff ct mark set 0x80000000
+		ct status ! confirmed ct mark @down counter meta mark set meta mark & 0xff00ffff ct mark set 0x80000000
 	}
 }
