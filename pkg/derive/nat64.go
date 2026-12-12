@@ -15,6 +15,19 @@ import (
 // NAT64LinkPrefix starts the name of a NAT64's link in its VRF, n64-<name>.
 const NAT64LinkPrefix = "n64-"
 
+// NAT64Peer is the end of a NAT64's veth pair in its namespace.
+const NAT64Peer = "nat64"
+
+// TaygaPool is the dynamic pool of every TAYGA instance, from which TAYGA gives each IPv6 host an
+// IPv4 address of its own. The addresses stay in the instance's namespace, whose source NAT
+// translates them to the inner address or the explicit pool, so every instance takes the same.
+// TAYGA's own address is the pool's first host, and its IPv6 address that one in the prefix.
+// IPv4 hosts of the pool are out of the NAT64's reach.
+var TaygaPool = netip.MustParsePrefix("198.18.0.0/16")
+
+// TaygaDevice is the TUN device TAYGA translates through, in the instance's namespace.
+const TaygaDevice = "tayga"
+
 // nat64Range holds a /30 per NAT64 for the ends of its veth pair: the outer one in the VRF and the
 // inner one in the namespace, whose address an empty pool4 takes.
 var nat64Range = netip.MustParsePrefix("169.254.64.0/18")

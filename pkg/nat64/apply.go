@@ -18,14 +18,17 @@ import (
 
 	"github.com/vishvananda/netlink"
 
+	"github.com/chalkos-dev/chalkos-router/pkg/derive"
 	"github.com/chalkos-dev/chalkos-router/pkg/kernel"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Host is where Apply runs the NAT64s: jool, ip, nsenter and sysctl through Run, the output jool
-// in Dir, the named network namespaces in NetnsDir, /run/netns on a node, and the kernel's links,
-// addresses and routes through netlink.
+// Host is where Apply runs the NAT64s: jool or tayga, ip, nft, nsenter, sysctl and systemctl
+// through Run, the output jool or tayga in Dir, the named network namespaces in NetnsDir,
+// /run/netns on a node, and the kernel's links, addresses and routes through netlink. Tayga
+// translates with TAYGA rather than Jool, and keeps the config each instance runs in RunDir,
+// router-nat64's $RUNTIME_DIRECTORY on a node.
 type Host struct {
 	Run            tool.Runner
 	Dir            string
@@ -33,6 +36,16 @@ type Host struct {
 	Links          func() ([]kernel.Link, error)
 	IPv4Addrs      func(link string) ([]kernel.Addr, error)
 	ProtocolRoutes func(family, proto int) ([]kernel.TableRoute, error)
+	Tayga          bool
+	RunDir         string
+}
+
+// ext is the extension of the translator's file of a NAT64 in the output.
+func (h *Host) ext() string {
+	if h.Tayga {
+		return ".conf"
+	}
+	return ".json"
 }
 
 // ErrNotApplied is the error of Apply when it changed no instance, or one failed; it says why on
@@ -44,7 +57,7 @@ const (
 	// network names it.
 	nat64Protocol = 64
 	// nat64Peer is the end of each NAT64's veth pair in the instance's namespace.
-	nat64Peer = "nat64"
+	nat64Peer = derive.NAT64Peer
 	// nat64LinkPrefix starts the name of each NAT64's veth pair's end in the router's namespace.
 	nat64LinkPrefix = "n64-"
 	// nat64NamespacePrefix starts the name of each NAT64's network namespace.
@@ -79,11 +92,17 @@ type nat64Instance struct {
 // link is the end of the instance's veth pair in the router's namespace.
 func (n nat64Instance) link() string { return nat64LinkPrefix + n.name }
 
-// readNAT64 reads the NAT64 of Jool's file file and its link's file beside it, after jool file
-// check took Jool's file, as jool file handle reads it.
+// readNAT64 reads the NAT64 of the translator's file file and its link's file beside it: Jool's
+// once jool file check took it, as jool file handle reads it, or TAYGA's.
 func (h *Host) readNAT64(ctx context.Context, file string) (nat64Instance, error) {
-	n := nat64Instance{name: strings.TrimSuffix(filepath.Base(file), ".json"), file: file}
+	n := nat64Instance{name: strings.TrimSuffix(filepath.Base(file), h.ext()), file: file}
 	veth := filepath.Join(filepath.Dir(file), n.name+".veth")
+	if h.Tayga {
+		if err := n.readLink(veth); err != nil {
+			return n, fmt.Errorf("%s is no link's file; no instance changed", veth)
+		}
+		return n, n.readTayga()
+	}
 	refused := fmt.Errorf("jool refuses %s, or %s is no link's file; no instance changed", file, veth)
 	if _, err := tool.Run(ctx, h.Run, "jool", "file", "check", file); err != nil {
 		return n, refused
@@ -148,7 +167,7 @@ func (n *nat64Instance) readLink(veth string) error {
 	return nil
 }
 
-// reconcileNAT64 brings Jool's instances, their namespaces and links and the routes to them to the
+// Apply brings Jool's instances, their namespaces and links and the routes to them to the
 // files of the output jool, or with stop removes them all, as a missing output directory
 // (maintenance mode) does. Every file is checked first, so a file jool or the link's form refuses,
 // or a pool holding an address of a router link, changes no instance. Each instance runs in the
@@ -160,7 +179,9 @@ func (n *nat64Instance) readLink(veth string) error {
 // is removed first and loses them. The VRF's table routes the prefix and an explicit pool to the
 // link with protocol 64. Protocol-64 routes, links and namespaces no file names are removed in that
 // order, so no route goes with its link first. A failed step does not stop the others; the run then
-// fails naming each. A failed instance keeps its routes.
+// fails naming each. A failed instance keeps its routes. With Tayga, the output tayga's files take
+// Jool's place: the namespace forwards between its link and TAYGA's device, and applyTayga runs
+// TAYGA, whose stale instances stop before their namespaces go.
 func (h *Host) Apply(ctx context.Context, stop bool, stderr io.Writer) error {
 	refuse := func(err error) error {
 		fmt.Fprintf(stderr, "chalkd router nat64: %v\n", err)
@@ -168,7 +189,7 @@ func (h *Host) Apply(ctx context.Context, stop bool, stderr io.Writer) error {
 	}
 	var files []string
 	if fi, err := os.Stat(h.Dir); !stop && err == nil && fi.IsDir() {
-		files, _ = filepath.Glob(filepath.Join(h.Dir, "*.json"))
+		files, _ = filepath.Glob(filepath.Join(h.Dir, "*"+h.ext()))
 	}
 	var instances []nat64Instance
 	// keep holds "<table> <destination>" of each route a file names.
@@ -266,9 +287,14 @@ func (h *Host) plumbNAT64(ctx context.Context, n nat64Instance, tabled map[strin
 			return err
 		}
 	}
-	// A namespace takes the router's IPv4 forwarding when it is created.
-	if err := in("sysctl", "-q", "-w", "net.ipv4.conf.all.forwarding=0", "net.ipv4.conf.default.forwarding=0",
-		"net.ipv6.conf.all.forwarding=0", "net.ipv6.conf.default.forwarding=0"); err != nil {
+	// A namespace takes the router's IPv4 forwarding when it is created. Jool's namespace forwards
+	// nothing; TAYGA's forwards between its link and TAYGA's device.
+	fwd := "0"
+	if h.Tayga {
+		fwd = "1"
+	}
+	if err := in("sysctl", "-q", "-w", "net.ipv4.conf.all.forwarding="+fwd, "net.ipv4.conf.default.forwarding="+fwd,
+		"net.ipv6.conf.all.forwarding="+fwd, "net.ipv6.conf.default.forwarding="+fwd); err != nil {
 		return err
 	}
 	links, err := h.Links()
@@ -401,6 +427,28 @@ func ipAddrs(out []byte) ([]string, error) {
 // and routes its prefix and pool to its link. It returns what failed.
 func (h *Host) applyNAT64(ctx context.Context, n nat64Instance) []string {
 	var failed []string
+	if h.Tayga {
+		failed = h.applyTayga(ctx, n)
+	} else {
+		failed = h.applyJool(ctx, n)
+	}
+	table := n.table
+	if _, err := tool.Run(ctx, h.Run, "ip", "-6", "route", "replace", n.pool6, "via", "fe80::2", "dev", n.link(), "table", table, "proto", strconv.Itoa(nat64Protocol)); err != nil {
+		failed = append(failed, "route "+n.pool6)
+	}
+	inner, _, _ := strings.Cut(n.inner, "/")
+	for _, r := range n.routes {
+		if _, err := tool.Run(ctx, h.Run, "ip", "-4", "route", "replace", r.String(), "via", inner, "dev", n.link(), "table", table, "proto", strconv.Itoa(nat64Protocol)); err != nil {
+			failed = append(failed, "route "+r.String())
+		}
+	}
+	return failed
+}
+
+// applyJool creates or replaces Jool's instance of the NAT64 n in its namespace. It returns what
+// failed.
+func (h *Host) applyJool(ctx context.Context, n nat64Instance) []string {
+	var failed []string
 	// Jool cannot change an instance's pool6.
 	out, _ := h.insideQuiet(ctx, n.name, "jool", "-i", n.name, "global", "display", "--csv")
 	var current []string
@@ -416,16 +464,6 @@ func (h *Host) applyNAT64(ctx context.Context, n nat64Instance) []string {
 	}
 	if _, err := h.inside(ctx, n.name, "jool", "file", "handle", n.file); err != nil {
 		failed = append(failed, "apply instance "+n.name)
-	}
-	table := n.table
-	if _, err := tool.Run(ctx, h.Run, "ip", "-6", "route", "replace", n.pool6, "via", "fe80::2", "dev", n.link(), "table", table, "proto", strconv.Itoa(nat64Protocol)); err != nil {
-		failed = append(failed, "route "+n.pool6)
-	}
-	inner, _, _ := strings.Cut(n.inner, "/")
-	for _, r := range n.routes {
-		if _, err := tool.Run(ctx, h.Run, "ip", "-4", "route", "replace", r.String(), "via", inner, "dev", n.link(), "table", table, "proto", strconv.Itoa(nat64Protocol)); err != nil {
-			failed = append(failed, "route "+r.String())
-		}
 	}
 	return failed
 }
@@ -468,6 +506,9 @@ func (h *Host) removeStaleNAT64(ctx context.Context, instances []nat64Instance, 
 		if _, err := tool.Run(ctx, h.Run, "ip", "link", "del", l.Name); err != nil {
 			failed = append(failed, "remove the link "+l.Name)
 		}
+	}
+	if h.Tayga {
+		failed = append(failed, h.stopStaleTayga(ctx, want)...)
 	}
 	namespaces, _ := filepath.Glob(filepath.Join(h.NetnsDir, nat64NamespacePrefix+"*"))
 	for _, ns := range namespaces {

@@ -17,7 +17,8 @@
 //	chalkos-router vrrp track CONFIG
 //	chalkos-router resolver vrfs-ready RESOLVERDIR NETWORKDDIR
 //	chalkos-router render jool
-//	chalkos-router nat64 apply DIR [stop]
+//	chalkos-router render tayga
+//	chalkos-router nat64 apply jool|tayga DIR [stop]
 //	chalkos-router diag nat64-sessions JOOL INSTANCE
 //	chalkos-router dhcp6 routes KEADIR
 //	chalkos-router diag dhcp-leases [--subnet=SUBNET] [--mac=MAC]
@@ -44,8 +45,9 @@
 // router's master. vrrp track reloads frr.service, whose fill lowers the priority of each virtual
 // router of CONFIG while a link or route it tracks is down, whenever a link or a tracked route
 // changes. resolver vrfs-ready exits with 75 while a VRF of a resolver of RESOLVERDIR lacks the
-// table its .netdev of NETWORKDDIR gives. nat64 apply brings Jool's instances, their namespaces and
-// links and the routes to them to the output jool's files in DIR, and removes them all with stop.
+// table its .netdev of NETWORKDDIR gives. nat64 apply brings Jool's or TAYGA's instances, their
+// namespaces and links and the routes to them to the files of the output jool or tayga in DIR, and
+// removes them all with stop.
 // diag nat64-sessions prints a NAT64 instance's sessions.
 //
 // render kea renders Kea's configs, whose DHCPv6 servers run PDHOOK for each delegated prefix, and
@@ -111,7 +113,8 @@ const usage = `usage:
   chalkos-router vrrp track CONFIG
   chalkos-router resolver vrfs-ready RESOLVERDIR NETWORKDDIR
   chalkos-router render jool
-  chalkos-router nat64 apply DIR [stop]
+  chalkos-router render tayga
+  chalkos-router nat64 apply jool|tayga DIR [stop]
   chalkos-router diag nat64-sessions JOOL INSTANCE
 
   chalkos-router dhcp6 routes KEADIR
@@ -152,6 +155,12 @@ var renderers = map[string]func(args []string, in derive.Input, out string) erro
 			return fmt.Errorf("%s", usage)
 		}
 		return render.Jool(in, out)
+	},
+	"tayga": func(args []string, in derive.Input, out string) error {
+		if len(args) != 0 {
+			return fmt.Errorf("%s", usage)
+		}
+		return render.Tayga(in, out)
 	},
 	"conntrackd": func(args []string, in derive.Input, out string) error {
 		if len(args) != 0 {
@@ -282,9 +291,13 @@ func run(args []string) error {
 		return services.RecordDevice(netDir, args[2], args[3], os.Getenv("RUNTIME_DIRECTORY"))
 	case len(args) == 4 && args[0] == "resolver" && args[1] == "vrfs-ready":
 		return services.ResolverVRFsReady(args[2], args[3], kernel.Links)
-	case (len(args) == 3 || len(args) == 4 && args[3] == "stop") && args[0] == "nat64" && args[1] == "apply":
-		h := &nat64.Host{Run: tool.ExecRunner{}, Dir: args[2], NetnsDir: "/run/netns", Links: kernel.Links, IPv4Addrs: kernel.IPv4Addrs, ProtocolRoutes: kernel.ProtocolRoutes}
-		return h.Apply(context.Background(), len(args) == 4, os.Stderr)
+	case (len(args) == 4 || len(args) == 5 && args[4] == "stop") && args[0] == "nat64" && args[1] == "apply" && (args[2] == "jool" || args[2] == "tayga"):
+		h := &nat64.Host{Run: tool.ExecRunner{}, Dir: args[3], NetnsDir: "/run/netns", Links: kernel.Links, IPv4Addrs: kernel.IPv4Addrs, ProtocolRoutes: kernel.ProtocolRoutes,
+			Tayga: args[2] == "tayga", RunDir: os.Getenv("RUNTIME_DIRECTORY")}
+		if h.Tayga && h.RunDir == "" {
+			return errors.New("nat64 apply tayga keeps TAYGA's configs in $RUNTIME_DIRECTORY, which is unset")
+		}
+		return h.Apply(context.Background(), len(args) == 5, os.Stderr)
 	case len(args) == 4 && args[0] == "diag" && args[1] == "nat64-sessions":
 		return nat64.Sessions(context.Background(), tool.ExecRunner{}, args[2], args[3], os.Stdout)
 	case len(args) == 4 && args[0] == "check" && args[1] == "chrony-server":

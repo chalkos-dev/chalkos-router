@@ -18,7 +18,8 @@
 let
   chalkos-router-hooks = pkgs.callPackage ../../nix/packages/chalkos-router-hooks.nix { };
   frr = config.chalkos.router.frr.enable;
-  nat64 = config.chalkos.router.nat64.enable;
+  # The status reports Jool's instances; TAYGA's units report themselves.
+  nat64 = config.chalkos.router.nat64.enable && config.chalkos.router.nat64.backend == "jool";
   joolDir = config.chalkos.outputs.jool.dir;
   dhcp = config.chalkos.router.dhcp.enable;
   keaDir = config.chalkos.outputs.kea.dir;
