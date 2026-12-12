@@ -486,9 +486,10 @@ type PolicyRule struct {
 
 // NextHopSpec is a NextHop document's spec.
 type NextHopSpec struct {
-	Address   netip.Addr `json:"address"`
-	Interface string     `json:"interface"`
-	Table     uint32     `json:"table"`
+	Address      netip.Addr `json:"address"`
+	Interface    string     `json:"interface"`
+	Table        uint32     `json:"table"`
+	RouteReplies bool       `json:"routeReplies"`
 }
 
 // Each enum's UnmarshalJSON refuses a value its schema lacks; the outputs write some enums

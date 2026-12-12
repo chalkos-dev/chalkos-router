@@ -153,6 +153,24 @@ The router still keeps one table 200 with one route through `198.51.100.130`, an
 kernel that sends the mark of table 200 there. To move both policies to another router, change
 the address of `wanb4` alone.
 
+### Answer through the next hop
+
+`21-wanb` has no gateway, so the replies to a connection that comes in on `wanb0`, such as to a
+port the firewall forwards to a server, would leave through `wana0`. `routeReplies: true` sends
+them back through `wanb4`:
+
+```yaml
+apiVersion: router.chalkos.dev/v1alpha1
+kind: NextHop
+metadata: {name: wanb4}
+spec: {address: 198.51.100.130, interface: wanb0, table: 200, routeReplies: true}
+```
+
+A connection that a rule routes keeps the rule's target instead. Set it on an uplink alone: the
+replies to a host on `wanb0` itself would go through the next hop too. Each connection keeps the
+path of its first packet, see
+[Policy routing on a router](../how-it-works/policy-routing.md#a-connection-keeps-the-path-of-its-first-packet).
+
 ## Send traffic to another table
 
 `to: {table: <number>}` sends the traffic to a table you fill yourself, with `[Route] Table=` in a
@@ -270,6 +288,7 @@ each `PolicyRoute` and `NextHop` rule's refusal with the document that gets it:
 | `NextHop/wanb4: spec.table: the table is that of VRF transit; give the NextHop a table of its own` | Take a table that no VRF uses. |
 | `NextHop/wanb4: spec.interface: the interface is lo, which no next hop is on; name the link the next hop is on` | Name the link the next hop is on in `interface`. |
 | `NextHop/wanb6: spec.address: the next hop ::ffff:198.51.100.130 is no unicast address of a router, or is an IPv4-mapped IPv6 address; give the router's address, an IPv4 one as IPv4` | Give the next hop's unicast address, an IPv4 address as IPv4. |
+| `NextHop/wanb4: spec: the NextHop routes replies, whose connections keep its table with the highest bit set; give it a table below 2147483648` | Take a table below 2147483648. |
 
 Name a VRF's links in `in.interfaces`, not the VRF's device, and keep NAT64 links, `n64-<name>`,
 out of `in`: no check compares `in` with the VRFs' devices or the NAT64s' links.
@@ -288,6 +307,8 @@ delivery, and `chalkctl` prints it after `the config is refused:`:
 | `Network/99-all: spec.match.name: Network 99-all matches lo and other links, which would take its policy routing too; give lo a Network of its own` | Add a `Network` of `Name=lo` that sorts before `99-all`. |
 | `Network/00-policy-routing: metadata.name: Network 00-policy-routing takes the name of the policy routing's unit; rename the document` | Rename the `Network`. |
 | `PolicyRoute/servers: spec.rules[3].to: the PolicyRoute documents send traffic to 256 tables, more than the 255 their marks tell apart` | Send the traffic to fewer tables. The refusal names the rule whose target is the 256th table, in the order of the documents and their rules. |
+| `NextHop/wanb4: spec.routeReplies: the PolicyRoute documents and the NextHops that route replies send traffic to more than the 255 tables their marks tell apart` | Send the traffic to fewer tables, or route fewer next hops' replies. |
+| `NextHop/wanb4: spec.table: a PolicyRoute rule targets table 2147483848, which a connection whose replies the NextHop routes keeps as its mark; give the rule another table` | Give the rule's `table` target another number. |
 
 The router writes the kernel's rules into the `Network` that networkd applies to `lo`. A
 `Network` that matches `lo` by a glob together with other links, such as `Name=*`, would carry
