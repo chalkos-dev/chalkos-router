@@ -19,7 +19,6 @@ let
     interfaceName
     address
     delivered
-    zoneRef
     vrfDocRef
     matchOptions
     matchesFamily
@@ -109,7 +108,7 @@ in
 {
   PolicyRoute = routerTypes.group // {
     multiple = true;
-    description = "Policy routing of the router: rules that send the forwarded traffic they match, coming in on a zone's links, on interfaces or on any link, to a VRF's routing table, another table or a next hop, whatever its destination's route. The first rule that matches decides; documents apply in the order of their names.";
+    description = "Policy routing of the router: rules that send the forwarded traffic they match, coming in on a zone's links, on interfaces or on any link, or the router's own traffic, to a VRF's routing table, another table or a next hop, whatever its destination's route. The first rule that matches decides; documents apply in the order of their names.";
     rules = [
       {
         description = "A PolicyRoute's in names a zone or interfaces, one of them.";
@@ -123,9 +122,12 @@ in
           types.submodule {
             options = {
               zone = mkOption {
-                type = types.nullOr zoneRef;
+                type = types.nullOr (ref {
+                  kind = "FirewallZone";
+                  reserved = [ "local" ];
+                });
                 default = null;
-                description = "FirewallZone whose links the traffic comes in on; excludes `interfaces`.";
+                description = "FirewallZone whose links the traffic comes in on, or `local` for the router's own connections outside the VRFs; excludes `interfaces`.";
               };
               interfaces = mkOption {
                 type = types.listOf interface;
@@ -238,6 +240,11 @@ in
             messageExpression = ''cel.bind(v, ${delivered "VRF"}, "the table is that of VRF " + v.filter(n, v[n].spec.table == self)[0] + "; give the NextHop a table of its own")'';
           }
         ];
+      };
+      routeReplies = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Whether the replies to the connections that come in on the NextHop's link of its family, and that no PolicyRoute rule routes, leave through the next hop again, by its table, as on a second uplink whose forwarded ports the main table would answer through another one. The connection keeps the choice from its first packet. Set it only on a link where connections come in through the next hop alone, as an uplink: the replies to a host on the link would go through the next hop too. One NextHop of a link and family routes its replies, on a link outside the VRFs, and its table stays below 2147483648.";
       };
     };
   };

@@ -86,6 +86,17 @@ spec:
 ---
 apiVersion: router.chalkos.dev/v1alpha1
 kind: PolicyRoute
+metadata: {name: router}
+spec:
+  in: {zone: local}
+  rules:
+    - match: {source: {cidrs: [198.51.100.129/32]}}
+      to: {nextHop: wanb4}
+    - match: {source: {cidrs: ["2001:db8:b::1/128"]}}
+      to: {nextHop: wanb6}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: PolicyRoute
 metadata: {name: servers}
 spec:
   in: {interfaces: [lan0]}
@@ -98,7 +109,7 @@ spec:
 apiVersion: router.chalkos.dev/v1alpha1
 kind: NextHop
 metadata: {name: wanb4}
-spec: {address: 198.51.100.130, interface: wanb0, table: 200}
+spec: {address: 198.51.100.130, interface: wanb0, table: 200, routeReplies: true}
 ---
 apiVersion: router.chalkos.dev/v1alpha1
 kind: NextHop
