@@ -260,20 +260,24 @@ The output `router-probe` lists the `NextHop` documents with a probe, and `route
 sends an echo request to each of their addresses every second over a raw ICMP socket. The main
 table routes each probe address through its next hop, by a route networkd adds in the `Network`
 of the next hop's link, so the probes leave through the next hop whatever the firewall marks.
+While the link is down and that route is gone, an unreachable route of the address in the
+`Network` of `lo` keeps the probes from answering through another uplink.
 
 The output also renders the table `inet router-probe` of the unit, which loads it when it starts:
 a set `down` and a chain after `policy-routing`, at priority `mangle + 21`:
 
 ```nft
-ct state new ct mark @down counter meta mark set meta mark & 0xff00ffff ct mark set 0x80000000
+ct status ! confirmed ct mark @down counter meta mark set meta mark & 0xff00ffff ct mark set 0x80000000
 ```
 
 Once none of a next hop's addresses answered in 5 rounds in a row, the unit adds the next hop's
 table to `down`; once an address answered in 5 rounds in a row, it removes it. A rule gives a new
 connection its target's table as the connection's mark, so the chain takes the target off the
-first packet of a connection whose next hop is down, and gives the connection the mark of one
-that no rule routed: its later packets restore no mark and stay in the main table, also once the
-next hop is back. Connections that started through the next hop keep their mark. The firewall's
+first packet of a connection whose next hop is down, the one whose connection the kernel has not
+confirmed yet, and gives the connection the mark of one that no rule routed: its later packets
+restore no mark and stay in the main table, also once the next hop is back. Connections that
+started through the next hop keep their mark, also while they wait for a reply. Traffic from a
+VRF's link takes the VRF's table instead, as it would without the policy. The firewall's
 loads replace the table `inet router` alone and keep the set.
 
 The unit loads the table again when it starts, which empties the set, and takes each next hop as

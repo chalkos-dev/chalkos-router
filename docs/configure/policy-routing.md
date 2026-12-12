@@ -193,7 +193,8 @@ in a row, it sends each new connection that a rule gives the next hop to the mai
 answered for 5 seconds in a row, new connections take the next hop again. A connection keeps the
 path of its first packet: those that started through the next hop stay on it, and those that
 started in the main table stay there once the next hop is back. The replies that `routeReplies`
-sends through the next hop and the router's own traffic do not fall back.
+sends through the next hop and the router's own traffic do not fall back, and traffic from a VRF's
+link takes the VRF's table.
 
 The main table routes each probe address through its next hop, for every sender, so the probes
 leave through the next hop while its table falls back too. Give a probe up to four addresses of
@@ -347,6 +348,7 @@ delivery, and `chalkctl` prints it after `the config is refused:`:
 | `Network/00-nic: spec.match: Network 00-nic may match lo by other [Match] keys; name lo in a Network that its Name= alone matches` | Add a `Network` of `Name=lo` that sorts before `00-nic`. A `00-nic` without `Name=` may instead sort after `00-policy-routing`. |
 | `Network/99-all: spec.match.name: Network 99-all matches lo and other links, which would take its policy routing too; give lo a Network of its own` | Add a `Network` of `Name=lo` that sorts before `99-all`. |
 | `Network/00-policy-routing: metadata.name: Network 00-policy-routing takes the name of the policy routing's unit; rename the document` | Rename the `Network`. |
+| `NextHop/wanb4: spec.table: NextHop wanb4 probes with table 2147483848, whose highest bit the connections' marks keep for themselves; take a table below 2147483648` | Take a table below 2147483648. |
 | `NextHop/t4: spec.probe: NextHop t4 probes through vt0, which is in VRF transit, whose table the probes' routes would go into; probe next hops on links outside the VRFs` | Drop the probe. |
 | `PolicyRoute/servers: spec.rules[3].to: the PolicyRoute documents send traffic to 256 tables, more than the 255 their marks tell apart` | Send the traffic to fewer tables. The refusal names the rule whose target is the 256th table, in the order of the documents and their rules. |
 | `NextHop/wanb4: spec.routeReplies: the PolicyRoute documents and the NextHops that route replies send traffic to more than the 255 tables their marks tell apart` | Send the traffic to fewer tables, or route fewer next hops' replies. |
