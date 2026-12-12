@@ -266,9 +266,9 @@ in
         description = "Probes of the next hop: the router sends an echo request to each address every second. Once none answered for 5 seconds, the new connections that a PolicyRoute rule sends through the next hop take the main table instead, for their lifetime, until one answered for 5 seconds in a row. null takes the next hop as up while its link is.";
         rules = [
           {
-            description = "A NextHop's probe addresses are unicast addresses beyond the link.";
-            rule = "self == null || self.addresses.all(a, ${routerTypes.unicast "a"})";
-            messageExpression = ''"the probe address " + self.addresses.filter(a, !${routerTypes.unicast "a"})[0] + " is no unicast address beyond the link; give a host's address that answers echo requests"'';
+            description = "A NextHop's probe addresses are unicast addresses beyond the link, not the limited broadcast address.";
+            rule = ''self == null || self.addresses.all(a, ${routerTypes.unicast "a"} && ip(a) != ip("255.255.255.255"))'';
+            messageExpression = ''"the probe address " + self.addresses.filter(a, !(${routerTypes.unicast "a"} && ip(a) != ip("255.255.255.255")))[0] + " is no unicast address beyond the link; give a host's address that answers echo requests"'';
           }
         ];
       };

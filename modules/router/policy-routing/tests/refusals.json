@@ -245,6 +245,35 @@
         }
       ]
     },
+    "next-hop-probe-of-the-broadcast-address": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "NextHop",
+          "metadata": {
+            "name": "spare"
+          },
+          "spec": {
+            "interface": "wanb0",
+            "table": 204,
+            "address": "198.51.100.131",
+            "probe": {
+              "addresses": [
+                "255.255.255.255"
+              ]
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "NextHop",
+          "name": "spare",
+          "path": "spec.probe",
+          "message": "the probe address 255.255.255.255 is no unicast address beyond the link; give a host's address that answers echo requests"
+        }
+      ]
+    },
     "next-hop-probe-twice": {
       "documents": [
         {
