@@ -512,15 +512,17 @@ func watchShaper(ctx context.Context, file string) error {
 	return vrrp.Watch(ctx, changes, shaped, vrrpSettle, retried)
 }
 
-// watchProbe probes the next hops of the file, the output router-probe's, until the process ends,
-// and keeps the diversions of their tables. Without a next hop it removes the diversions and ends.
+// watchProbe removes the diversions, then probes the next hops of the file, the output
+// router-probe's, until the process ends and keeps the diversions of their tables; without a next
+// hop it ends.
 func watchProbe(ctx context.Context, file string) error {
-	hops, err := probe.Read(file)
-	if err != nil {
+	// Removed first, so a file or socket that fails leaves no diversion behind.
+	if err := (kernel.Divert{}).Reset(); err != nil {
 		return err
 	}
-	if len(hops) == 0 {
-		return kernel.Divert{}.Reset()
+	hops, err := probe.Read(file)
+	if err != nil || len(hops) == 0 {
+		return err
 	}
 	var addrs []netip.Addr
 	for _, h := range hops {
