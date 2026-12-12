@@ -156,8 +156,8 @@ the address of `wanb4` alone.
 ### Answer through the next hop
 
 `21-wanb` has no gateway, so the replies to a connection that comes in on `wanb0`, such as to a
-port the firewall forwards to a server, would leave through `wana0`. `routeReplies: true` sends
-them back through `wanb4`:
+port the firewall forwards to a server or to a service on the router, would leave through
+`wana0`. `routeReplies: true` sends them back through `wanb4`:
 
 ```yaml
 apiVersion: router.chalkos.dev/v1alpha1
