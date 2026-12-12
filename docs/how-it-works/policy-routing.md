@@ -18,6 +18,7 @@ chain policy-routing {
 	ct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000, 0x000000c9 : 0x00030000, 0x000000fe : 0x00040000 } return
 	ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 } return
 	ct direction reply return
+	iifname != { "transit" } ct mark != 0 return
 	ct state != new ct mark != 0 return
 	ct mark 0 ct mark set 0x80000000
 	meta nfproto ipv4 iifname "wanb0" counter ct mark set 0x800000c8 comment "wanb4 replies"
@@ -63,13 +64,17 @@ its original direction that table's mark again. The replies take no mark and fol
 their own direction, `ct direction reply return`, unless a next hop routes them, see below.
 
 A new connection that no rule routed keeps `0x80000000`, the highest bit, which says the chain
-has seen it. `ct state != new ct mark != 0 return` ends the chain for every later packet of a
-connection with a mark, so the rules see a connection only until conntrack sees its first reply.
-A TCP connection whose first packets carry DSCP 0 stays on the main table when its later packets
-carry DSCP 46, and one whose first packets matched a rule keeps the rule's target, whatever its
-later packets carry. With masquerade, a connection therefore keeps the uplink whose address it
-took. A connection opened before the chain existed has no mark and meets the rules once more, so
-an upgrade keeps the connections that a rule routed by their packets.
+has seen it. `ct mark != 0 return` ends the chain for every later packet of a connection with a
+mark, so the rules see only its first packet. A connection whose first packet carries DSCP 0
+stays on the main table when its later packets carry DSCP 46, and one whose first packet matched
+a rule keeps the rule's target, whatever its later packets carry. With masquerade, a connection
+therefore keeps the uplink whose address it took. A connection opened before the chain existed
+has no mark and meets the rules once more, so an upgrade keeps the connections that a rule routed
+by their packets.
+
+With VRFs, the line reads `iifname != { "transit" } ct mark != 0 return`, and `ct state != new
+ct mark != 0 return` follows it: the second pass of a packet from a VRF's link, with the VRF's
+device, meets the rules again while conntrack calls the connection new, until it sees a reply.
 
 The connection's mark is the table, not the packet's mark. A delivery that adds or removes a
 target can renumber the marks, but a connection keeps its table, and one whose table no rule
@@ -82,13 +87,21 @@ that start after it. The highest bit is the chain's, so a rule's target table st
 A `NextHop` with `routeReplies: true`, as the example's `wanb4`, sends the replies to the
 connections that come in on its link through itself, not by the main table. The line `meta
 nfproto ipv4 iifname "wanb0" ... ct mark set 0x800000c8` gives such a connection, of the next
-hop's family, the next hop's table with the highest bit. The third line gives its replies the next
-hop's mark, `0x00020000`. A rule that routes the connection sets the rule's table instead.
+hop's family, the next hop's table with the highest bit. The third line gives its forwarded
+replies the next hop's mark, `0x00020000`, and the route chain `policy-replies` the router's own,
+such as those of a WireGuard endpoint or SSH on `wanb0`:
 
-The line comes before `fib daddr type local return`: a port forward's packets are to an address
-of the router until DNAT, which follows the chain. A `NextHop` that routes replies takes a mark
-even when no rule names it, its table stays below 2147483648, and one `NextHop` of a link and
-family routes its replies.
+```nft
+chain policy-replies {
+	type route hook output priority mangle; policy accept;
+	ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 }
+}
+```
+
+A rule that routes the connection sets the rule's table instead. The line comes before `fib daddr
+type local return`: a port forward's packets are to an address of the router until DNAT, which
+follows the chain. A `NextHop` that routes replies takes a mark even when no rule names it, its
+table stays below 2147483648, and one `NextHop` of a link and family routes its replies.
 
 ## The chain follows the reverse-path filter
 
@@ -258,13 +271,13 @@ Connections keep their tables across the reload.
   reload in the same delivery, in no set order. While they reload, a packet may take another
   target's table or the main table.
 - The rules see the forwarded traffic and the traffic to the router in prerouting. The router's
-  own traffic takes no policy.
+  own traffic takes no policy, except its replies through a `NextHop` that routes replies.
 - A delivery that changes the rules routes the connections that start after it. A connection
   already open keeps its path until conntrack forgets it.
-- A rule matches the first packets of a connection, in its original direction, never its
-  replies.
-- conntrack calls a connection new until it sees a reply. Until then the rules see each of its
-  packets, so a one-way UDP flow whose first packet no rule matched can take a rule's target later.
+- A rule matches the first packet of a connection, never its replies.
+- A packet from a VRF's link meets the rules again with the VRF's device while conntrack calls its
+  connection new. A document without `in` can therefore route a one-way flow through a VRF's link
+  by a later packet.
 - The replies to a connection that came in through an uplink leave by the main table, unless its
   `NextHop` sets `routeReplies`.
 - A rule's `destination` matches the address before the firewall's DNAT rules translate it. A

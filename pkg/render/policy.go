@@ -120,17 +120,19 @@ func markOf(targets []routeTarget, table uint32) uint32 {
 // policyLines are the lines of the chain policy-routing. A packet another pass marked keeps its
 // mark. A packet of a connection whose first packet a rule routed takes that rule's target again
 // in the original direction, a reply to a connection that came in on the link of a NextHop that
-// routes replies takes the NextHop's, and other replies take no mark. A connection the chain saw
-// takes no mark past its first packets; one opened before the chain existed meets the rules once.
-// A new connection keeps connChose, with the table of the NextHop that routes the replies on its
-// link and family, if any. connChose is set only on a connection without a mark: prerouting sees
-// a packet from a VRF's link first with the link, then with the VRF's device, and the second pass
-// keeps the first pass's NextHop. A packet to an address of the router in the VRF of its link takes
-// no mark; the line follows the NextHops' replies, as a port forward's packets are still to an
-// address of the router before DNAT. Then each rule of each PolicyRoute document in order marks
-// the packets it matches with the mark of its target, keeps the target's table as the connection's
-// mark, and ends the chain, counting them. A document's in matches the links themselves, the pass
-// whose mark the routing decision after the VRF's pass keeps.
+// routes replies takes the NextHop's, and other replies take no mark. A connection with a mark
+// takes no mark past its first packet, also while conntrack still calls it new for want of a
+// reply; only the second pass of a new connection's packet, with a VRF's device, meets the rules
+// again. A connection opened before the chain existed has no mark and meets the rules once. A
+// new connection keeps connChose, with the table of the NextHop that routes the replies on its
+// link and family, if any; connChose is set only on a connection without a mark, so the VRF
+// device's pass keeps the link's NextHop. A packet to an address of the router in the VRF of its
+// link takes no mark; the line follows the NextHops' replies, as a port forward's packets are
+// still to an address of the router before DNAT. Then each rule of each PolicyRoute document in
+// order marks the packets it matches with the mark of its target, keeps the target's table as the
+// connection's mark, and ends the chain, counting them. A document's in matches the links
+// themselves, the pass whose mark the routing decision after the VRF's pass keeps.
+
 //
 // The connection's mark is the target's table, not its packet mark, which a delivery that adds or
 // removes a target renumbers: a connection keeps its table, and one whose table no rule targets
@@ -143,26 +145,28 @@ func markOf(targets []routeTarget, table uint32) uint32 {
 // would find local only an address of that very link.
 func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 	lines := []string{fmt.Sprintf("meta mark & 0x%08x != 0 return", policyMarkMask)}
-	var originals, replies, replying []string
+	var originals, replying []string
 	for _, t := range f.targets {
 		originals = append(originals, fmt.Sprintf("0x%08x : 0x%08x", t.table, t.mark))
 	}
 	for _, h := range f.tables.Hops {
 		if h.RouteReplies {
-			replies = append(replies, fmt.Sprintf("0x%08x : 0x%08x", h.Table|connChose, markOf(f.targets, h.Table)))
 			replying = append(replying, fmt.Sprintf("meta nfproto %s iifname %q counter ct mark set 0x%08x comment %q", family(h.Address), h.Link, h.Table|connChose, h.Name+" replies"))
 		}
 	}
 	if len(originals) > 0 {
 		lines = append(lines, "ct direction original meta mark set ct mark map { "+strings.Join(originals, ", ")+" } return")
 	}
-	if len(replies) > 0 {
-		lines = append(lines, "ct direction reply meta mark set ct mark map { "+strings.Join(replies, ", ")+" } return")
+	if m := f.replyMarks(); m != "" {
+		lines = append(lines, "ct direction reply meta mark set "+m+" return")
 	}
-	lines = append(lines,
-		"ct direction reply return",
-		"ct state != new ct mark != 0 return",
-		fmt.Sprintf("ct mark 0 ct mark set 0x%08x", connChose))
+	lines = append(lines, "ct direction reply return")
+	if len(f.vrfDevices) > 0 {
+		lines = append(lines, "iifname != "+interfaceSet(f.vrfDevices)+" ct mark != 0 return", "ct state != new ct mark != 0 return")
+	} else {
+		lines = append(lines, "ct mark != 0 return")
+	}
+	lines = append(lines, fmt.Sprintf("ct mark 0 ct mark set 0x%08x", connChose))
 	lines = append(lines, replying...)
 	lines = append(lines, "fib daddr type local return")
 	for _, p := range d.PolicyRoutes {
@@ -426,4 +430,21 @@ func withSections(doc map[string]any, key string, sections []any) map[string]any
 	out := maps.Clone(doc)
 	out["spec"] = spec
 	return out
+}
+
+// replyMarks maps the mark of a connection that came in on the link of a NextHop that routes
+// replies to the NextHop's packet mark, or is empty without such NextHops. The restores set the
+// whole packet mark: nftables cannot merge a map's value into it, and nothing else on the router
+// marks packets.
+func (f *firewall) replyMarks() string {
+	var replies []string
+	for _, h := range f.tables.Hops {
+		if h.RouteReplies {
+			replies = append(replies, fmt.Sprintf("0x%08x : 0x%08x", h.Table|connChose, markOf(f.targets, h.Table)))
+		}
+	}
+	if len(replies) == 0 {
+		return ""
+	}
+	return "ct mark map { " + strings.Join(replies, ", ") + " }"
 }
