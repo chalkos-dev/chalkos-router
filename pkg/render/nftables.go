@@ -164,8 +164,7 @@ func newFirewall(d derive.Model, port int, closed bool) (*firewall, error) {
 	if f.targets, err = policyTargets(d, f.tables); err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(d.PolicyRoutes, func(p derive.Named[derive.PolicyRouteSpec]) bool { return !fromRouter(p) }) ||
-		slices.ContainsFunc(f.tables.Hops, func(h derive.NextHop) bool { return h.RouteReplies }) {
+	if len(d.PolicyRoutes) > 0 || slices.ContainsFunc(f.tables.Hops, func(h derive.NextHop) bool { return h.RouteReplies }) {
 		if f.policy, err = f.policyLines(d); err != nil {
 			return nil, err
 		}

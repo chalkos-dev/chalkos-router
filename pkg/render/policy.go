@@ -56,7 +56,7 @@ type routeTarget struct {
 // it. Other NextHops that no rule names take no mark. It refuses more than 255 tables, which the
 // mark's 8 bits cannot tell apart, naming the rule whose target is the 256th table, a table whose
 // highest bit, connChose, a connection's mark keeps for itself, two NextHops that route the
-// replies on one link and family, and the router's own traffic to a VRF.
+// replies on one link and family or on a VRF's link, and the router's own traffic to a VRF.
 func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error) {
 	// tables tells whether a rule targets each table.
 	tables := map[uint32]bool{}
@@ -102,6 +102,13 @@ func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error)
 			return nil, refusals.Errorf("NextHop", h.Name, "spec.routeReplies", "NextHop %s routes the replies of the connections on %s of its family already; let one NextHop route them", other, h.Link)
 		}
 		replying[on] = h.Name
+		vrf, err := d.Membership.LinkVRF(h.Link)
+		if err != nil {
+			return nil, render.Within("NextHop "+h.Name, err)
+		}
+		if vrf != derive.DefaultVRF {
+			return nil, refusals.Errorf("NextHop", h.Name, "spec.routeReplies", "the NextHop's link %s is in VRF %s, whose connections a mark would send past the VRF's rule; route the replies of links outside the VRFs", h.Link, vrf)
+		}
 		if _, ok := tables[h.Table]; !ok {
 			if len(tables) == 255 {
 				return nil, refusals.Errorf("NextHop", h.Name, "spec.routeReplies", "the PolicyRoute documents and the NextHops that route replies send traffic to more than the 255 tables their marks tell apart")

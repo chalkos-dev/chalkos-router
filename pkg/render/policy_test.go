@@ -91,6 +91,11 @@ func TestPolicyRouteRefusals(t *testing.T) {
 			d["NextHop"] = []any{hopDoc(t, "t4", "203.0.113.2", "vt0", 300)}
 			return d
 		}(), "PolicyRoute/a: spec.rules[0].to: the router's own traffic would leave through VRF transit, whose replies the sockets outside it do not take; send it to a target outside the VRFs"},
+		"a NextHop that routes the replies on a VRF's link": {func() map[string][]any {
+			d := policyDocs0(t)
+			d["NextHop"] = []any{routerDoc(t, "NextHop", "t4", `{"address": "203.0.113.2", "interface": "vt0", "table": 300, "routeReplies": true}`)}
+			return d
+		}(), "NextHop/t4: spec.routeReplies: the NextHop's link vt0 is in VRF transit, whose connections a mark would send past the VRF's rule; route the replies of links outside the VRFs"},
 		"a rule's table with the highest bit": {policyDocs(t, "a", `{"rules": [{"match": {"dscp": [46]}, "to": {"table": 2147483848}}]}`), "PolicyRoute/a: spec.rules[0].to: the rule sends traffic to table 2147483848, whose highest bit the connections' marks keep for themselves; send it to a table below 2147483648"},
 		"a NextHop's table of replies with the highest bit": {func() map[string][]any {
 			d := policyDocs0(t)
@@ -288,8 +293,8 @@ func TestPolicyRouteReplies(t *testing.T) {
 }
 
 // A PolicyRoute from local routes the router's own traffic in the route chain output-routing, which
-// leaves out the VRFs' devices and links, those of their NAT64s too, and has no rule in
-// policy-routing.
+// leaves out the VRFs' devices and links, those of their NAT64s too. policy-routing holds none of
+// its rules, but restores its tables for the forwarded connections that a rule routed before.
 func TestPolicyRouteLocal(t *testing.T) {
 	docs := policyDocs0(t, "router", `{"in": {"zone": "local"}, "rules": [{"match": {"destination": {"cidrs": ["203.0.113.0/24"]}}, "to": {"table": 300}}]}`)
 	docs["NAT64"] = []any{routerDoc(t, "NAT64", "t", `{"vrf": "transit", "prefix": "64:ff9b::/96", "pool4": []}`)}
@@ -305,8 +310,9 @@ func TestPolicyRouteLocal(t *testing.T) {
 	if !strings.Contains(ruleset, want) {
 		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
 	}
-	if strings.Contains(ruleset, "chain policy-routing") {
-		t.Errorf("the router's own traffic has a chain policy-routing:\n%s", ruleset)
+	prerouting := ruleset[strings.Index(ruleset, "chain policy-routing"):strings.Index(ruleset, "chain output-routing")]
+	if !strings.Contains(prerouting, "ct direction original meta mark set ct mark map { 0x0000012c : 0x00010000 } return\n") || strings.Contains(prerouting, "router 1") {
+		t.Errorf("policy-routing restores no table or holds the rule from local:\n%s", prerouting)
 	}
 }
 

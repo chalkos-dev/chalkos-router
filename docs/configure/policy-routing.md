@@ -336,6 +336,7 @@ delivery, and `chalkctl` prints it after `the config is refused:`:
 | `PolicyRoute/router: spec.rules[0].to: the router's own traffic would leave through VRF transit, whose replies the sockets outside it do not take; send it to a target outside the VRFs` | Send the router's own traffic to a table or a `NextHop` outside the VRFs. |
 | `NextHop/wanb4: spec.table: the NextHop routes replies with table 2147483848, whose highest bit the connections' marks keep for themselves; take a table below 2147483648` | Take a table below 2147483648. |
 | `NextHop/wanb4b: spec.routeReplies: NextHop wanb4 routes the replies of the connections on wanb0 of its family already; let one NextHop route them` | Set `routeReplies` on one `NextHop` of each link and family. |
+| `NextHop/wanb4: spec.routeReplies: the NextHop's link vt0 is in VRF transit, whose connections a mark would send past the VRF's rule; route the replies of links outside the VRFs` | Set `routeReplies` on a `NextHop` of an uplink outside the VRFs. |
 
 The router writes the kernel's rules into the `Network` that networkd applies to `lo`. A
 `Network` that matches `lo` by a glob together with other links, such as `Name=*`, would carry

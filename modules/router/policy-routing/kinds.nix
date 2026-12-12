@@ -244,7 +244,7 @@ in
       routeReplies = mkOption {
         type = types.bool;
         default = false;
-        description = "Whether the replies to the connections that come in on the NextHop's link of its family, and that no PolicyRoute rule routes, leave through the next hop again, by its table, as on a second uplink whose forwarded ports the main table would answer through another one. The connection keeps the choice from its first packet. Set it only on a link where connections come in through the next hop alone, as an uplink: the replies to a host on the link would go through the next hop too. One NextHop of a link and family routes its replies, and its table stays below 2147483648.";
+        description = "Whether the replies to the connections that come in on the NextHop's link of its family, and that no PolicyRoute rule routes, leave through the next hop again, by its table, as on a second uplink whose forwarded ports the main table would answer through another one. The connection keeps the choice from its first packet. Set it only on a link where connections come in through the next hop alone, as an uplink: the replies to a host on the link would go through the next hop too. One NextHop of a link and family routes its replies, on a link outside the VRFs, and its table stays below 2147483648.";
       };
     };
   };

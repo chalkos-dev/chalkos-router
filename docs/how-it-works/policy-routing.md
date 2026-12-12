@@ -98,7 +98,8 @@ router's own, such as those of a WireGuard endpoint or SSH on `wanb0`, see
 A rule that routes the connection sets the rule's table instead. The line comes before `fib daddr
 type local return`: a port forward's packets are to an address of the router until DNAT, which
 follows the chain. A `NextHop` that routes replies takes a mark even when no rule names it, its
-table stays below 2147483648, and one `NextHop` of a link and family routes its replies.
+table stays below 2147483648, and one `NextHop` of a link and family routes its replies, on a link
+outside the VRFs.
 
 ## The chain follows the reverse-path filter
 
