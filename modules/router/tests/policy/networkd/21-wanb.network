@@ -11,6 +11,14 @@ Gateway=198.51.100.130
 Table=200
 
 [Route]
+Destination=198.18.0.53/32
+Gateway=198.51.100.130
+
+[Route]
 Gateway=2001:db8:b::2
 Table=201
+
+[Route]
+Destination=2001:db8:ffff::53/128
+Gateway=2001:db8:b::2
 

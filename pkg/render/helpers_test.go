@@ -88,6 +88,8 @@ func renderTo(args []string, in derive.Input, out string) error {
 		return ChronyServer(in, out)
 	case "router-shaper":
 		return RouterShaper(in, out)
+	case "router-probe":
+		return RouterProbe(in, out)
 	}
 	return fmt.Errorf("no output %s", args[0])
 }

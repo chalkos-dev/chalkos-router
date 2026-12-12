@@ -489,6 +489,9 @@ type NextHopSpec struct {
 	Address   netip.Addr `json:"address"`
 	Interface string     `json:"interface"`
 	Table     uint32     `json:"table"`
+	Probe     *struct {
+		Addresses []netip.Addr `json:"addresses"`
+	} `json:"probe"`
 }
 
 // Each enum's UnmarshalJSON refuses a value its schema lacks; the outputs write some enums

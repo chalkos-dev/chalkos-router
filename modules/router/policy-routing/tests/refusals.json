@@ -187,6 +187,110 @@
         }
       ]
     },
+    "next-hop-probe-of-the-other-family": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "NextHop",
+          "metadata": {
+            "name": "spare"
+          },
+          "spec": {
+            "interface": "wanb0",
+            "table": 204,
+            "address": "198.51.100.131",
+            "probe": {
+              "addresses": [
+                "2001:db8:ffff::53"
+              ]
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "NextHop",
+          "name": "spare",
+          "path": "spec",
+          "message": "the probe address 2001:db8:ffff::53 is not of the next hop's family; give addresses of ipv4"
+        }
+      ]
+    },
+    "next-hop-probe-on-the-link": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "NextHop",
+          "metadata": {
+            "name": "spare"
+          },
+          "spec": {
+            "interface": "wanb0",
+            "table": 204,
+            "address": "198.51.100.131",
+            "probe": {
+              "addresses": [
+                "169.254.0.1"
+              ]
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "NextHop",
+          "name": "spare",
+          "path": "spec.probe",
+          "message": "the probe address 169.254.0.1 is no unicast address beyond the link; give a host's address that answers echo requests"
+        }
+      ]
+    },
+    "next-hop-probe-twice": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "NextHop",
+          "metadata": {
+            "name": "spare"
+          },
+          "spec": {
+            "interface": "wanb0",
+            "table": 204,
+            "address": "198.51.100.131",
+            "probe": {
+              "addresses": [
+                "192.0.2.53"
+              ]
+            }
+          }
+        },
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "NextHop",
+          "metadata": {
+            "name": "spare2"
+          },
+          "spec": {
+            "interface": "wanb0",
+            "table": 205,
+            "address": "198.51.100.132",
+            "probe": {
+              "addresses": [
+                "192.0.2.53"
+              ]
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "",
+          "name": "",
+          "path": "",
+          "message": "NextHop/spare, NextHop/spare2: spec.probe.addresses[0] \"192.0.2.53\" is not unique; give each address to one NextHop, whose link it is routed through"
+        }
+      ]
+    },
     "zone-and-interfaces": {
       "documents": [
         {
