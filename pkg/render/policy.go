@@ -38,6 +38,9 @@ const (
 	// bits are the table of the NextHop that routes its replies, or 0. A rule keeps its target's
 	// table, below the bit, as the mark of the connection it routes.
 	connChose = 0x80000000
+	// localZone is the zone of a PolicyRoute's in that is the router itself, whose own traffic the
+	// route chain policy-output routes.
+	localZone = "local"
 )
 
 // routeTarget is a table the PolicyRoute documents or a NextHop's replies send traffic to, the mark
@@ -149,19 +152,14 @@ func markOf(targets []routeTarget, table uint32) uint32 {
 // would find local only an address of that very link.
 func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 	lines := []string{fmt.Sprintf("meta mark & 0x%08x != 0 return", policyMarkMask)}
-	var originals, replying []string
-	for _, t := range f.targets {
-		if t.ruled {
-			originals = append(originals, fmt.Sprintf("0x%08x : 0x%08x", t.table, t.mark))
-		}
-	}
+	var replying []string
 	for _, h := range f.tables.Hops {
 		if h.RouteReplies {
 			replying = append(replying, fmt.Sprintf("meta nfproto %s iifname %s counter ct mark set 0x%08x comment %q", family(h.Address), interfaceSet(f.withDevices([]string{h.Link})), h.Table|connChose, h.Name+" replies"))
 		}
 	}
-	if len(originals) > 0 {
-		lines = append(lines, "ct direction original meta mark set ct mark map { "+strings.Join(originals, ", ")+" } return")
+	if m := f.originalMarks(); m != "" {
+		lines = append(lines, "ct direction original meta mark set "+m+" return")
 	}
 	if m := f.replyMarks(); m != "" {
 		lines = append(lines, "ct direction reply meta mark set "+m+" return")
@@ -175,7 +173,77 @@ func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 	lines = append(lines, fmt.Sprintf("ct mark 0 ct mark set 0x%08x", connChose))
 	lines = append(lines, replying...)
 	lines = append(lines, "fib daddr type local return")
-	for _, p := range d.PolicyRoutes {
+	rules, err := f.policyRuleLines(slices.DeleteFunc(slices.Clone(d.PolicyRoutes), fromRouter))
+	if err != nil {
+		return nil, err
+	}
+	return append(lines, rules...), nil
+}
+
+// outputLines are the lines of the route chain policy-output, which routes the router's own
+// packets again when it changes their mark: the replies of a NextHop that routes replies, then,
+// with PolicyRoute documents from local, the rules of those documents for the first packet of the
+// router's own connections, as policy-routing does for the forwarded ones. A packet from a socket
+// in a VRF passes output with the VRF's device, untracked, then with the link; neither pass takes
+// a mark, which would send it past the VRF's rule.
+func (f *firewall) outputLines(d derive.Model) ([]string, error) {
+	local := slices.DeleteFunc(slices.Clone(d.PolicyRoutes), func(p derive.Named[derive.PolicyRouteSpec]) bool { return !fromRouter(p) })
+	replies := f.replyMarks()
+	if len(local) == 0 && replies == "" {
+		return nil, nil
+	}
+	lines := []string{fmt.Sprintf("meta mark & 0x%08x != 0 return", policyMarkMask)}
+	if replies != "" {
+		lines = append(lines, "ct direction reply meta mark set "+replies+" return")
+	}
+	if len(local) == 0 {
+		return lines, nil
+	}
+	lines = append(lines, "ct direction reply return")
+	if m := f.originalMarks(); m != "" {
+		lines = append(lines, "ct direction original meta mark set "+m+" return")
+	}
+	vrfs, err := f.vrfLinks(d)
+	if err != nil {
+		return nil, err
+	}
+	if len(vrfs) > 0 {
+		lines = append(lines, "oifname "+interfaceSet(vrfs)+" return")
+	}
+	lines = append(lines, "ct mark != 0 return", fmt.Sprintf("ct mark set 0x%08x", connChose), "fib daddr type local return")
+	rules, err := f.policyRuleLines(local)
+	if err != nil {
+		return nil, err
+	}
+	return append(lines, rules...), nil
+}
+
+// vrfLinks are the VRFs' devices and links, with the devices of the links' virtual routers.
+func (f *firewall) vrfLinks(d derive.Model) ([]string, error) {
+	out := slices.Clone(f.vrfDevices)
+	for _, v := range f.vrfDevices {
+		links, err := d.Membership.Links(v)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range f.withDevices(links) {
+			out = appendNew(out, l)
+		}
+	}
+	return out, nil
+}
+
+// fromRouter tells whether a PolicyRoute routes the router's own traffic.
+func fromRouter(p derive.Named[derive.PolicyRouteSpec]) bool {
+	return p.Spec.In != nil && p.Spec.In.Zone != nil && *p.Spec.In.Zone == localZone
+}
+
+// policyRuleLines are the lines of the documents' rules in order: each marks the packets it
+// matches with the mark of its target, keeps the target's table as the connection's mark, and ends
+// the chain, counting them.
+func (f *firewall) policyRuleLines(docs []derive.Named[derive.PolicyRouteSpec]) ([]string, error) {
+	var lines []string
+	for _, p := range docs {
 		head, err := f.policyHead(p)
 		if err != nil {
 			return nil, err
@@ -201,13 +269,13 @@ func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 }
 
 // policyHead matches where a PolicyRoute's traffic comes in, as prerouting sees it: the links of
-// its zone, its interfaces or, without in, every link. It guards a zone of no link, whose empty set
-// nftables would not load.
+// its zone, its interfaces or, without in or from local, every packet. It guards a zone of no
+// link, whose empty set nftables would not load.
 func (f *firewall) policyHead(p derive.Named[derive.PolicyRouteSpec]) (string, error) {
 	what := "PolicyRoute " + p.Name
 	in := p.Spec.In
 	switch {
-	case in == nil:
+	case in == nil || fromRouter(p):
 		return "", nil
 	case in.Zone != nil:
 		z, err := render.MustGet(f.zones, "FirewallZone", *in.Zone)
@@ -436,6 +504,21 @@ func withSections(doc map[string]any, key string, sections []any) map[string]any
 	out := maps.Clone(doc)
 	out["spec"] = spec
 	return out
+}
+
+// originalMarks maps the table a rule keeps as a connection's mark to the table's packet mark, or
+// is empty without rules.
+func (f *firewall) originalMarks() string {
+	var originals []string
+	for _, t := range f.targets {
+		if t.ruled {
+			originals = append(originals, fmt.Sprintf("0x%08x : 0x%08x", t.table, t.mark))
+		}
+	}
+	if len(originals) == 0 {
+		return ""
+	}
+	return "ct mark map { " + strings.Join(originals, ", ") + " }"
 }
 
 // replyMarks maps the mark of a connection that came in on the link of a NextHop that routes

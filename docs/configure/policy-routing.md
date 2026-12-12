@@ -172,6 +172,30 @@ need a route to the client in the main table as well. Each connection keeps the 
 packet, see
 [Policy routing on a router](../how-it-works/policy-routing.md#a-connection-keeps-the-path-of-its-first-packet).
 
+### Route the router's own traffic
+
+`in: {zone: local}` routes the router's own connections instead of the forwarded ones. `router`
+sends the connections from `wanb0`'s addresses through its next hops, where the main table would
+send them through `wana0`:
+
+```yaml
+apiVersion: router.chalkos.dev/v1alpha1
+kind: PolicyRoute
+metadata: {name: router}
+spec:
+  in: {zone: local}
+  rules:
+    - match: {source: {cidrs: [198.51.100.129/32]}}
+      to: {nextHop: wanb4}
+    - match: {source: {cidrs: ["2001:db8:b::1/128"]}}
+      to: {nextHop: wanb6}
+```
+
+The router picks a connection's source address by the main table. A rule that matches by
+`destination` alone sends that address through the next hop, so give the next hop's link source
+NAT, such as masquerade. The router's own traffic in a VRF takes no policy, see
+[Policy routing on a router](../how-it-works/policy-routing.md#the-routers-own-traffic).
+
 ## Send traffic to another table
 
 `to: {table: <number>}` sends the traffic to a table you fill yourself, with `[Route] Table=` in a
@@ -196,9 +220,9 @@ A rule's `match` takes the terms of a `FirewallPolicy` rule:
 It adds `dscp`, a list of values from 0 to 63. 46 is EF, expedited forwarding. A match needs at
 least one term. To send every packet, say so, such as with `source: {cidrs: [0.0.0.0/0, "::/0"]}`.
 
-`in` says where the traffic comes in: `zone` names a `FirewallZone` and matches its links, and
-`interfaces` names links or globs such as `vlan*`. A document without `in` matches traffic from
-every link.
+`in` says where the traffic comes in: `zone` names a `FirewallZone` and matches its links, or
+`local` for the router's own traffic, and `interfaces` names links or globs such as `vlan*`. A
+document without `in` matches the forwarded traffic from every link.
 
 The first rule that matches a packet decides. The router applies the documents in the order of
 their names, and each document's rules in order. `lan` comes before `servers`, so a server's

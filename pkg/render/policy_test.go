@@ -250,7 +250,7 @@ func TestPolicyRouteUnits(t *testing.T) {
 // new connection that comes in on its link or the link's virtual routers, of its family, its table
 // with connChose, before the line of the router's addresses, which a port forward's packets are to,
 // and gives the replies of such a connection its mark, the router's own in the route chain
-// policy-replies. No rule targets its table, so the original direction restores no mark.
+// policy-output. No rule targets its table, so the original direction restores no mark.
 func TestPolicyRouteReplies(t *testing.T) {
 	docs := policyDocs0(t)
 	docs["NextHop"] = []any{routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 200, "routeReplies": true}`)}
@@ -272,10 +272,33 @@ func TestPolicyRouteReplies(t *testing.T) {
 		"\t\tct mark 0 ct mark set 0x80000000\n" +
 		"\t\tmeta nfproto ipv4 iifname { \"wanb0\", \"vrrp4-7\" } counter ct mark set 0x800000c8 comment \"b4 replies\"\n" +
 		"\t\tfib daddr type local return\n\t}\n"
-	if !strings.Contains(ruleset, "\tchain policy-replies {\n\t\ttype route hook output priority mangle; policy accept;\n\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 }\n\t}\n") {
-		t.Errorf("the ruleset lacks the chain policy-replies:\n%s", ruleset)
+	if !strings.Contains(ruleset, "\tchain policy-output {\n\t\ttype route hook output priority mangle; policy accept;\n\t\tmeta mark & 0x00ff0000 != 0 return\n"+
+		"\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 } return\n\t}\n") {
+		t.Errorf("the ruleset lacks the chain policy-output:\n%s", ruleset)
 	}
 	if !strings.Contains(ruleset, want) {
 		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
+	}
+}
+
+// A PolicyRoute from local routes the router's own traffic in the route chain policy-output, which
+// leaves out the VRFs' devices and links, and has no rule in policy-routing.
+func TestPolicyRouteLocal(t *testing.T) {
+	docs := policyDocs0(t, "router", `{"in": {"zone": "local"}, "rules": [{"match": {"destination": {"cidrs": ["203.0.113.0/24"]}}, "to": {"table": 300}}]}`)
+	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
+	want := "\tchain policy-output {\n\t\ttype route hook output priority mangle; policy accept;\n" +
+		"\t\tmeta mark & 0x00ff0000 != 0 return\n" +
+		"\t\tct direction reply return\n" +
+		"\t\tct direction original meta mark set ct mark map { 0x0000012c : 0x00010000 } return\n" +
+		"\t\toifname { \"transit\", \"vt0\" } return\n" +
+		"\t\tct mark != 0 return\n" +
+		"\t\tct mark set 0x80000000\n" +
+		"\t\tfib daddr type local return\n" +
+		"\t\tip daddr { 203.0.113.0/24 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 ct mark set 0x0000012c return comment \"router 1\"\n\t}\n"
+	if !strings.Contains(ruleset, want) {
+		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
+	}
+	if strings.Contains(ruleset, "chain policy-routing") {
+		t.Errorf("the router's own traffic has a chain policy-routing:\n%s", ruleset)
 	}
 }
