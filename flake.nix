@@ -77,12 +77,12 @@
       # nix build .#nixosConfigurations.router-kvm.config.system.build.chalkosSchemas
       nixosConfigurations = chalkos.lib.nixosOf images;
 
-      # The images a release publishes, as nix/release.nix describes them: every image but the
-      # container platform's, which the flake builds and no release publishes yet.
+      # The images a release publishes, as nix/release.nix describes them: every image of the
+      # flake.
       releaseImages.${system} = import ./nix/release.nix {
         inherit self chalkos;
         inherit (pkgs) lib;
-        images = builtins.filter (i: i.platform != "container") imageList;
+        images = imageList;
       };
 
       apps.${system} = {
@@ -105,7 +105,8 @@
         };
       };
 
-      # nix flake check: the image's tests, the Go tests, the lint and the strict docs build.
+      # nix flake check: the image's tests, the Go tests, the lint, the strict docs build and the
+      # release images' checks, nix/checks/release.nix.
       checks.${system} =
         chalkos.lib.testsOf images
         // {
@@ -115,6 +116,11 @@
           inherit pkgs chalkos-router;
           inherit (self) outPath;
           orchestration = self.nixosConfigurations.router-kvm.config.system.build.chalkosOrchestration;
+        }
+        // import ./nix/checks/release.nix {
+          inherit pkgs chalkos;
+          inherit (pkgs) lib;
+          images = self.releaseImages.${system};
         };
 
       # The checks that boot a VM, which nix flake check leaves out: nix build .#vmChecks.frr,
