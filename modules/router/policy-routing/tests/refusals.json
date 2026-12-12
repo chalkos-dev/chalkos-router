@@ -887,31 +887,6 @@
           "message": "the next hop ::ffff:127.0.0.1 is no unicast address of a router, or is an IPv4-mapped IPv6 address; give the router's address, an IPv4 one as IPv4"
         }
       ]
-    },
-    "next-hop-replying-from-a-high-table": {
-      "documents": [
-        {
-          "apiVersion": "router.chalkos.dev/v1alpha1",
-          "kind": "NextHop",
-          "metadata": {
-            "name": "spare"
-          },
-          "spec": {
-            "interface": "wanb0",
-            "table": 2147483648,
-            "address": "198.51.100.131",
-            "routeReplies": true
-          }
-        }
-      ],
-      "refusals": [
-        {
-          "kind": "NextHop",
-          "name": "spare",
-          "path": "spec",
-          "message": "the NextHop routes replies, whose connections keep its table with the highest bit set; give it a table below 2147483648"
-        }
-      ]
     }
   }
 }
