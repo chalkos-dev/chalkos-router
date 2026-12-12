@@ -74,7 +74,7 @@ func TestContainerLab(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := &lab{t: t, dir: dir, prefix: "rct-" + randomHex(t), addrs: map[string]string{}}
-	tag := load(t, filepath.Join(image, "oci"))
+	tag := load(t, filepath.Join(image, "stream"))
 	l.networks()
 	for _, n := range startOrder {
 		l.create(n, tag)
