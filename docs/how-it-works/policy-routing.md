@@ -160,25 +160,24 @@ chain output-routing {
 	meta mark & 0x00ff0000 != 0 return
 	ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 } return
 	ct direction reply return
-	ct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000, 0x000000c9 : 0x00030000, 0x000000fe : 0x00040000 } return
 	oifname { "transit", "vt0" } return
+	ct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000, 0x000000c9 : 0x00030000, 0x000000fe : 0x00040000 } return
 	ct state != new return
-	ct mark != 0 return
-	ct mark set 0x80000000
+	ct status confirmed return
 	fib daddr type local return
 	ip saddr { 198.51.100.129/32 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 ct mark set 0x000000c8 return comment "router 1"
 	ip6 saddr { 2001:db8:b::1/128 } counter meta mark set meta mark & 0xff00ffff | 0x00030000 ct mark set 0x000000c9 return comment "router 2"
 }
 ```
 
-The second line gives the router's replies to a connection that came in by a `NextHop` that
-routes replies that next hop's mark. Other replies take no rule. The chain keeps a connection on
-its first packet's path as `policy-routing` does, and `ct state != new return` leaves a
-connection the router opened before the chain existed on the main table. `oifname { "transit",
-"vt0" } return` leaves
-the traffic of the VRFs alone, on their devices, links, NAT64s' links and virtual routers'
+The second line gives the router's replies to a connection that came in by a `NextHop` that routes
+replies that next hop's mark. Other replies take no rule. `oifname { "transit", "vt0" } return`
+leaves the traffic of the VRFs alone, on their devices, links, NAT64s' links and virtual routers'
 devices: a packet from a socket in a VRF passes output with the VRF's device, then with its link,
-and a mark would send it past the VRF's rule at priority 1000.
+and a mark would send it past the VRF's rule at priority 1000. The next line gives the later packets
+of a connection that a rule routed its table's mark again. Only the first packet of a connection,
+which conntrack has not confirmed yet, meets the rules: `ct status confirmed return` keeps the later
+packets of the others on their path, those of a connection opened before the chain too.
 
 The kernel picks the source address and the first route of the router's connection by the main
 table, before the chain. A rule that matches by `source`, as the example's, sends the address of

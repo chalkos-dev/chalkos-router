@@ -297,11 +297,10 @@ func TestPolicyRouteLocal(t *testing.T) {
 	want := "\tchain output-routing {\n\t\ttype route hook output priority mangle; policy accept;\n" +
 		"\t\tmeta mark & 0x00ff0000 != 0 return\n" +
 		"\t\tct direction reply return\n" +
-		"\t\tct direction original meta mark set ct mark map { 0x0000012c : 0x00010000 } return\n" +
 		"\t\toifname { \"transit\", \"vt0\", \"n64-t\" } return\n" +
+		"\t\tct direction original meta mark set ct mark map { 0x0000012c : 0x00010000 } return\n" +
 		"\t\tct state != new return\n" +
-		"\t\tct mark != 0 return\n" +
-		"\t\tct mark set 0x80000000\n" +
+		"\t\tct status confirmed return\n" +
 		"\t\tfib daddr type local return\n" +
 		"\t\tip daddr { 203.0.113.0/24 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 ct mark set 0x0000012c return comment \"router 1\"\n\t}\n"
 	if !strings.Contains(ruleset, want) {
