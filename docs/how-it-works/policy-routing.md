@@ -91,7 +91,7 @@ connections that come in on its link through itself, not by the main table. The 
 nfproto ipv4 iifname { "wanb0" } ... ct mark set 0x800000c8` gives such a connection, of the next
 hop's family, the next hop's table with the highest bit. The set holds the devices of the link's
 virtual routers too, which the packets to a virtual address come in through. The third line gives
-its forwarded replies the next hop's mark, `0x00020000`, and the route chain `policy-output` the
+its forwarded replies the next hop's mark, `0x00020000`, and the route chain `output-routing` the
 router's own, such as those of a WireGuard endpoint or SSH on `wanb0`, see
 [The router's own traffic](#the-routers-own-traffic).
 
@@ -151,11 +151,11 @@ so a policy may still send traffic to it.
 ## The router's own traffic
 
 A document with `in: {zone: local}`, as the example's `router`, routes the router's own
-connections. Its rules go into the route chain `policy-output`, which hooks output and routes a
+connections. Its rules go into the route chain `output-routing`, which hooks output and routes a
 packet again when the chain changes its mark:
 
 ```nft
-chain policy-output {
+chain output-routing {
 	type route hook output priority mangle; policy accept;
 	meta mark & 0x00ff0000 != 0 return
 	ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 } return
@@ -173,8 +173,9 @@ chain policy-output {
 The second line gives the router's replies to a connection that came in by a `NextHop` that
 routes replies that next hop's mark. Other replies take no rule. The chain keeps a connection on
 its first packet's path as `policy-routing` does. `oifname { "transit", "vt0" } return` leaves
-the traffic of the VRFs alone: a packet from a socket in a VRF passes output with the VRF's
-device, then with its link, and a mark would send it past the VRF's rule at priority 1000.
+the traffic of the VRFs alone, on their devices, links, NAT64s' links and virtual routers'
+devices: a packet from a socket in a VRF passes output with the VRF's device, then with its link,
+and a mark would send it past the VRF's rule at priority 1000.
 
 The kernel picks the source address and the first route of the router's connection by the main
 table, before the chain. A rule that matches by `source`, as the example's, sends the address of
@@ -302,8 +303,12 @@ Connections keep their tables across the reload.
   target's table or the main table.
 - The router's own traffic takes a policy from the documents from `local` and the `NextHop`
   documents that route replies, and none in a VRF. It needs a route to its destination in the
-  main table: the kernel looks one up before `policy-output` marks it, and without one the
+  main table: the kernel looks one up before `output-routing` marks it, and without one the
   router's connection or reply fails.
+- The router's own connection that a rule sends through a link of a VRF with `conntrackZone` is
+  tracked in zone 0, and its replies come back in the VRF's zone, where they match no connection.
+  The renderer refuses a `vrf` target of such a VRF in a document from `local`; a `NextHop` or
+  `table` target through such a link passes.
 - A delivery that changes the rules routes the connections that start after it. A connection
   already open keeps its path until conntrack forgets it.
 - A rule matches the first packet of a connection, never its replies.

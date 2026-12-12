@@ -85,6 +85,11 @@ func TestPolicyRouteRefusals(t *testing.T) {
 			}
 			return d
 		}(), "NextHop/c4: spec.routeReplies: NextHop b4 routes the replies of the connections on wanb0 of its family already; let one NextHop route them"},
+		"the router's own traffic to a VRF with a conntrack zone": {func() map[string][]any {
+			d := policyDocs0(t, "a", `{"in": {"zone": "local"}, `+dscp+`}`)
+			d["VRF"] = []any{routerDoc(t, "VRF", "transit", `{"table": 100, "interfaces": ["vt0"], "conntrackZone": 7}`)}
+			return d
+		}(), "PolicyRoute/a: spec.rules[0].to: the router's own traffic to VRF transit would be tracked outside the VRF's conntrack zone 7, which its replies come back in; send it to a VRF without conntrackZone"},
 		"a rule's table with the highest bit": {policyDocs(t, "a", `{"rules": [{"match": {"dscp": [46]}, "to": {"table": 2147483848}}]}`), "PolicyRoute/a: spec.rules[0].to: the rule sends traffic to table 2147483848, whose highest bit the connections' marks keep for themselves; send it to a table below 2147483648"},
 		"a NextHop's table of replies with the highest bit": {func() map[string][]any {
 			d := policyDocs0(t)
@@ -250,7 +255,7 @@ func TestPolicyRouteUnits(t *testing.T) {
 // new connection that comes in on its link or the link's virtual routers, of its family, its table
 // with connChose, before the line of the router's addresses, which a port forward's packets are to,
 // and gives the replies of such a connection its mark, the router's own in the route chain
-// policy-output. No rule targets its table, so the original direction restores no mark.
+// output-routing. No rule targets its table, so the original direction restores no mark.
 func TestPolicyRouteReplies(t *testing.T) {
 	docs := policyDocs0(t)
 	docs["NextHop"] = []any{routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 200, "routeReplies": true}`)}
@@ -272,25 +277,27 @@ func TestPolicyRouteReplies(t *testing.T) {
 		"\t\tct mark 0 ct mark set 0x80000000\n" +
 		"\t\tmeta nfproto ipv4 iifname { \"wanb0\", \"vrrp4-7\" } counter ct mark set 0x800000c8 comment \"b4 replies\"\n" +
 		"\t\tfib daddr type local return\n\t}\n"
-	if !strings.Contains(ruleset, "\tchain policy-output {\n\t\ttype route hook output priority mangle; policy accept;\n\t\tmeta mark & 0x00ff0000 != 0 return\n"+
+	if !strings.Contains(ruleset, "\tchain output-routing {\n\t\ttype route hook output priority mangle; policy accept;\n\t\tmeta mark & 0x00ff0000 != 0 return\n"+
 		"\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 } return\n\t}\n") {
-		t.Errorf("the ruleset lacks the chain policy-output:\n%s", ruleset)
+		t.Errorf("the ruleset lacks the chain output-routing:\n%s", ruleset)
 	}
 	if !strings.Contains(ruleset, want) {
 		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
 	}
 }
 
-// A PolicyRoute from local routes the router's own traffic in the route chain policy-output, which
-// leaves out the VRFs' devices and links, and has no rule in policy-routing.
+// A PolicyRoute from local routes the router's own traffic in the route chain output-routing, which
+// leaves out the VRFs' devices and links, those of their NAT64s too, and has no rule in
+// policy-routing.
 func TestPolicyRouteLocal(t *testing.T) {
 	docs := policyDocs0(t, "router", `{"in": {"zone": "local"}, "rules": [{"match": {"destination": {"cidrs": ["203.0.113.0/24"]}}, "to": {"table": 300}}]}`)
+	docs["NAT64"] = []any{routerDoc(t, "NAT64", "t", `{"vrf": "transit", "prefix": "64:ff9b::/96", "pool4": []}`)}
 	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
-	want := "\tchain policy-output {\n\t\ttype route hook output priority mangle; policy accept;\n" +
+	want := "\tchain output-routing {\n\t\ttype route hook output priority mangle; policy accept;\n" +
 		"\t\tmeta mark & 0x00ff0000 != 0 return\n" +
 		"\t\tct direction reply return\n" +
 		"\t\tct direction original meta mark set ct mark map { 0x0000012c : 0x00010000 } return\n" +
-		"\t\toifname { \"transit\", \"vt0\" } return\n" +
+		"\t\toifname { \"transit\", \"vt0\", \"n64-t\" } return\n" +
 		"\t\tct mark != 0 return\n" +
 		"\t\tct mark set 0x80000000\n" +
 		"\t\tfib daddr type local return\n" +

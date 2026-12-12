@@ -39,7 +39,7 @@ const (
 	// table, below the bit, as the mark of the connection it routes.
 	connChose = 0x80000000
 	// localZone is the zone of a PolicyRoute's in that is the router itself, whose own traffic the
-	// route chain policy-output routes.
+	// route chain output-routing routes.
 	localZone = "local"
 )
 
@@ -55,15 +55,26 @@ type routeTarget struct {
 // that route replies, sorted by number, its mark, (index+1)<<16; rules that name one table share
 // it. Other NextHops that no rule names take no mark. It refuses more than 255 tables, which the
 // mark's 8 bits cannot tell apart, naming the rule whose target is the 256th table, a table whose
-// highest bit, connChose, a connection's mark keeps for itself, and two NextHops that route the
-// replies on one link and family.
+// highest bit, connChose, a connection's mark keeps for itself, two NextHops that route the
+// replies on one link and family, and the router's own traffic to a VRF with a conntrack zone.
 func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error) {
 	// tables tells whether a rule targets each table.
 	tables := map[uint32]bool{}
 	// past and pastRule name the rule whose target is the 256th table, if any.
 	past, pastRule := "", -1
+	zones := map[string]int{}
+	for _, v := range d.VRFs {
+		if v.Spec.ConntrackZone != nil {
+			zones[v.Name] = *v.Spec.ConntrackZone
+		}
+	}
 	for _, p := range d.PolicyRoutes {
 		for i, r := range p.Spec.Rules {
+			if r.To.VRF != nil && fromRouter(p) {
+				if z, ok := zones[*r.To.VRF]; ok {
+					return nil, refusals.Errorf("PolicyRoute", p.Name, fmt.Sprintf("spec.rules[%d].to", i), "the router's own traffic to VRF %s would be tracked outside the VRF's conntrack zone %d, which its replies come back in; send it to a VRF without conntrackZone", *r.To.VRF, z)
+				}
+			}
 			table, err := t.Table(r)
 			if err != nil {
 				return nil, render.Within(fmt.Sprintf("PolicyRoute %s rule %d", p.Name, i+1), err)
@@ -180,7 +191,7 @@ func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 	return append(lines, rules...), nil
 }
 
-// outputLines are the lines of the route chain policy-output, which routes the router's own
+// outputLines are the lines of the route chain output-routing, which routes the router's own
 // packets again when it changes their mark: the replies of a NextHop that routes replies, then,
 // with PolicyRoute documents from local, the rules of those documents for the first packet of the
 // router's own connections, as policy-routing does for the forwarded ones. A packet from a socket
@@ -203,9 +214,15 @@ func (f *firewall) outputLines(d derive.Model) ([]string, error) {
 	if m := f.originalMarks(); m != "" {
 		lines = append(lines, "ct direction original meta mark set "+m+" return")
 	}
-	vrfs, err := f.vrfLinks(d)
-	if err != nil {
-		return nil, err
+	vrfs := slices.Clone(f.vrfDevices)
+	for _, v := range f.vrfDevices {
+		links, err := f.vrfLinks(d, v)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range links {
+			vrfs = appendNew(vrfs, l)
+		}
 	}
 	if len(vrfs) > 0 {
 		lines = append(lines, "oifname "+interfaceSet(vrfs)+" return")
@@ -216,21 +233,6 @@ func (f *firewall) outputLines(d derive.Model) ([]string, error) {
 		return nil, err
 	}
 	return append(lines, rules...), nil
-}
-
-// vrfLinks are the VRFs' devices and links, with the devices of the links' virtual routers.
-func (f *firewall) vrfLinks(d derive.Model) ([]string, error) {
-	out := slices.Clone(f.vrfDevices)
-	for _, v := range f.vrfDevices {
-		links, err := d.Membership.Links(v)
-		if err != nil {
-			return nil, err
-		}
-		for _, l := range f.withDevices(links) {
-			out = appendNew(out, l)
-		}
-	}
-	return out, nil
 }
 
 // fromRouter tells whether a PolicyRoute routes the router's own traffic.

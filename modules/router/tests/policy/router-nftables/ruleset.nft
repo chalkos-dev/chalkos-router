@@ -34,7 +34,7 @@ table inet router {
 		iifname { "lan0" } ip saddr { 192.0.2.32/27 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 ct mark set 0x000000c8 return comment "servers 1"
 		iifname { "lan0" } ip6 saddr { 2001:db8:1::20/123 } counter meta mark set meta mark & 0xff00ffff | 0x00030000 ct mark set 0x000000c9 return comment "servers 2"
 	}
-	chain policy-output {
+	chain output-routing {
 		type route hook output priority mangle; policy accept;
 		meta mark & 0x00ff0000 != 0 return
 		ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 } return
