@@ -56,18 +56,12 @@ type routeTarget struct {
 // it. Other NextHops that no rule names take no mark. It refuses more than 255 tables, which the
 // mark's 8 bits cannot tell apart, naming the rule whose target is the 256th table, a table whose
 // highest bit, connChose, a connection's mark keeps for itself, two NextHops that route the
-// replies on one link and family, and the router's own traffic to a VRF with a conntrack zone.
+// replies on one link and family, and the router's own traffic to a VRF.
 func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error) {
 	// tables tells whether a rule targets each table.
 	tables := map[uint32]bool{}
 	// past and pastRule name the rule whose target is the 256th table, if any.
 	past, pastRule := "", -1
-	zones := map[string]int{}
-	for _, v := range d.VRFs {
-		if v.Spec.ConntrackZone != nil {
-			zones[v.Name] = *v.Spec.ConntrackZone
-		}
-	}
 	for _, p := range d.PolicyRoutes {
 		for i, r := range p.Spec.Rules {
 			if fromRouter(p) {
@@ -75,8 +69,8 @@ func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error)
 				if err != nil {
 					return nil, render.Within(fmt.Sprintf("PolicyRoute %s rule %d", p.Name, i+1), err)
 				}
-				if z, ok := zones[vrf]; ok {
-					return nil, refusals.Errorf("PolicyRoute", p.Name, fmt.Sprintf("spec.rules[%d].to", i), "the router's own traffic to VRF %s would be tracked outside the VRF's conntrack zone %d, which its replies come back in; send it to a target outside a VRF with conntrackZone", vrf, z)
+				if vrf != derive.DefaultVRF {
+					return nil, refusals.Errorf("PolicyRoute", p.Name, fmt.Sprintf("spec.rules[%d].to", i), "the router's own traffic would leave through VRF %s, whose replies the sockets outside it do not take; send it to a target outside the VRFs", vrf)
 				}
 			}
 			table, err := t.Table(r)
@@ -122,7 +116,8 @@ func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error)
 	return targets, nil
 }
 
-// targetVRF is the VRF a rule's target sends traffic into: its VRF, or its NextHop link's VRF.
+// targetVRF is the VRF a rule's target sends traffic into: its VRF, its NextHop link's VRF, or
+// DefaultVRF for a table.
 func targetVRF(d derive.Model, t derive.PolicyTables, r derive.PolicyRule) (string, error) {
 	to := r.To
 	switch {
@@ -135,7 +130,7 @@ func targetVRF(d derive.Model, t derive.PolicyTables, r derive.PolicyRule) (stri
 		}
 		return d.Membership.LinkVRF(h.Link)
 	}
-	return "", nil
+	return derive.DefaultVRF, nil
 }
 
 // family is the nfproto of an address.
@@ -247,7 +242,7 @@ func (f *firewall) outputLines(d derive.Model) ([]string, error) {
 	if len(vrfs) > 0 {
 		lines = append(lines, "oifname "+interfaceSet(vrfs)+" return")
 	}
-	lines = append(lines, "ct mark != 0 return", fmt.Sprintf("ct mark set 0x%08x", connChose), "fib daddr type local return")
+	lines = append(lines, "ct state != new return", "ct mark != 0 return", fmt.Sprintf("ct mark set 0x%08x", connChose), "fib daddr type local return")
 	rules, err := f.policyRuleLines(local)
 	if err != nil {
 		return nil, err

@@ -85,17 +85,12 @@ func TestPolicyRouteRefusals(t *testing.T) {
 			}
 			return d
 		}(), "NextHop/c4: spec.routeReplies: NextHop b4 routes the replies of the connections on wanb0 of its family already; let one NextHop route them"},
-		"the router's own traffic to a VRF with a conntrack zone": {func() map[string][]any {
-			d := policyDocs0(t, "a", `{"in": {"zone": "local"}, `+dscp+`}`)
-			d["VRF"] = []any{routerDoc(t, "VRF", "transit", `{"table": 100, "interfaces": ["vt0"], "conntrackZone": 7}`)}
-			return d
-		}(), "PolicyRoute/a: spec.rules[0].to: the router's own traffic to VRF transit would be tracked outside the VRF's conntrack zone 7, which its replies come back in; send it to a target outside a VRF with conntrackZone"},
-		"the router's own traffic to a NextHop on a link of a VRF with a conntrack zone": {func() map[string][]any {
+		"the router's own traffic to a VRF": {policyDocs0(t, "a", `{"in": {"zone": "local"}, `+dscp+`}`), "PolicyRoute/a: spec.rules[0].to: the router's own traffic would leave through VRF transit, whose replies the sockets outside it do not take; send it to a target outside the VRFs"},
+		"the router's own traffic to a NextHop on a VRF's link": {func() map[string][]any {
 			d := policyDocs0(t, "a", `{"in": {"zone": "local"}, "rules": [{"match": {"dscp": [46]}, "to": {"nextHop": "t4"}}]}`)
-			d["VRF"] = []any{routerDoc(t, "VRF", "transit", `{"table": 100, "interfaces": ["vt0"], "conntrackZone": 7}`)}
 			d["NextHop"] = []any{hopDoc(t, "t4", "203.0.113.2", "vt0", 300)}
 			return d
-		}(), "PolicyRoute/a: spec.rules[0].to: the router's own traffic to VRF transit would be tracked outside the VRF's conntrack zone 7, which its replies come back in; send it to a target outside a VRF with conntrackZone"},
+		}(), "PolicyRoute/a: spec.rules[0].to: the router's own traffic would leave through VRF transit, whose replies the sockets outside it do not take; send it to a target outside the VRFs"},
 		"a rule's table with the highest bit": {policyDocs(t, "a", `{"rules": [{"match": {"dscp": [46]}, "to": {"table": 2147483848}}]}`), "PolicyRoute/a: spec.rules[0].to: the rule sends traffic to table 2147483848, whose highest bit the connections' marks keep for themselves; send it to a table below 2147483648"},
 		"a NextHop's table of replies with the highest bit": {func() map[string][]any {
 			d := policyDocs0(t)
@@ -304,6 +299,7 @@ func TestPolicyRouteLocal(t *testing.T) {
 		"\t\tct direction reply return\n" +
 		"\t\tct direction original meta mark set ct mark map { 0x0000012c : 0x00010000 } return\n" +
 		"\t\toifname { \"transit\", \"vt0\", \"n64-t\" } return\n" +
+		"\t\tct state != new return\n" +
 		"\t\tct mark != 0 return\n" +
 		"\t\tct mark set 0x80000000\n" +
 		"\t\tfib daddr type local return\n" +

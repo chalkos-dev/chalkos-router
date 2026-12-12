@@ -41,6 +41,7 @@ table inet router {
 		ct direction reply return
 		ct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000, 0x000000c9 : 0x00030000, 0x000000fe : 0x00040000 } return
 		oifname { "transit", "vt0" } return
+		ct state != new return
 		ct mark != 0 return
 		ct mark set 0x80000000
 		fib daddr type local return

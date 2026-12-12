@@ -162,6 +162,7 @@ chain output-routing {
 	ct direction reply return
 	ct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000, 0x000000c9 : 0x00030000, 0x000000fe : 0x00040000 } return
 	oifname { "transit", "vt0" } return
+	ct state != new return
 	ct mark != 0 return
 	ct mark set 0x80000000
 	fib daddr type local return
@@ -172,7 +173,9 @@ chain output-routing {
 
 The second line gives the router's replies to a connection that came in by a `NextHop` that
 routes replies that next hop's mark. Other replies take no rule. The chain keeps a connection on
-its first packet's path as `policy-routing` does. `oifname { "transit", "vt0" } return` leaves
+its first packet's path as `policy-routing` does, and `ct state != new return` leaves a
+connection the router opened before the chain existed on the main table. `oifname { "transit",
+"vt0" } return` leaves
 the traffic of the VRFs alone, on their devices, links, NAT64s' links and virtual routers'
 devices: a packet from a socket in a VRF passes output with the VRF's device, then with its link,
 and a mark would send it past the VRF's rule at priority 1000.
@@ -305,10 +308,9 @@ Connections keep their tables across the reload.
   documents that route replies, and none in a VRF. It needs a route to its destination in the
   main table: the kernel looks one up before `output-routing` marks it, and without one the
   router's connection or reply fails.
-- The router's own connection that a rule sends through a link of a VRF with `conntrackZone` is
-  tracked in zone 0, and its replies come back in the VRF's zone, where they match no connection.
-  The renderer refuses such a VRF, or a `NextHop` on its link, as a target of a document from
-  `local`; a `table` target through such a link passes.
+- The replies to the router's own connection that a rule sends into a VRF come back in the VRF,
+  where the sockets outside it do not take them. The renderer refuses a VRF, or a `NextHop` on a
+  VRF's link, as a target of a document from `local`; a `table` that routes into a VRF passes.
 - A delivery that changes the rules routes the connections that start after it. A connection
   already open keeps its path until conntrack forgets it.
 - A rule matches the first packet of a connection, never its replies.
