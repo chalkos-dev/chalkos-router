@@ -127,8 +127,8 @@ func markOf(targets []routeTarget, table uint32) uint32 {
 // in the original direction, a reply to a connection that came in on the link of a NextHop that
 // routes replies takes the NextHop's, and other replies take no mark. A connection with a mark
 // takes no mark past its first packet, also while conntrack still calls it new for want of a
-// reply; only the second pass of a new connection's packet, with a VRF's device, meets the rules
-// again. A connection opened before the chain existed has no mark and meets the rules once. A
+// reply; only the second pass of the first packet, with a VRF's device, before conntrack confirmed
+// the connection, meets the rules again. A connection opened before the chain existed has no mark and meets the rules once. A
 // new connection keeps connChose, with the table of the NextHop that routes the replies on its
 // link and family, if any; connChose is set only on a connection without a mark, so the VRF
 // device's pass keeps the link's NextHop. A packet to an address of the router in the VRF of its
@@ -168,7 +168,7 @@ func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 	}
 	lines = append(lines, "ct direction reply return")
 	if len(f.vrfDevices) > 0 {
-		lines = append(lines, "iifname != "+interfaceSet(f.vrfDevices)+" ct mark != 0 return", "ct state != new ct mark != 0 return")
+		lines = append(lines, "iifname != "+interfaceSet(f.vrfDevices)+" ct mark != 0 return", "ct status confirmed ct mark != 0 return")
 	} else {
 		lines = append(lines, "ct mark != 0 return")
 	}
