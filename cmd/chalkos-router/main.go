@@ -28,6 +28,8 @@
 //	chalkos-router render router-shaper
 //	chalkos-router shaper watch FILE
 //	chalkos-router diag shaper FILE
+//	chalkos-router render router-probe
+//	chalkos-router probe watch DIR
 //
 // render renders an output from the documents on standard input into the directory $OUT; PORT is
 // chalkd's TCP port, which the firewall accepts on the management interfaces. firewall load loads
@@ -61,6 +63,10 @@
 // shaper watch redirects what arrives on each link of FILE, the output router-shaper's, to its IFB
 // device, at start and whenever one of them changes, and removes the redirects of links no longer
 // shaped. diag shaper prints the queueing disciplines of the links and devices of FILE.
+//
+// probe watch sends echo requests to the probe addresses of each next hop that the output
+// router-probe lists in DIR, and sends the new connections the firewall gives the table of a next
+// hop none of whose addresses answers to the main table, until one does again.
 package main
 
 import (
@@ -69,6 +75,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/netip"
 	"os"
@@ -83,6 +90,7 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/kernel"
 	"github.com/chalkos-dev/chalkos-router/pkg/nat64"
 	"github.com/chalkos-dev/chalkos-router/pkg/ntp"
+	"github.com/chalkos-dev/chalkos-router/pkg/probe"
 	"github.com/chalkos-dev/chalkos-router/pkg/render"
 	"github.com/chalkos-dev/chalkos-router/pkg/services"
 	"github.com/chalkos-dev/chalkos-router/pkg/shaper"
@@ -123,7 +131,9 @@ const usage = `usage:
   chalkos-router diag ntp-clients CHRONYC
   chalkos-router render router-shaper
   chalkos-router shaper watch FILE
-  chalkos-router diag shaper FILE`
+  chalkos-router diag shaper FILE
+  chalkos-router render router-probe
+  chalkos-router probe watch DIR`
 
 // renderers are the outputs chalkos-router render writes, by name, with their arguments.
 var renderers = map[string]func(args []string, in derive.Input, out string) error{
@@ -164,6 +174,12 @@ var renderers = map[string]func(args []string, in derive.Input, out string) erro
 			return fmt.Errorf("%s", usage)
 		}
 		return render.RouterShaper(in, out)
+	},
+	"router-probe": func(args []string, in derive.Input, out string) error {
+		if len(args) != 0 {
+			return fmt.Errorf("%s", usage)
+		}
+		return render.RouterProbe(in, out)
 	},
 	"chrony-server": func(args []string, in derive.Input, out string) error {
 		if len(args) != 0 {
@@ -303,6 +319,8 @@ func run(args []string) error {
 		return watchVRRP(context.Background(), args[2], args[3:])
 	case len(args) == 3 && args[0] == "shaper" && args[1] == "watch":
 		return watchShaper(context.Background(), args[2])
+	case len(args) == 3 && args[0] == "probe" && args[1] == "watch":
+		return watchProbe(context.Background(), args[2])
 	case len(args) == 3 && args[0] == "diag" && args[1] == "shaper":
 		links, err := shaper.Read(args[2])
 		if err != nil {
@@ -492,6 +510,30 @@ func watchShaper(ctx context.Context, file string) error {
 		return name == retryAnnouncement || slices.ContainsFunc(links, func(l shaper.Link) bool { return l.Interface == name || l.Device == name })
 	}
 	return vrrp.Watch(ctx, changes, shaped, vrrpSettle, retried)
+}
+
+// watchProbe probes the next hops that the output router-probe lists in dir until the process
+// ends, and keeps the set of those that do not answer. Without a next hop it removes the table of
+// the set and ends.
+func watchProbe(ctx context.Context, dir string) error {
+	hops, err := probe.Read(filepath.Join(dir, probe.File))
+	if err != nil {
+		return err
+	}
+	fw := probe.Firewall{Ctx: ctx, Run: tool.ExecRunner{}, Ruleset: filepath.Join(dir, probe.Ruleset)}
+	if len(hops) == 0 {
+		return fw.Remove()
+	}
+	var addrs []netip.Addr
+	for _, h := range hops {
+		addrs = append(addrs, h.Addresses...)
+	}
+	p, err := probe.NewICMP(addrs)
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+	return probe.Watch(ctx, hops, p, fw, log.New(os.Stderr, "chalkos-router: ", 0))
 }
 
 // ready tells systemd that the unit started, which a unit of Type=notify waits for, and does

@@ -1,0 +1,145 @@
+package probe
+
+import (
+	"context"
+	"encoding/binary"
+	"net"
+	"net/netip"
+	"os"
+	"sync"
+	"time"
+)
+
+// ICMP types of echo requests and replies.
+const (
+	echoRequest4 = 8
+	echoReply4   = 0
+	echoRequest6 = 128
+	echoReply6   = 129
+)
+
+// ICMP pings over raw ICMP sockets, one per family it was opened for, with the process's ID as the
+// echo identifier.
+type ICMP struct {
+	v4, v6 net.PacketConn
+	id     uint16
+	seq    uint16
+}
+
+// NewICMP opens raw ICMP sockets for the families of addrs, which takes CAP_NET_RAW.
+func NewICMP(addrs []netip.Addr) (*ICMP, error) {
+	p := &ICMP{id: uint16(os.Getpid())}
+	for _, a := range addrs {
+		var err error
+		switch {
+		case a.Is4() && p.v4 == nil:
+			p.v4, err = net.ListenPacket("ip4:icmp", "0.0.0.0")
+		case a.Is6() && p.v6 == nil:
+			p.v6, err = net.ListenPacket("ip6:ipv6-icmp", "::")
+		}
+		if err != nil {
+			p.Close()
+			return nil, err
+		}
+	}
+	return p, nil
+}
+
+// Close closes the sockets.
+func (p *ICMP) Close() {
+	for _, c := range []net.PacketConn{p.v4, p.v6} {
+		if c != nil {
+			c.Close()
+		}
+	}
+}
+
+// Ping sends one echo request to each address and reports those whose reply arrived within
+// timeout. An address the kernel has no route to counts as one that did not answer.
+func (p *ICMP) Ping(ctx context.Context, addrs []netip.Addr, timeout time.Duration) (map[netip.Addr]bool, error) {
+	p.seq++
+	deadline := time.Now().Add(timeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	answered := map[netip.Addr]bool{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, c := range []net.PacketConn{p.v4, p.v6} {
+		if c == nil {
+			continue
+		}
+		if err := c.SetReadDeadline(deadline); err != nil {
+			return nil, err
+		}
+		wg.Go(func() {
+			buf := make([]byte, 1500)
+			for {
+				n, from, err := c.ReadFrom(buf)
+				if err != nil {
+					return
+				}
+				ip, ok := from.(*net.IPAddr)
+				if !ok {
+					continue
+				}
+				addr, _ := netip.AddrFromSlice(ip.IP)
+				if isReply(buf[:n], addr.Unmap().Is6(), p.id, p.seq) {
+					mu.Lock()
+					answered[addr.Unmap()] = true
+					mu.Unlock()
+				}
+			}
+		})
+	}
+	for _, a := range addrs {
+		c := p.v4
+		if a.Is6() {
+			c = p.v6
+		}
+		// A send the kernel refuses, as for an address without a route, leaves it unanswered.
+		_, _ = c.WriteTo(echo(a.Is6(), p.id, p.seq), &net.IPAddr{IP: a.AsSlice()})
+	}
+	wg.Wait()
+	return answered, nil
+}
+
+// echo is an echo request of the identifier and sequence number. The kernel computes the checksum
+// of ICMPv6 itself.
+func echo(v6 bool, id, seq uint16) []byte {
+	b := make([]byte, 8)
+	b[0] = echoRequest4
+	if v6 {
+		b[0] = echoRequest6
+	}
+	binary.BigEndian.PutUint16(b[4:], id)
+	binary.BigEndian.PutUint16(b[6:], seq)
+	if !v6 {
+		binary.BigEndian.PutUint16(b[2:], checksum(b))
+	}
+	return b
+}
+
+// isReply reports whether the message is an echo reply of the identifier and sequence number.
+func isReply(b []byte, v6 bool, id, seq uint16) bool {
+	want := byte(echoReply4)
+	if v6 {
+		want = echoReply6
+	}
+	return len(b) >= 8 && b[0] == want && b[1] == 0 && binary.BigEndian.Uint16(b[4:]) == id && binary.BigEndian.Uint16(b[6:]) == seq
+}
+
+// checksum is the Internet checksum of RFC 1071.
+func checksum(b []byte) uint16 {
+	var sum uint32
+	for i := 0; i+1 < len(b); i += 2 {
+		sum += uint32(binary.BigEndian.Uint16(b[i:]))
+	}
+	if len(b)%2 == 1 {
+		sum += uint32(b[len(b)-1]) << 8
+	}
+	for sum>>16 != 0 {
+		sum = sum&0xffff + sum>>16
+	}
+	return ^uint16(sum)
+}

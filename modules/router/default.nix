@@ -24,6 +24,7 @@ let
     "router-sysctl"
     "router-nftables"
     "networkd"
+    "router-probe"
   ]
   ++ lib.optional config.chalkos.router.bgp.enable "frr"
   ++ lib.optional config.chalkos.router.resolver.enable "unbound"

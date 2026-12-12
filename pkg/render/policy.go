@@ -342,10 +342,26 @@ func withPolicyRoutes(d derive.Model, docs map[string]any) (map[string]any, erro
 		if link == "" {
 			return nil, refusals.Errorf("NextHop", h.Name, "spec.interface", "NextHop %s is on %s, which no Network document names; give the link one, which gets the next hop's route", h.Name, h.Link)
 		}
-		add(link, "route", []any{map[string]any{
+		routes := []any{map[string]any{
 			"gateway": h.Address.String(),
 			"table":   number(h.Table),
-		}})
+		}}
+		if len(h.Probes) > 0 {
+			vrf, err := d.Membership.LinkVRF(h.Link)
+			if err != nil {
+				return nil, err
+			}
+			if vrf != derive.DefaultVRF {
+				return nil, refusals.Errorf("NextHop", h.Name, "spec.probe", "NextHop %s probes through %s, which is in VRF %s, whose table the probes' routes would go into; probe next hops on links outside the VRFs", h.Name, h.Link, vrf)
+			}
+		}
+		for _, a := range h.Probes {
+			routes = append(routes, map[string]any{
+				"destination": netip.PrefixFrom(a, a.BitLen()).String(),
+				"gateway":     h.Address.String(),
+			})
+		}
+		add(link, "route", routes)
 	}
 	out := maps.Clone(docs)
 	out["Network"] = networks

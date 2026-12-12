@@ -254,6 +254,33 @@ lookup ends at the unreachable default, and the kernel drops the packet instead 
 the main table. A `table` target gets no unreachable default, so a destination its table has no
 route to takes the route it would take without the policy.
 
+## A probed next hop falls back to the main table
+
+The output `router-probe` lists the `NextHop` documents with a probe, and `router-probe.service`
+sends an echo request to each of their addresses every second over a raw ICMP socket. The main
+table routes each probe address through its next hop, by a route networkd adds in the `Network`
+of the next hop's link, so the probes leave through the next hop whatever the firewall marks.
+
+The output also renders the table `inet router-probe` of the unit, which loads it when it starts:
+a set `down` and a chain after `policy-routing`, at priority `mangle + 21`:
+
+```nft
+ct state new ct mark @down counter meta mark set meta mark & 0xff00ffff ct mark set 0x80000000
+```
+
+Once none of a next hop's addresses answered in 5 rounds in a row, the unit adds the next hop's
+table to `down`; once an address answered in 5 rounds in a row, it removes it. A rule gives a new
+connection its target's table as the connection's mark, so the chain takes the target off the
+first packet of a connection whose next hop is down, and gives the connection the mark of one
+that no rule routed: its later packets restore no mark and stay in the main table, also once the
+next hop is back. Connections that started through the next hop keep their mark. The firewall's
+loads replace the table `inet router` alone and keep the set.
+
+The unit loads the table again when it starts, which empties the set, and takes each next hop as
+up, so after a restart a next hop that does not answer drops its new connections for 5 seconds
+before they fall back again. A delivery that changes the output restarts the unit, and one
+without a probed next hop starts it once to remove the table.
+
 ## A delivery reloads the firewall and networkd
 
 The outputs `router-nftables` and `networkd` both read the `PolicyRoute` and `NextHop`
