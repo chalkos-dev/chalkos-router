@@ -553,17 +553,18 @@ func watchShaper(ctx context.Context, file string) error {
 	return vrrp.Watch(ctx, changes, shaped, vrrpSettle, retried)
 }
 
-// watchProbe probes the next hops that the output router-probe lists in dir until the process
-// ends, and keeps the set of those that do not answer. Without a next hop it removes the table of
-// the set and ends.
+// watchProbe removes the table of the set, then probes the next hops that the output router-probe
+// lists in dir until the process ends and keeps the set of those that do not answer; without a
+// next hop it ends.
 func watchProbe(ctx context.Context, dir string) error {
-	hops, err := probe.Read(filepath.Join(dir, probe.File))
-	if err != nil {
+	fw := probe.Firewall{Ctx: ctx, Run: tool.ExecRunner{}, Ruleset: filepath.Join(dir, probe.Ruleset)}
+	// Removed first, so a file or socket that fails leaves no next hop diverted.
+	if err := fw.Remove(); err != nil {
 		return err
 	}
-	fw := probe.Firewall{Ctx: ctx, Run: tool.ExecRunner{}, Ruleset: filepath.Join(dir, probe.Ruleset)}
-	if len(hops) == 0 {
-		return fw.Remove()
+	hops, err := probe.Read(filepath.Join(dir, probe.File))
+	if err != nil || len(hops) == 0 {
+		return err
 	}
 	var addrs []netip.Addr
 	for _, h := range hops {
