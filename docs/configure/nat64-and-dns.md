@@ -15,7 +15,10 @@ both.
 ## Before you begin
 
 You need a router set up as [Set up a router](set-up.md) describes and an operator client file. Its
-image must carry Jool for NAT64 and Unbound for the resolver. Router images do unless their modules
+image must carry a NAT64 translator for NAT64, Jool by default, and Unbound for the resolver. On the
+container platform the translator is TAYGA, which takes a `pool4` of one entry with the default
+ports and protocols, as [Run routers in containers](../operate/containers.md#nat64-runs-tayga)
+describes. Router images do unless their modules
 set the image option `chalkos.router.nat64.enable` or `chalkos.router.resolver.enable` to `false`.
 An image without one refuses its documents: `chalkctl validate` reports that it `does not accept
 kind "NAT64"` or `does not accept kind "Resolver"`. A resolver's `dns64` does not need a NAT64 on

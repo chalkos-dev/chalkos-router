@@ -1,12 +1,13 @@
-# The lab's cluster files: two routers and a client, all of the image router-container. The
-# addresses are where the lab publishes each node's chalkd port on the host.
+# The lab's cluster files: two routers and a client, all of the image router-container, which
+# nix build .#router-container -o images/router-container builds. The addresses are where the lab
+# publishes each node's chalkd port on the host.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
 spec:
   flavor: router
   images:
-    router-container: {source: {directory: images/router-container}}
+    router-container: {source: {directory: images/router-container/image}}
   secrets: {file: {path: lab.json}}
   files: [cluster/*.yaml]
 ---

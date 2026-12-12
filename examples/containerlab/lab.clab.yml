@@ -1,7 +1,8 @@
 # A containerlab topology of two routers that share the LAN's gateway over VRRP and a client on
-# the LAN, the Linux bridge lab-lan, which the host provides. Each node runs unprivileged from the state chalkctl
-# node state wrote to state/<node>, with its VAR in var/<node>. Replace the image's tag with the
-# one docker load printed.
+# the LAN, the Linux bridge lab-lan, which the host provides. Each node runs unprivileged from the
+# state chalkctl node state wrote to state/<node>, with its VAR in var/<node>, a directory root
+# owns. Replace the image's tag with the one docker load printed. docs/operate/containers.md
+# walks through it.
 name: router-lab
 topology:
   defaults:
