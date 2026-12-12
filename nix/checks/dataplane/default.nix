@@ -17,6 +17,8 @@
 #     through the tunnel;
 #   - CAKE: networkd shapes what wan0 sends, and router-shaper redirects what arrives on it to the
 #     IFB device ifb-wan, whose CAKE shapes the download, and removes the redirect without a Shaper;
+#   - probes: router-probe pings a next hop's probe address through its link and, while it gets no
+#     answer, as when the link is down, sends the new connections of its policy to the main table;
 #   - the status hook's NAT64 and LLDP blocks, with chalkos-router-hooks run as chalkd runs a hook:
 #     a transient unit with chalkd's properties for hooks and the image's sandbox of the status hook.
 {
@@ -43,6 +45,9 @@ let
   # The image's router-shaper.service, whose file the test copies into the output's directory.
   shaper = tested.config.systemd.services.router-shaper;
   shaperDir = tested.config.chalkos.outputs.router-shaper.dir;
+  # The image's router-probe.service, whose files the test copies into the output's directory.
+  probe = tested.config.systemd.services.router-probe;
+  probeDir = tested.config.chalkos.outputs.router-probe.dir;
   # The peer's conntrackd in the namespace peer, the other end of the router's sync0.
   peerConntrackd = pkgs.writeText "peer-conntrackd.conf" ''
     Sync {
@@ -143,6 +148,9 @@ pkgs.testers.runNixOSTest {
       systemd.services.router-shaper = {
         inherit (shaper) description serviceConfig;
       };
+      systemd.services.router-probe = {
+        inherit (probe) description path serviceConfig;
+      };
       boot.extraModulePackages = [ config.boot.kernelPackages.jool ];
       boot.kernelModules = [
         "jool"
@@ -179,6 +187,7 @@ pkgs.testers.runNixOSTest {
       ];
     };
   testScript = ''
+    import datetime
     import json
 
     machine.wait_for_unit("multi-user.target")
@@ -202,6 +211,9 @@ pkgs.testers.runNixOSTest {
     client("wan", "wan0", "203.0.113.2/24", "203.0.113.1")
     client("tenant", "ten0", "198.51.100.2/24", "198.51.100.1")
     client("v6", "v6c0", "2001:db8:64::2/64", "2001:db8:64::1", "-6")
+    # The router at the far end of wanb0, which answers for the probe address 198.18.0.53.
+    client("wanb", "wanb0", "100.66.0.2/24", "100.66.0.1")
+    machine.succeed("ip -n wanb addr add 198.18.0.53/32 dev lo")
     machine.succeed("ip netns exec wan socat -u TCP-LISTEN:8080,fork,reuseaddr /dev/null >/dev/null 2>&1 &")
     machine.succeed("ip netns exec lan socat -u TCP-LISTEN:8080,fork,reuseaddr /dev/null >/dev/null 2>&1 &")
     machine.wait_until_succeeds("ip netns exec wan ss -ltn | grep -q :8080")
@@ -259,6 +271,39 @@ pkgs.testers.runNixOSTest {
         machine.execute("ip netns exec wan ping -c 20 -i 0.05 -W 1 203.0.113.1")
         assert sent() - before >= 20, f"ifb-wan sent {sent() - before} of 20 packets from the WAN"
         print(machine.succeed("${chalkos-router} diag shaper ${shaperDir}/shaper.json"))
+
+    # The image's router-probe.service, with its sandbox, keeps wanb4 out of the set down of its table
+    # while 198.18.0.53 answers through wanb0. Once it does not, as when it is gone or wanb0 is down,
+    # a new connection that the PolicyRoute probed sends through wanb4 takes the main table, with
+    # the mark of a connection no rule routed, and once it answers again, wanb4's table 200.
+    with subtest("a probed next hop's new connections take the main table while it does not answer"):
+        machine.succeed(
+            "mkdir -p ${probeDir} && cp ${outputs}/router-probe/* ${probeDir}/",
+            "systemctl start router-probe",
+        )
+        machine.wait_until_succeeds("nft list set inet router-probe down", timeout=30)
+        machine.succeed("ip route get 198.18.0.53 | grep -q 'dev wanb0'")
+
+        def down(table):
+            return machine.execute(f"nft list set inet router-probe down | grep -q 'elements = {{ {table} }}'")[0] == 0
+
+        def mark(port):
+            machine.succeed(f"echo x | ip netns exec lan socat -u - UDP:198.18.1.1:9,sourceport={port}")
+            return machine.succeed(f"conntrack -L -p udp --orig-dst 198.18.1.1 --sport {port} -o extended 2>/dev/null | grep -o 'mark=[0-9]*'").strip()
+
+        machine.sleep(duration=datetime.timedelta(seconds=7))
+        assert not down("0x000000c8"), "wanb4 is down while 198.18.0.53 answers"
+        assert mark(41001) == "mark=200", "the PolicyRoute does not send a new connection through wanb4"
+        machine.succeed("ip -n wanb addr del 198.18.0.53/32 dev lo")
+        machine.wait_until_succeeds("nft list set inet router-probe down | grep -q 'elements = { 0x000000c8 }'", timeout=30)
+        assert mark(41002) == "mark=2147483648", "a new connection of the PolicyRoute does not take the main table"
+        machine.succeed("ip -n wanb addr add 198.18.0.53/32 dev lo")
+        machine.wait_until_fails("nft list set inet router-probe down | grep -q elements", timeout=30)
+        assert mark(41003) == "mark=200", "a new connection does not take wanb4 again"
+        machine.succeed("ip link set wanb0 down")
+        machine.wait_until_succeeds("nft list set inet router-probe down | grep -q 'elements = { 0x000000c8 }'", timeout=30)
+        machine.succeed("ip link set wanb0 up")
+        print(machine.succeed("journalctl -u router-probe --no-pager"))
 
     with subtest("forwarding through the zone firewall"):
         assert connects("lan", "203.0.113.2:8080"), "the LAN does not reach the WAN"
