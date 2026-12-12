@@ -207,41 +207,43 @@ func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 }
 
 // outputLines are the lines of the route chain output-routing, which routes the router's own
-// packets again when it changes their mark: the replies of a NextHop that routes replies, then,
-// with PolicyRoute documents from local, the rules of those documents for the first packet of the
-// router's own connections, which conntrack has not confirmed yet; a later packet, of a connection
-// opened before the chain too, keeps its path. A packet from a socket in a VRF passes output with
-// the VRF's device, untracked, then with the link; neither pass takes a mark, which would send it
-// past the VRF's rule.
+// packets again when it changes their mark: the replies of a NextHop that routes replies, the later
+// packets of a connection whose table a rule of any document targets, and, with PolicyRoute
+// documents from local, the rules of those documents for the first packet of the router's own
+// connections, which conntrack has not confirmed yet; a later packet, of a connection opened
+// before the chain too, keeps its path. A packet from a socket in a VRF passes output with the
+// VRF's device, untracked, then with the link; neither pass meets the rules, whose mark would send
+// it past the VRF's rule.
 func (f *firewall) outputLines(d derive.Model) ([]string, error) {
 	local := slices.DeleteFunc(slices.Clone(d.PolicyRoutes), func(p derive.Named[derive.PolicyRouteSpec]) bool { return !fromRouter(p) })
-	replies := f.replyMarks()
-	if len(local) == 0 && replies == "" {
+	replies, originals := f.replyMarks(), f.originalMarks()
+	if replies == "" && originals == "" {
 		return nil, nil
 	}
 	lines := []string{fmt.Sprintf("meta mark & 0x%08x != 0 return", policyMarkMask)}
 	if replies != "" {
 		lines = append(lines, "ct direction reply meta mark set "+replies+" return")
 	}
+	if len(local) > 0 {
+		vrfs := slices.Clone(f.vrfDevices)
+		for _, v := range f.vrfDevices {
+			links, err := f.vrfLinks(d, v)
+			if err != nil {
+				return nil, err
+			}
+			for _, l := range links {
+				vrfs = appendNew(vrfs, l)
+			}
+		}
+		if len(vrfs) > 0 {
+			lines = append(lines, "oifname "+interfaceSet(vrfs)+" return")
+		}
+	}
+	if originals != "" {
+		lines = append(lines, "ct direction original meta mark set "+originals+" return")
+	}
 	if len(local) == 0 {
 		return lines, nil
-	}
-	lines = append(lines, "ct direction reply return")
-	vrfs := slices.Clone(f.vrfDevices)
-	for _, v := range f.vrfDevices {
-		links, err := f.vrfLinks(d, v)
-		if err != nil {
-			return nil, err
-		}
-		for _, l := range links {
-			vrfs = appendNew(vrfs, l)
-		}
-	}
-	if len(vrfs) > 0 {
-		lines = append(lines, "oifname "+interfaceSet(vrfs)+" return")
-	}
-	if m := f.originalMarks(); m != "" {
-		lines = append(lines, "ct direction original meta mark set "+m+" return")
 	}
 	lines = append(lines, "ct state != new return", "ct status confirmed return", "fib daddr type local return")
 	rules, err := f.policyRuleLines(local)

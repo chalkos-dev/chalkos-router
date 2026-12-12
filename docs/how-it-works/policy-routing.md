@@ -159,7 +159,6 @@ chain output-routing {
 	type route hook output priority mangle; policy accept;
 	meta mark & 0x00ff0000 != 0 return
 	ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 } return
-	ct direction reply return
 	oifname { "transit", "vt0" } return
 	ct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000, 0x000000c9 : 0x00030000, 0x000000fe : 0x00040000 } return
 	ct state != new return
@@ -175,8 +174,10 @@ replies that next hop's mark. Other replies take no rule. `oifname { "transit", 
 leaves the traffic of the VRFs alone, on their devices, links, NAT64s' links and virtual routers'
 devices: a packet from a socket in a VRF passes output with the VRF's device, then with its link,
 and a mark would send it past the VRF's rule at priority 1000. The next line gives the later packets
-of a connection that a rule routed its table's mark again. Only the first packet of a connection,
-which conntrack has not confirmed yet, meets the rules: `ct status confirmed return` keeps the later
+of a connection that a rule routed its table's mark again, while a rule of any document targets the
+table. Without a document from `local`, the chain ends there, so the router's open connections keep
+their tables when the last such document goes. Only the first packet of a connection, which
+conntrack has not confirmed yet, meets the rules: `ct status confirmed return` keeps the later
 packets of the others on their path, those of a connection opened before the chain too.
 
 The kernel picks the source address and the first route of the router's connection by the main

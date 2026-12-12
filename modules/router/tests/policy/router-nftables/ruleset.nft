@@ -38,7 +38,6 @@ table inet router {
 		type route hook output priority mangle; policy accept;
 		meta mark & 0x00ff0000 != 0 return
 		ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 } return
-		ct direction reply return
 		oifname { "transit", "vt0" } return
 		ct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000, 0x000000c9 : 0x00030000, 0x000000fe : 0x00040000 } return
 		ct state != new return

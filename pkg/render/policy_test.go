@@ -296,7 +296,6 @@ func TestPolicyRouteLocal(t *testing.T) {
 	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
 	want := "\tchain output-routing {\n\t\ttype route hook output priority mangle; policy accept;\n" +
 		"\t\tmeta mark & 0x00ff0000 != 0 return\n" +
-		"\t\tct direction reply return\n" +
 		"\t\toifname { \"transit\", \"vt0\", \"n64-t\" } return\n" +
 		"\t\tct direction original meta mark set ct mark map { 0x0000012c : 0x00010000 } return\n" +
 		"\t\tct state != new return\n" +
@@ -308,5 +307,18 @@ func TestPolicyRouteLocal(t *testing.T) {
 	}
 	if strings.Contains(ruleset, "chain policy-routing") {
 		t.Errorf("the router's own traffic has a chain policy-routing:\n%s", ruleset)
+	}
+}
+
+// Without a document from local, output-routing still gives the later packets of the router's own
+// connections their table's mark while a rule targets the table.
+func TestPolicyRouteOutputRestore(t *testing.T) {
+	docs := policyDocs0(t, "a", `{"rules": [{"match": {"dscp": [46]}, "to": {"table": 300}}]}`)
+	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
+	want := "\tchain output-routing {\n\t\ttype route hook output priority mangle; policy accept;\n" +
+		"\t\tmeta mark & 0x00ff0000 != 0 return\n" +
+		"\t\tct direction original meta mark set ct mark map { 0x0000012c : 0x00010000 } return\n\t}\n"
+	if !strings.Contains(ruleset, want) {
+		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
 	}
 }
