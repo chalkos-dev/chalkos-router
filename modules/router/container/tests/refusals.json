@@ -1,0 +1,142 @@
+{
+  "about": "Per case a document that the router refuses on the container platform alone.",
+  "base": [
+    {
+      "apiVersion": "storage.chalkos.dev/v1alpha1",
+      "kind": "SystemDisk",
+      "metadata": {
+        "name": "system"
+      },
+      "spec": {
+        "disk": {
+          "path": "/dev/null"
+        },
+        "encryption": {
+          "mode": "none",
+          "fallback": "none"
+        }
+      }
+    },
+    {
+      "apiVersion": "networkd.chalkos.dev/v1alpha1",
+      "kind": "Network",
+      "metadata": {
+        "name": "10-eth1"
+      },
+      "spec": {
+        "match": {
+          "name": "eth1"
+        }
+      }
+    }
+  ],
+  "cases": {
+    "conntrack-max": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "Router",
+          "metadata": {
+            "name": "router"
+          },
+          "spec": {
+            "conntrackMax": 262144
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "Router",
+          "name": "router",
+          "path": "spec",
+          "message": "conntrackMax sets net.netfilter.nf_conntrack_max, which a container's network namespace cannot set as its host kernel's; leave it out and set it on the host"
+        }
+      ]
+    },
+    "tayga-pool-ports": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "NAT64",
+          "metadata": {
+            "name": "lan"
+          },
+          "spec": {
+            "pool4": [
+              {
+                "prefix": "192.0.2.8/30",
+                "ports": "1-1000"
+              }
+            ]
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "NAT64",
+          "name": "lan",
+          "path": "spec.pool4",
+          "message": "the pool entry 192.0.2.8/30 sets ports or protocols, which TAYGA, this image's NAT64 translator (chalkos.router.nat64.backend), does not take: it translates every port and protocol to the pool's addresses; leave ports and protocols out"
+        }
+      ]
+    },
+    "tayga-pool-protocols": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "NAT64",
+          "metadata": {
+            "name": "lan"
+          },
+          "spec": {
+            "pool4": [
+              {
+                "prefix": "192.0.2.8/30",
+                "protocols": [
+                  "tcp"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "NAT64",
+          "name": "lan",
+          "path": "spec.pool4",
+          "message": "the pool entry 192.0.2.8/30 sets ports or protocols, which TAYGA, this image's NAT64 translator (chalkos.router.nat64.backend), does not take: it translates every port and protocol to the pool's addresses; leave ports and protocols out"
+        }
+      ]
+    },
+    "tayga-pool-entries": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "NAT64",
+          "metadata": {
+            "name": "lan"
+          },
+          "spec": {
+            "pool4": [
+              {
+                "prefix": "192.0.2.8/30"
+              },
+              {
+                "prefix": "192.0.2.16/30"
+              }
+            ]
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "NAT64",
+          "name": "lan",
+          "path": "spec.pool4",
+          "message": "the pool has 2 entries, and TAYGA, this image's NAT64 translator (chalkos.router.nat64.backend), takes one; give one prefix"
+        }
+      ]
+    }
+  }
+}

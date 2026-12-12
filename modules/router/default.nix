@@ -54,6 +54,7 @@ in
     ./diagnostics.nix
     ./hooks.nix
     ./orchestration.nix
+    ./container
   ];
 
   _module.args = {

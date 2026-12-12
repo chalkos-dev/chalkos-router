@@ -15,6 +15,7 @@
 //	chalkos-router services NAME DIR [stop]
 //	chalkos-router vrrp watch DIR UNIT...
 //	chalkos-router vrrp track CONFIG
+//	chalkos-router links watch SYSTEMDSYSCTL
 //	chalkos-router resolver vrfs-ready RESOLVERDIR NETWORKDDIR
 //	chalkos-router render jool
 //	chalkos-router render tayga
@@ -44,8 +45,11 @@
 // directory DIR holds a gate, so that the instances whose gate names them follow the virtual
 // router's master. vrrp track reloads frr.service, whose fill lowers the priority of each virtual
 // router of CONFIG while a link or route it tracks is down, whenever a link or a tracked route
-// changes. resolver vrfs-ready exits with 75 while a VRF of a resolver of RESOLVERDIR lacks the
-// table its .netdev of NETWORKDDIR gives. nat64 apply brings Jool's or TAYGA's instances, their
+// changes. links watch, on the container platform, which runs no udev, holds each virtual router's
+// device the kernel adds down and applies each new device's keys of sysctl.d with SYSTEMDSYSCTL,
+// as udev does elsewhere; it tells systemd it is ready once it watches. resolver vrfs-ready exits
+// with 75 while a VRF of a resolver of RESOLVERDIR lacks the table its .netdev of NETWORKDDIR
+// gives. nat64 apply brings Jool's or TAYGA's instances, their
 // namespaces and links and the routes to them to the files of the output jool or tayga in DIR, and
 // removes them all with stop.
 // diag nat64-sessions prints a NAT64 instance's sessions.
@@ -83,6 +87,7 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/dhcp6"
 	"github.com/chalkos-dev/chalkos-router/pkg/firewall"
 	"github.com/chalkos-dev/chalkos-router/pkg/kernel"
+	"github.com/chalkos-dev/chalkos-router/pkg/links"
 	"github.com/chalkos-dev/chalkos-router/pkg/nat64"
 	"github.com/chalkos-dev/chalkos-router/pkg/ntp"
 	"github.com/chalkos-dev/chalkos-router/pkg/render"
@@ -111,6 +116,7 @@ const usage = `usage:
   chalkos-router services NAME DIR [stop]
   chalkos-router vrrp watch DIR UNIT...
   chalkos-router vrrp track CONFIG
+  chalkos-router links watch SYSTEMDSYSCTL
   chalkos-router resolver vrfs-ready RESOLVERDIR NETWORKDDIR
   chalkos-router render jool
   chalkos-router render tayga
@@ -232,6 +238,26 @@ func watchVRRP(ctx context.Context, dir string, units []string) error {
 	return vrrp.Watch(ctx, changes, derive.IsVRRPDevice, vrrpSettle, vrrp.Reloader(tool.ExecRunner{}, dir, units))
 }
 
+// watchLinks prepares each network device the kernel adds, as links.Prepare does with the
+// systemd-sysctl of path sysctl, and once each device it listed at start when the kernel announces
+// it, once it told systemd it is ready.
+func watchLinks(ctx context.Context, sysctl string) error {
+	events, listed, err := kernel.LinkEvents(ctx, func(err error) {
+		fmt.Fprintf(os.Stderr, "chalkos-router: the kernel's announcements of network devices: %v\n", err)
+	})
+	if err != nil {
+		return err
+	}
+	if err := ready(); err != nil {
+		return err
+	}
+	return links.Watch(ctx, events, listed, func(ctx context.Context, name string, new bool) {
+		if err := links.Prepare(ctx, tool.ExecRunner{}, sysctl, name, new); err != nil {
+			fmt.Fprintf(os.Stderr, "chalkos-router: %v\n", err)
+		}
+	})
+}
+
 // main prints the refusals of a refused config as a report on standard output, which chalkd reads,
 // and every error on standard error, which only the journal sees, since it can echo the documents.
 // Either fails the command, and so the output. Run as chalkos-router-dhcp6-pd, it is Kea's hook.
@@ -326,6 +352,8 @@ func run(args []string) error {
 			names = append(names, l.Interface, l.Device)
 		}
 		return kernel.WriteQdiscs(os.Stdout, names)
+	case len(args) == 3 && args[0] == "links" && args[1] == "watch":
+		return watchLinks(context.Background(), args[2])
 	case len(args) == 3 && args[0] == "vrrp" && args[1] == "track":
 		return trackVRRP(context.Background(), args[2])
 	case len(args) == 4 && args[0] == "check" && args[1] == "kea":

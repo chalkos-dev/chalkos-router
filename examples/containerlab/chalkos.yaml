@@ -1,0 +1,22 @@
+# The lab's cluster files: two routers and a client, all of the image router-container. The
+# addresses are where the lab publishes each node's chalkd port on the host.
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: lab}
+spec:
+  flavor: router
+  images:
+    router-container: {source: {directory: images/router-container}}
+  secrets: {file: {path: lab.json}}
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachinePool
+metadata: {name: routers}
+spec:
+  clusterRef: {name: lab}
+  imageName: router-container
+  machines:
+    r1: {address: "127.0.0.1:50101", files: [nodes/router.yaml, nodes/r1.yaml]}
+    r2: {address: "127.0.0.1:50102", files: [nodes/router.yaml, nodes/r2.yaml]}
+    client: {address: "127.0.0.1:50103", files: [nodes/client.yaml]}

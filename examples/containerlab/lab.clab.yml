@@ -1,0 +1,28 @@
+# A containerlab topology of two routers that share the LAN's gateway over VRRP and a client on
+# the LAN, the Linux bridge lab-lan, which the host provides. Each node runs unprivileged from the state chalkctl
+# node state wrote to state/<node>, with its VAR in var/<node>. Replace the image's tag with the
+# one docker load printed.
+name: router-lab
+topology:
+  defaults:
+    kind: linux
+    image: chalkos/router-container:TAG
+    privileged: false
+    cap-add: [SYS_ADMIN, NET_ADMIN]
+    devices: [/dev/net/tun]
+  nodes:
+    r1:
+      binds: [state/r1:/state, var/r1:/var]
+      ports: ["127.0.0.1:50101:50000"]
+    r2:
+      binds: [state/r2:/state, var/r2:/var]
+      ports: ["127.0.0.1:50102:50000"]
+    client:
+      binds: [state/client:/state, var/client:/var]
+      ports: ["127.0.0.1:50103:50000"]
+    lab-lan:
+      kind: bridge
+  links:
+    - endpoints: ["r1:eth1", "lab-lan:r1-lan"]
+    - endpoints: ["r2:eth1", "lab-lan:r2-lan"]
+    - endpoints: ["client:eth1", "lab-lan:client-lan"]
