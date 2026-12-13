@@ -462,9 +462,12 @@ is shut down is down on purpose, so it is no failure: the status shows it as `sh
 problem, and the cluster's health does not wait for it. During an upgrade, the router's
 `routing` hook, the ready gate after its reboot, and its `peer-carries` hook, which asks whether
 it carries the routes while another router reboots, pass without it while another session of the
-router is established.
+router is established. A gateway needs an upstream in its own VRF, so they also want a session
+established in the VRF of each virtual router they hand over: one of another VRF does not stand
+in for it. A VRF without BGP sessions, as one with static routes alone, needs none.
 
-Shutting down a router's last session leaves it without an upstream. It then carries no routes
+Shutting down a router's last session leaves it without an upstream, and shutting down the last
+session of a VRF leaves that VRF's gateways without one. The router then carries no routes
 for another router, so `peer-carries` denies, and an upgrade pauses at the router's ready gate
 after its reboot, with its virtual routers held. Set `shutdown: false` or
 bring up another session, and the gate passes; or, when the run is not coming back, end the hold

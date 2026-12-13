@@ -21,18 +21,40 @@ type Link struct {
 	Kind string
 	// Table is a VRF's routing table, 0 for other kinds.
 	Table uint32
+	// VRF is the VRF device the device is a link of; empty for a link of the default VRF.
+	VRF string
 }
 
 // Links lists the network devices of the node's network namespace. A dump the kernel interrupts
-// because the devices changed is listed as it came.
+// because the devices changed is listed as it came, unless it lacks the master of a device it
+// lists, which leaves that device's VRF unknown.
 func Links() ([]Link, error) {
 	links, err := netlink.LinkList()
 	if err != nil && !errors.Is(err, netlink.ErrDumpInterrupted) {
 		return nil, fmt.Errorf("list the node's network devices: %w", err)
 	}
+	return fromNetlink(links)
+}
+
+// fromNetlink converts netlink's devices, which name their masters by index; a master the devices
+// lack is an error.
+func fromNetlink(links []netlink.Link) ([]Link, error) {
+	byIndex := map[int]netlink.Link{}
+	for _, l := range links {
+		byIndex[l.Attrs().Index] = l
+	}
 	out := make([]Link, 0, len(links))
 	for _, l := range links {
 		k := Link{Name: l.Attrs().Name, Kind: l.Type()}
+		if i := l.Attrs().MasterIndex; i != 0 {
+			m, ok := byIndex[i]
+			if !ok {
+				return nil, fmt.Errorf("list the node's network devices: the master %d of %s is not among them", i, k.Name)
+			}
+			if m.Type() == "vrf" {
+				k.VRF = m.Attrs().Name
+			}
+		}
 		switch v := l.(type) {
 		case *netlink.Vrf:
 			k.Table = v.Table
