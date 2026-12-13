@@ -1,11 +1,13 @@
 package probe
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/binary"
+	mrand "math/rand/v2"
 	"net"
 	"net/netip"
-	"os"
 	"sync"
 	"time"
 )
@@ -18,8 +20,12 @@ const (
 	echoReply6   = 129
 )
 
-// ICMP pings over raw ICMP sockets, one per family it was opened for, with the process's ID as the
-// echo identifier.
+// tokenSize is the size of a round's token, the data of its echo requests.
+const tokenSize = 16
+
+// ICMP pings over raw ICMP sockets, one per family it was opened for, with a random echo
+// identifier and a random token per round as the requests' data, which a reply has to carry back.
+// A host that cannot see the requests cannot forge their replies then.
 type ICMP struct {
 	v4, v6 net.PacketConn
 	id     uint16
@@ -28,7 +34,7 @@ type ICMP struct {
 
 // NewICMP opens raw ICMP sockets for the families of addrs, which takes CAP_NET_RAW.
 func NewICMP(addrs []netip.Addr) (*ICMP, error) {
-	p := &ICMP{id: uint16(os.Getpid())}
+	p := &ICMP{id: uint16(mrand.Uint32())}
 	for _, a := range addrs {
 		var err error
 		switch {
@@ -58,6 +64,7 @@ func (p *ICMP) Close() {
 // timeout. An address the kernel has no route to counts as one that did not answer.
 func (p *ICMP) Ping(ctx context.Context, addrs []netip.Addr, timeout time.Duration) (map[netip.Addr]bool, error) {
 	p.seq++
+	token := rand.Text()[:tokenSize]
 	deadline := time.Now().Add(timeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
@@ -84,7 +91,7 @@ func (p *ICMP) Ping(ctx context.Context, addrs []netip.Addr, timeout time.Durati
 					continue
 				}
 				addr, _ := netip.AddrFromSlice(ip.IP)
-				if isReply(buf[:n], addr.Unmap().Is6(), p.id, p.seq) {
+				if isReply(buf[:n], addr.Unmap().Is6(), p.id, p.seq, []byte(token)) {
 					mu.Lock()
 					answered[addr.Unmap()] = true
 					mu.Unlock()
@@ -98,16 +105,16 @@ func (p *ICMP) Ping(ctx context.Context, addrs []netip.Addr, timeout time.Durati
 			c = p.v6
 		}
 		// A send the kernel refuses, as for an address without a route, leaves it unanswered.
-		_, _ = c.WriteTo(echo(a.Is6(), p.id, p.seq), &net.IPAddr{IP: a.AsSlice()})
+		_, _ = c.WriteTo(echo(a.Is6(), p.id, p.seq, []byte(token)), &net.IPAddr{IP: a.AsSlice()})
 	}
 	wg.Wait()
 	return answered, nil
 }
 
-// echo is an echo request of the identifier and sequence number. The kernel computes the checksum
-// of ICMPv6 itself.
-func echo(v6 bool, id, seq uint16) []byte {
-	b := make([]byte, 8)
+// echo is an echo request of the identifier and sequence number with the data. The kernel computes
+// the checksum of ICMPv6 itself.
+func echo(v6 bool, id, seq uint16, data []byte) []byte {
+	b := append(make([]byte, 8, 8+len(data)), data...)
 	b[0] = echoRequest4
 	if v6 {
 		b[0] = echoRequest6
@@ -120,13 +127,14 @@ func echo(v6 bool, id, seq uint16) []byte {
 	return b
 }
 
-// isReply reports whether the message is an echo reply of the identifier and sequence number.
-func isReply(b []byte, v6 bool, id, seq uint16) bool {
+// isReply reports whether the message is an echo reply of the identifier and sequence number that
+// carries the data back.
+func isReply(b []byte, v6 bool, id, seq uint16, data []byte) bool {
 	want := byte(echoReply4)
 	if v6 {
 		want = echoReply6
 	}
-	return len(b) >= 8 && b[0] == want && b[1] == 0 && binary.BigEndian.Uint16(b[4:]) == id && binary.BigEndian.Uint16(b[6:]) == seq
+	return len(b) >= 8 && b[0] == want && b[1] == 0 && binary.BigEndian.Uint16(b[4:]) == id && binary.BigEndian.Uint16(b[6:]) == seq && bytes.Equal(b[8:], data)
 }
 
 // checksum is the Internet checksum of RFC 1071.

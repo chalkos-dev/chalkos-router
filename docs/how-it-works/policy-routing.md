@@ -294,8 +294,10 @@ route to takes the route it would take without the policy.
 ## A probed next hop falls back to the main table
 
 The output `router-probe` lists the `NextHop` documents with a probe, and `router-probe.service`
-sends an echo request to each of their addresses every second over a raw ICMP socket. The main
-table routes each probe address through its next hop, by a route networkd adds in the `Network`
+sends an echo request to each of their addresses every second over a raw ICMP socket. A request
+carries a random identifier and a random token per round as its data, and only a reply that
+carries both back counts, so a host that does not see the requests cannot forge their replies. The
+main table routes each probe address through its next hop, by a route networkd adds in the `Network`
 of the next hop's link, and the chain `output-routing` returns for the probe addresses before the
 rules from `local`, so the probes leave through the next hop whatever those rules match.
 While the link is down and that route is gone, an unreachable route of the address in the

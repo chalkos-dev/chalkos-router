@@ -111,18 +111,20 @@ func TestWatch(t *testing.T) {
 	}
 }
 
-// An echo request carries the identifier, the sequence number and, for IPv4, a checksum that sums
-// to zero, and isReply takes a reply of the same identifier and number alone.
+// An echo request carries the identifier, the sequence number, the round's token as its data and,
+// for IPv4, a checksum that sums to zero, and isReply takes a reply of the same identifier, number
+// and token alone, so a reply forged without the token does not count.
 func TestEcho(t *testing.T) {
-	req := echo(false, 0x1234, 7)
-	if req[0] != echoRequest4 || checksum(req) != 0 {
+	token := []byte("0123456789abcdef")
+	req := echo(false, 0x1234, 7, token)
+	if req[0] != echoRequest4 || checksum(req) != 0 || string(req[8:]) != string(token) {
 		t.Errorf("echo request %x: type %d, checksum over it %#x", req, req[0], checksum(req))
 	}
-	if req6 := echo(true, 0x1234, 7); req6[0] != echoRequest6 || req6[2] != 0 || req6[3] != 0 {
+	if req6 := echo(true, 0x1234, 7, token); req6[0] != echoRequest6 || req6[2] != 0 || req6[3] != 0 || string(req6[8:]) != string(token) {
 		t.Errorf("ICMPv6 echo request %x", req6)
 	}
-	reply := func(typ byte, id, seq uint16) []byte {
-		b := echo(false, id, seq)
+	reply := func(typ byte, id, seq uint16, data []byte) []byte {
+		b := echo(false, id, seq, data)
 		b[0] = typ
 		return b
 	}
@@ -131,15 +133,18 @@ func TestEcho(t *testing.T) {
 		v6   bool
 		want bool
 	}{
-		{reply(echoReply4, 0x1234, 7), false, true},
-		{reply(echoReply6, 0x1234, 7), true, true},
-		{reply(echoReply6, 0x1234, 7), false, false},
-		{reply(echoReply4, 0x1235, 7), false, false},
-		{reply(echoReply4, 0x1234, 6), false, false},
-		{reply(echoRequest4, 0x1234, 7), false, false},
-		{reply(echoReply4, 0x1234, 7)[:7], false, false},
+		{reply(echoReply4, 0x1234, 7, token), false, true},
+		{reply(echoReply6, 0x1234, 7, token), true, true},
+		{reply(echoReply6, 0x1234, 7, token), false, false},
+		{reply(echoReply4, 0x1235, 7, token), false, false},
+		{reply(echoReply4, 0x1234, 6, token), false, false},
+		{reply(echoRequest4, 0x1234, 7, token), false, false},
+		{reply(echoReply4, 0x1234, 7, token)[:7], false, false},
+		{reply(echoReply4, 0x1234, 7, nil), false, false},
+		{reply(echoReply4, 0x1234, 7, []byte("0123456789abcdeX")), false, false},
+		{reply(echoReply4, 0x1234, 7, token)[:20], false, false},
 	} {
-		if got := isReply(c.msg, c.v6, 0x1234, 7); got != c.want {
+		if got := isReply(c.msg, c.v6, 0x1234, 7, token); got != c.want {
 			t.Errorf("isReply(%x, v6 %t) = %t, want %t", c.msg, c.v6, got, c.want)
 		}
 	}
