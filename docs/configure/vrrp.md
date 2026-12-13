@@ -266,11 +266,14 @@ Before a router reboots in an upgrade, it shuts its virtual routers down, so a m
 priority 0 and the other router takes the addresses within a fraction of a second. The run goes
 ahead only while another router runs each virtual router the rebooting one is master of as
 `Backup`, by the routers' facts, and while each virtual router of the router it asks is `Master` or
-`Backup`. [Upgrade routers](../operate/upgrade.md) describes the run.
+`Backup`. The router it asks also needs an established BGP session in the VRF of each virtual
+router it takes over, when that VRF has sessions, so the gateway keeps an upstream for its LAN.
+[Upgrade routers](../operate/upgrade.md) describes the run.
 
 The hold outlasts the reboot: the virtual routers stay shut down until the router's BGP sessions
-and OSPF adjacencies are up again and the run's `bgp-restore` ends the hold. Only then does a
-router of a higher priority with `preempt` take its addresses back. The hold lives in
+and OSPF adjacencies are up again, with a session established in each virtual router's VRF that
+has sessions, and the run's `bgp-restore` ends the hold. Only then does a router of a higher
+priority with `preempt` take its addresses back. The hold lives in
 `/var/lib/router/vrrp-hold`, and while it lasts `chalkctl status r1` heads the virtual routers with
 `vrrp: held for an upgrade since <time>`.
 

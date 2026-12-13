@@ -458,7 +458,11 @@ func vrrpRouter(t *testing.T, edit func(string) string) *Hooks {
 	if err := os.WriteFile(bootID, []byte("boot-1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Run: run, Vtysh: "/frr/vtysh", VRRP: true, Systemctl: "/bin/systemctl", Marker: filepath.Join(dir, "bgp-shutdown"),
+	// Both links are of the default VRF.
+	links := func() ([]kernel.Link, error) {
+		return []kernel.Link{{Name: "lo"}, {Name: "guest0"}, {Name: "lan0"}}, nil
+	}
+	return New(Options{Run: run, Vtysh: "/frr/vtysh", VRRP: true, Links: links, Systemctl: "/bin/systemctl", Marker: filepath.Join(dir, "bgp-shutdown"),
 		VRRPHold: filepath.Join(dir, "vrrp-hold"), BootID: bootID})
 }
 
@@ -566,6 +570,82 @@ func TestVirtualRouters(t *testing.T) {
 	}}})
 	if s, _ := display.Decode(call(t, noVRRP, "status", nil).GetFacts().AsMap()); len(s.Blocks) != 0 {
 		t.Errorf("status without vrrpd = %+v", s)
+	}
+}
+
+// tenantSessions are the sessions of a router with an upstream in the default VRF and one in the
+// VRF tenant; tenant gives the state of tenant's, shutdown shut down by the config.
+func tenantSessions(tenant string) string {
+	state := `"bgpState": "` + tenant + `"`
+	if tenant == "shutdown" {
+		state = `"bgpState": "Idle", "adminShutDown": true`
+	}
+	return `{"default": {"vrfId": 0, "vrfName": "default", "eth1": {"peerGroup": "peer-fabric", "bgpState": "Established", "connectionsEstablished": 1}},
+	"tenant": {"vrfId": 5, "vrfName": "tenant", "203.0.113.254": {"peerGroup": "peer-transit", ` + state + `, "connectionsEstablished": 1}}}`
+}
+
+// A virtual router's gateway needs an upstream in its own VRF: a router whose sessions of the
+// virtual router's VRF are all shut down does not route, though a session of another VRF is
+// established, so the ready gate waits, which keeps the hold bgp-restore ends, and peer-carries
+// denies taking the virtual router. A VRF without sessions, as one with static routes, needs none.
+func TestUpstreamPerVRF(t *testing.T) {
+	// lan0's virtual router, 1, is of the VRF tenant; guest0's, 2, of the default VRF.
+	inTenant := func(neighbors string) *Hooks {
+		h := vrrpRouter(t, func(s string) string { return strings.Replace(s, `"status":"Initialize"`, `"status":"Backup"`, 1) })
+		h.o.Run.(*tooltest.Runner).Rules[0].Out = neighbors
+		h.o.Links = func() ([]kernel.Link, error) {
+			return []kernel.Link{{Name: "lo"}, {Name: "tenant", Kind: "vrf", Table: 100}, {Name: "guest0"}, {Name: "lan0", VRF: "tenant"}}, nil
+		}
+		return h
+	}
+	const why = "no BGP session established in VRF tenant, the VRF of the virtual routers 1 on lan0 (ipv4), 1 on lan0 (ipv6): transit (203.0.113.254) shutdown"
+	h := inTenant(tenantSessions("shutdown"))
+	if r := call(t, h, "routing", nil); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != why {
+		t.Errorf("routing with the virtual router's VRF's only session shut down = %v", r)
+	}
+	if r := call(t, h, "peer-carries", map[string]any{"away": "r2", "masters": []any{"1 (ipv4)"}, "backups": []any{[]any{"1 (ipv4)"}}}); r.GetResult() != hookv1.RunResponse_RESULT_DENIED ||
+		r.GetReason().GetReason() != PeerDown ||
+		r.GetMessage() != "r1 cannot carry the routes while r2 reboots: no BGP session established in VRF tenant, the VRF of the virtual routers 1 on lan0 (ipv4): transit (203.0.113.254) shutdown" {
+		t.Errorf("peer-carries of a virtual router whose VRF's only session is shut down = %v", r)
+	}
+	// Taking guest0's virtual router needs the default VRF's upstream alone.
+	if r := call(t, h, "peer-carries", map[string]any{"away": "r2", "masters": []any{"2 (ipv4)"}, "backups": []any{[]any{"2 (ipv4)"}}}); r.GetResult() != hookv1.RunResponse_RESULT_OK {
+		t.Errorf("peer-carries of a virtual router of the default VRF = %v", r)
+	}
+	// The hold stays a hold under way while the router does not route.
+	if err := os.WriteFile(h.o.VRRPHold, []byte(`{"bootID":"boot-0","since":"2026-12-12T09:30:00Z"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if s := statusOf(t, h); len(s.Blocks) != 2 || s.Blocks[1].Problem || s.Blocks[1].Line != "vrrp: held for an upgrade since 2026-12-12T09:30:00Z" {
+		t.Errorf("status with a hold of a router without an upstream in a virtual router's VRF = %+v", s)
+	}
+
+	// A virtual router whose VRF is unknown, as when the dump of the links fails or lacks its link,
+	// is no virtual router of the default VRF: both ask again.
+	for name, links := range map[string]func() ([]kernel.Link, error){
+		"failed": func() ([]kernel.Link, error) { return nil, errors.New("list the node's network devices: interrupted") },
+		"without lan0": func() ([]kernel.Link, error) {
+			return []kernel.Link{{Name: "lo"}, {Name: "tenant", Kind: "vrf", Table: 100}, {Name: "guest0"}}, nil
+		},
+	} {
+		h := inTenant(tenantSessions("shutdown"))
+		h.o.Links = links
+		if r := call(t, h, "routing", nil); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || strings.HasPrefix(r.GetMessage(), "no BGP session") {
+			t.Errorf("routing with the links %s = %v", name, r)
+		}
+		if r := call(t, h, "peer-carries", map[string]any{"away": "r2", "masters": []any{"1 (ipv4)"}, "backups": []any{[]any{"1 (ipv4)"}}}); r.GetResult() != hookv1.RunResponse_RESULT_RETRY {
+			t.Errorf("peer-carries with the links %s = %v", name, r)
+		}
+	}
+
+	for _, neighbors := range []string{tenantSessions("Established"), recording(t, "neighbors-shutdown.json")} {
+		h := inTenant(neighbors)
+		if r := call(t, h, "routing", nil); r.GetResult() != hookv1.RunResponse_RESULT_OK {
+			t.Errorf("routing with %s = %v", neighbors, r)
+		}
+		if r := call(t, h, "peer-carries", map[string]any{"away": "r2", "masters": []any{"1 (ipv4)"}, "backups": []any{[]any{"1 (ipv4)"}}}); r.GetResult() != hookv1.RunResponse_RESULT_OK {
+			t.Errorf("peer-carries with %s = %v", neighbors, r)
+		}
 	}
 }
 

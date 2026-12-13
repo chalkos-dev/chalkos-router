@@ -62,11 +62,13 @@ For each router, the run does this:
    session of its own is established, each OSPF neighbour it has is in state Full or 2-Way, each
    virtual router of its own is `Master` or `Backup`, and it announces no graceful shutdown
    itself, nor ends one whose reload failed. A session of a peer with `shutdown: true` does not
-   count, as long as another session of the router is established. It also answers DENIED while
-   the routers' facts show no other router that runs as `Backup` a virtual router the rebooting
-   router is master of. The hook does not compare routes: it answers OK even when the other router
-   lacks a route that only the rebooting router carries. While it answers DENIED, the run asks
-   again for up to 5 minutes, and then pauses.
+   count, as long as another session of the router is established, and one in the VRF of each
+   virtual router it takes from the rebooting router. A VRF without BGP sessions, such as one with
+   static routes alone, needs none. It also answers DENIED while the routers' facts show no other
+   router that runs as `Backup` a virtual router the rebooting router is master of. The hook does
+   not compare routes: it answers OK even when the other router lacks a route that only the
+   rebooting router carries. While it answers DENIED, the run asks again for up to 5 minutes, and
+   then pauses.
 3. The router shuts down its sessions gracefully. The `bgp-shutdown` hook adds
    `bgp graceful-shutdown` (RFC 8326) to each of its BGP instances. Its peers lower the preference
    of its paths and send their traffic elsewhere, while the sessions stay up. Each OSPF instance
@@ -83,7 +85,9 @@ For each router, the run does this:
    session is established, each OSPF neighbour the router has is in state Full or 2-Way and each
    virtual router that is not shut down is `Master` or `Backup`. A neighbour that OSPF has not met
    again yet does not hold it. A session of a peer with `shutdown: true` does not hold it either,
-   as long as another session of the router is established.
+   as long as another session of the router is established, and one in the VRF of each of its
+   virtual routers, as long as that VRF has BGP sessions. A VRF whose sessions are all shut down
+   holds the gate, so the router does not take back a gateway without an upstream for its LAN.
 6. The `bgp-restore` hook ends a graceful shutdown that the reboot did not clear, as after a run
    that stopped before the reboot, and starts the virtual routers again. A virtual router of a
    higher priority with `preempt` takes its addresses back now that the router routes. Until this
