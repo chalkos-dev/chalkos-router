@@ -85,6 +85,17 @@ func TestPolicyRouteRefusals(t *testing.T) {
 			}
 			return d
 		}(), "NextHop/c4: spec.routeReplies: NextHop b4 routes the replies of the connections on wanb0 of its family already; let one NextHop route them"},
+		"the router's own traffic to a VRF": {policyDocs0(t, "a", `{"in": {"zone": "local"}, `+dscp+`}`), "PolicyRoute/a: spec.rules[0].to: the router's own traffic would leave through VRF transit, whose replies the sockets outside it do not take; send it to a target outside the VRFs"},
+		"the router's own traffic to a NextHop on a VRF's link": {func() map[string][]any {
+			d := policyDocs0(t, "a", `{"in": {"zone": "local"}, "rules": [{"match": {"dscp": [46]}, "to": {"nextHop": "t4"}}]}`)
+			d["NextHop"] = []any{hopDoc(t, "t4", "203.0.113.2", "vt0", 300)}
+			return d
+		}(), "PolicyRoute/a: spec.rules[0].to: the router's own traffic would leave through VRF transit, whose replies the sockets outside it do not take; send it to a target outside the VRFs"},
+		"a NextHop that routes the replies on a VRF's link": {func() map[string][]any {
+			d := policyDocs0(t)
+			d["NextHop"] = []any{routerDoc(t, "NextHop", "t4", `{"address": "203.0.113.2", "interface": "vt0", "table": 300, "routeReplies": true}`)}
+			return d
+		}(), "NextHop/t4: spec.routeReplies: the NextHop's link vt0 is in VRF transit, whose connections a mark would send past the VRF's rule; route the replies of links outside the VRFs"},
 		"a rule's table with the highest bit": {policyDocs(t, "a", `{"rules": [{"match": {"dscp": [46]}, "to": {"table": 2147483848}}]}`), "PolicyRoute/a: spec.rules[0].to: the rule sends traffic to table 2147483848, whose highest bit the connections' marks keep for themselves; send it to a table below 2147483648"},
 		"a NextHop's table of replies with the highest bit": {func() map[string][]any {
 			d := policyDocs0(t)
@@ -250,7 +261,7 @@ func TestPolicyRouteUnits(t *testing.T) {
 // new connection that comes in on its link or the link's virtual routers, of its family, its table
 // with connChose, before the line of the router's addresses, which a port forward's packets are to,
 // and gives the replies of such a connection its mark, the router's own in the route chain
-// policy-replies. No rule targets its table, so the original direction restores no mark.
+// output-routing. No rule targets its table, so the original direction restores no mark.
 func TestPolicyRouteReplies(t *testing.T) {
 	docs := policyDocs0(t)
 	docs["NextHop"] = []any{routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 200, "routeReplies": true}`)}
@@ -272,9 +283,47 @@ func TestPolicyRouteReplies(t *testing.T) {
 		"\t\tct mark 0 ct mark set 0x80000000\n" +
 		"\t\tmeta nfproto ipv4 iifname { \"wanb0\", \"vrrp4-7\" } counter ct mark set 0x800000c8 comment \"b4 replies\"\n" +
 		"\t\tfib daddr type local return\n\t}\n"
-	if !strings.Contains(ruleset, "\tchain policy-replies {\n\t\ttype route hook output priority mangle; policy accept;\n\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 }\n\t}\n") {
-		t.Errorf("the ruleset lacks the chain policy-replies:\n%s", ruleset)
+	if !strings.Contains(ruleset, "\tchain output-routing {\n\t\ttype route hook output priority mangle; policy accept;\n\t\tmeta mark & 0x00ff0000 != 0 return\n"+
+		"\t\tct direction reply meta mark set ct mark map { 0x800000c8 : 0x00010000 } return\n\t}\n") {
+		t.Errorf("the ruleset lacks the chain output-routing:\n%s", ruleset)
 	}
+	if !strings.Contains(ruleset, want) {
+		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
+	}
+}
+
+// A PolicyRoute from local routes the router's own traffic in the route chain output-routing, which
+// leaves out the VRFs' devices and links, those of their NAT64s too. policy-routing holds none of
+// its rules, but restores its tables for the forwarded connections that a rule routed before.
+func TestPolicyRouteLocal(t *testing.T) {
+	docs := policyDocs0(t, "router", `{"in": {"zone": "local"}, "rules": [{"match": {"destination": {"cidrs": ["203.0.113.0/24"]}}, "to": {"table": 300}}]}`)
+	docs["NAT64"] = []any{routerDoc(t, "NAT64", "t", `{"vrf": "transit", "prefix": "64:ff9b::/96", "pool4": []}`)}
+	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
+	want := "\tchain output-routing {\n\t\ttype route hook output priority mangle; policy accept;\n" +
+		"\t\tmeta mark & 0x00ff0000 != 0 return\n" +
+		"\t\toifname { \"transit\", \"vt0\", \"n64-t\" } return\n" +
+		"\t\tct direction original meta mark set ct mark map { 0x0000012c : 0x00010000 } return\n" +
+		"\t\tct state != new return\n" +
+		"\t\tct status confirmed return\n" +
+		"\t\tfib daddr type local return\n" +
+		"\t\tip daddr { 203.0.113.0/24 } counter meta mark set meta mark & 0xff00ffff | 0x00010000 ct mark set 0x0000012c return comment \"router 1\"\n\t}\n"
+	if !strings.Contains(ruleset, want) {
+		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
+	}
+	prerouting := ruleset[strings.Index(ruleset, "chain policy-routing"):strings.Index(ruleset, "chain output-routing")]
+	if !strings.Contains(prerouting, "ct direction original meta mark set ct mark map { 0x0000012c : 0x00010000 } return\n") || strings.Contains(prerouting, "router 1") {
+		t.Errorf("policy-routing restores no table or holds the rule from local:\n%s", prerouting)
+	}
+}
+
+// Without a document from local, output-routing still gives the later packets of the router's own
+// connections their table's mark while a rule targets the table.
+func TestPolicyRouteOutputRestore(t *testing.T) {
+	docs := policyDocs0(t, "a", `{"rules": [{"match": {"dscp": [46]}, "to": {"table": 300}}]}`)
+	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
+	want := "\tchain output-routing {\n\t\ttype route hook output priority mangle; policy accept;\n" +
+		"\t\tmeta mark & 0x00ff0000 != 0 return\n" +
+		"\t\tct direction original meta mark set ct mark map { 0x0000012c : 0x00010000 } return\n\t}\n"
 	if !strings.Contains(ruleset, want) {
 		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
 	}

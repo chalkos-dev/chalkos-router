@@ -91,20 +91,15 @@ connections that come in on its link through itself, not by the main table. The 
 nfproto ipv4 iifname { "wanb0" } ... ct mark set 0x800000c8` gives such a connection, of the next
 hop's family, the next hop's table with the highest bit. The set holds the devices of the link's
 virtual routers too, which the packets to a virtual address come in through. The third line gives
-its forwarded replies the next hop's mark, `0x00020000`, and the route chain `policy-replies` the
-router's own, such as those of a WireGuard endpoint or SSH on `wanb0`:
-
-```nft
-chain policy-replies {
-	type route hook output priority mangle; policy accept;
-	ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 }
-}
-```
+its forwarded replies the next hop's mark, `0x00020000`, and the route chain `output-routing` the
+router's own, such as those of a WireGuard endpoint or SSH on `wanb0`, see
+[The router's own traffic](#the-routers-own-traffic).
 
 A rule that routes the connection sets the rule's table instead. The line comes before `fib daddr
 type local return`: a port forward's packets are to an address of the router until DNAT, which
 follows the chain. A `NextHop` that routes replies takes a mark even when no rule names it, its
-table stays below 2147483648, and one `NextHop` of a link and family routes its replies.
+table stays below 2147483648, and one `NextHop` of a link and family routes its replies, on a link
+outside the VRFs.
 
 ## The chain follows the reverse-path filter
 
@@ -153,6 +148,43 @@ the VRF however broadly a document matches. Without the line, a document without
 the packets of a VRF's BGP sessions. The mark's rule at priority 900 would then route them by the
 target table, away from the router. An address of another VRF is not local in the packet's VRF,
 so a policy may still send traffic to it.
+
+## The router's own traffic
+
+A document with `in: {zone: local}`, as the example's `router`, routes the router's own
+connections. Its rules go into the route chain `output-routing`, which hooks output and routes a
+packet again when the chain changes its mark:
+
+```nft
+chain output-routing {
+	type route hook output priority mangle; policy accept;
+	meta mark & 0x00ff0000 != 0 return
+	ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 } return
+	oifname { "transit", "vt0" } return
+	ct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000, 0x000000c9 : 0x00030000, 0x000000fe : 0x00040000 } return
+	ct state != new return
+	ct status confirmed return
+	fib daddr type local return
+	ip saddr { 198.51.100.129/32 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 ct mark set 0x000000c8 return comment "router 1"
+	ip6 saddr { 2001:db8:b::1/128 } counter meta mark set meta mark & 0xff00ffff | 0x00030000 ct mark set 0x000000c9 return comment "router 2"
+}
+```
+
+The second line gives the router's replies to a connection that came in by a `NextHop` that routes
+replies that next hop's mark. Other replies take no rule. `oifname { "transit", "vt0" } return`
+leaves the traffic of the VRFs alone, on their devices, links, NAT64s' links and virtual routers'
+devices: a packet from a socket in a VRF passes output with the VRF's device, then with its link,
+and a mark would send it past the VRF's rule at priority 1000. The next line gives the later packets
+of a connection that a rule routed its table's mark again, while a rule of any document targets the
+table. Without a document from `local`, the chain ends there, so the router's open connections keep
+their tables when the last such document goes. Only the first packet of a connection, which
+conntrack has not confirmed yet, meets the rules: `ct status confirmed return` keeps the later
+packets of the others on their path, those of a connection opened before the chain too.
+
+The kernel picks the source address and the first route of the router's connection by the main
+table, before the chain. A rule that matches by `source`, as the example's, sends the address of
+the link the traffic leaves through. A rule that matches by `destination` alone keeps the address
+the main table picked, so the next hop's link needs source NAT, such as masquerade.
 
 ## The kernel's rules at priority 900
 
@@ -273,10 +305,13 @@ Connections keep their tables across the reload.
 - A delivery that adds or removes a target table can renumber the marks. The firewall and networkd
   reload in the same delivery, in no set order. While they reload, a packet may take another
   target's table or the main table.
-- The rules see the forwarded traffic and the traffic to the router in prerouting. The router's
-  own traffic takes no policy, except its replies through a `NextHop` that routes replies. Those
-  need a route to the client in the main table too: the kernel looks one up before
-  `policy-replies` marks them, and without one the router's service does not answer.
+- The router's own traffic takes a policy from the documents from `local` and the `NextHop`
+  documents that route replies, and none in a VRF. It needs a route to its destination in the
+  main table: the kernel looks one up before `output-routing` marks it, and without one the
+  router's connection or reply fails.
+- The replies to the router's own connection that a rule sends into a VRF come back in the VRF,
+  where the sockets outside it do not take them. The renderer refuses a VRF, or a `NextHop` on a
+  VRF's link, as a target of a document from `local`; a `table` that routes into a VRF passes.
 - A delivery that changes the rules routes the connections that start after it. A connection
   already open keeps its path until conntrack forgets it.
 - A rule matches the first packet of a connection, never its replies.

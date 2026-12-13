@@ -61,11 +61,12 @@ type firewall struct {
 	// neighbour discovery from link-local sources, and the filter a marked packet's second pass.
 	vrfDevices []string
 	// tables are the VRF and NextHop documents' tables, which the PolicyRoute documents' targets
-	// resolve to, targets the tables of the PolicyRoute documents, with their marks, and policy
-	// the lines of the chain policy-routing.
+	// resolve to, targets the tables of the PolicyRoute documents, with their marks, policy the
+	// lines of the chain policy-routing and output those of the route chain output-routing.
 	tables  derive.PolicyTables
 	targets []routeTarget
 	policy  []string
+	output  []string
 	port    int
 	closed  bool
 }
@@ -135,23 +136,9 @@ func newFirewall(d derive.Model, port int, closed bool) (*firewall, error) {
 		if v.Spec.ConntrackZone == nil {
 			continue
 		}
-		links, err := d.Membership.Links(v.Name)
+		links, err := f.vrfLinks(d, v.Name)
 		if err != nil {
 			return nil, err
-		}
-		// A NAT64's link carries the VRF's connections into and out of its namespace.
-		for _, n := range f.nat64 {
-			if n.VRF == v.Name {
-				links = appendNew(links, derive.NAT64LinkPrefix+n.Name)
-			}
-		}
-		// A virtual router's devices take the connections to its addresses.
-		for _, r := range vrrp {
-			if r.VRF == v.Name {
-				for _, dev := range r.Devices {
-					links = appendNew(links, dev.Name)
-				}
-			}
 		}
 		if len(links) > 0 {
 			f.ctZones = append(f.ctZones, ctZone{vrf: v.Name, zone: *v.Spec.ConntrackZone, links: links})
@@ -181,6 +168,9 @@ func newFirewall(d derive.Model, port int, closed bool) (*firewall, error) {
 		if f.policy, err = f.policyLines(d); err != nil {
 			return nil, err
 		}
+	}
+	if f.output, err = f.outputLines(d); err != nil {
+		return nil, err
 	}
 	// The rules refuse a policy from local, which no zone is: MustGet finds none.
 	for _, p := range d.Policies {
@@ -453,19 +443,41 @@ func (f *firewall) prerouting(b *strings.Builder) {
 	writeChain(b, "prerouting", "type filter hook prerouting priority mangle + 10; policy drop;", append(lines, fib))
 }
 
+// vrfLinks are the links of a VRF: its members, the links of its NAT64s, which carry its
+// connections into and out of their namespaces and join it at runtime, and the devices of its
+// virtual routers, which take the connections to their addresses.
+func (f *firewall) vrfLinks(d derive.Model, vrf string) ([]string, error) {
+	links, err := d.Membership.Links(vrf)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range f.nat64 {
+		if n.VRF == vrf {
+			links = appendNew(links, derive.NAT64LinkPrefix+n.Name)
+		}
+	}
+	for _, r := range f.vrrp {
+		if r.VRF == vrf {
+			for _, dev := range r.Devices {
+				links = appendNew(links, dev.Name)
+			}
+		}
+	}
+	return links, nil
+}
+
 // policyRouting is the chain policy-routing, after the reverse-path filter, which judges a packet
 // by the table of the link it came in on: marked before, it would be judged by its policy's
 // table. The routing decision follows every prerouting chain, so the mark decides it. The route
-// chain policy-replies gives the router's own replies to a connection that came in on the link of
-// a NextHop that routes replies the NextHop's mark, and routes them again. A ruleset without
-// PolicyRoute documents and such NextHops has neither chain.
+// chain output-routing, outside the namespace of the FirewallPolicy documents' chains, marks the
+// router's own packets and routes them again. A ruleset without
+// PolicyRoute documents and NextHops that route replies has neither chain.
 func (f *firewall) policyRouting(b *strings.Builder) {
-	if len(f.policy) == 0 {
-		return
+	if len(f.policy) > 0 {
+		writeChain(b, "policy-routing", "type filter hook prerouting priority mangle + 20; policy accept;", f.policy)
 	}
-	writeChain(b, "policy-routing", "type filter hook prerouting priority mangle + 20; policy accept;", f.policy)
-	if m := f.replyMarks(); m != "" {
-		writeChain(b, "policy-replies", "type route hook output priority mangle; policy accept;", []string{"ct direction reply meta mark set " + m})
+	if len(f.output) > 0 {
+		writeChain(b, "output-routing", "type route hook output priority mangle; policy accept;", f.output)
 	}
 }
 
