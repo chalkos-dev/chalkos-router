@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.17.0](https://github.com/chalkos-dev/chalkos-router/compare/v0.16.0...v0.17.0) (2026-12-13)
+
+
+### Features
+
+* **bgp:** send a peer routes while another route exists ([#112](https://github.com/chalkos-dev/chalkos-router/issues/112)) ([a8457a2](https://github.com/chalkos-dev/chalkos-router/commit/a8457a28a29dcec15427a2189440751efa8d2033))
+* **policy-routing:** keep a connection on its first packet's path ([#107](https://github.com/chalkos-dev/chalkos-router/issues/107)) ([4af5462](https://github.com/chalkos-dev/chalkos-router/commit/4af5462db27840b5df52641dabaaef335ce48fdc))
+* **policy-routing:** probe a next hop and send its new connections to the main table ([#114](https://github.com/chalkos-dev/chalkos-router/issues/114)) ([ad88ff5](https://github.com/chalkos-dev/chalkos-router/commit/ad88ff58ab4b16f99d466ba3089c3a451e7ec9c6))
+* **policy-routing:** route the router's own traffic ([#111](https://github.com/chalkos-dev/chalkos-router/issues/111)) ([46c6fe1](https://github.com/chalkos-dev/chalkos-router/commit/46c6fe11fe0ab46c7bf23668126c1af1868063ce))
+* run router images as containers for containerlab and Docker labs ([#110](https://github.com/chalkos-dev/chalkos-router/issues/110)) ([caf9759](https://github.com/chalkos-dev/chalkos-router/commit/caf975944c4204b65b317f27c1dc0d1f8bb06ac4))
+
+
+### Dependencies
+
+* update chalkos to v0.36.0 ([#116](https://github.com/chalkos-dev/chalkos-router/issues/116)) ([410d499](https://github.com/chalkos-dev/chalkos-router/commit/410d499a910213237474892acc1407c17b20d437))
+
 ## [0.16.0](https://github.com/chalkos-dev/chalkos-router/compare/v0.15.0...v0.16.0) (2026-12-12)
 
 
