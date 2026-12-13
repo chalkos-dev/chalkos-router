@@ -197,8 +197,9 @@ func (l *lab) waitVRRP(node, state string, priority int) {
 func (l *lab) wait(what, node string, holds func(string) bool) {
 	l.t.Helper()
 	var last string
+	held := false
 	defer func() {
-		if l.t.Failed() {
+		if !held {
 			l.t.Logf("the status of %s reads\n%s", node, last)
 		}
 	}()
@@ -206,6 +207,7 @@ func (l *lab) wait(what, node string, holds func(string) bool) {
 		last = l.status(node)
 		return holds(last)
 	})
+	held = true
 }
 
 // protoDown reports whether the device of the node is held down, as chalkctl node diag links
