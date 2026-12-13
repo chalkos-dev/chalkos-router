@@ -361,6 +361,10 @@ Connections keep their tables across the reload.
 - A rule's `destination` matches the address before the firewall's DNAT rules translate it. A
   packet from a VRF's link that no rule marked meets the chain again with the VRF's device, after
   DNAT, where a document without `in` matches its translated address.
+- A connection from a VRF's link whose next hop's probe failed meets the rules again with the VRF's
+  device, as one that no rule marked does. A later rule without `in` can route it there instead of
+  the VRF's table
+  ([#118](https://github.com/chalkos-dev/chalkos-router/issues/118)).
 - networkd adds a next hop's route only once the addresses of its link reach the gateway. Until
   then the link stays `configuring`, and the next hop's traffic is dropped. This holds for a
   `NextHop` that no rule names too.
