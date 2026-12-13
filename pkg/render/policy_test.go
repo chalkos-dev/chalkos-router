@@ -389,3 +389,18 @@ func TestNextHopProbe(t *testing.T) {
 	docs["NextHop"] = []any{probedHop(t, "b4", "203.0.113.2", "vt0", 200, "192.0.2.53")}
 	refused(t, []string{"router-networkd", networkFixture}, docs, "NextHop/b4: spec.probe: NextHop b4 probes through vt0, which is in VRF transit, whose table the probes' routes would go into; probe next hops on links outside the VRFs")
 }
+
+// The router's own probes leave output-routing before the rules of the documents from local, of
+// each family that has probe addresses, so a rule that matches a probe address does not send the
+// probes past the route of the main table through their next hop.
+func TestNextHopProbeOutput(t *testing.T) {
+	docs := policyDocs0(t, "router", `{"in": {"zone": "local"}, "rules": [{"match": {"destination": {"cidrs": ["0.0.0.0/0"]}}, "to": {"table": 300}}]}`)
+	docs["NextHop"] = []any{probedHop(t, "b4", "198.51.100.130", "wanb0", 200, "192.0.2.53", "192.0.2.54")}
+	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
+	want := "\t\tfib daddr type local return\n" +
+		"\t\tip daddr { 192.0.2.53, 192.0.2.54 } return\n" +
+		"\t\tip daddr { 0.0.0.0/0 } counter"
+	if !strings.Contains(ruleset, want) || strings.Contains(ruleset, "ip6 daddr { }") {
+		t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
+	}
+}

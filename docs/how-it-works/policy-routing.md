@@ -165,6 +165,8 @@ chain output-routing {
 	ct state != new return
 	ct status confirmed return
 	fib daddr type local return
+	ip daddr { 198.18.0.53 } return
+	ip6 daddr { 2001:db8:ffff::53 } return
 	ip saddr { 198.51.100.129/32 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 ct mark set 0x000000c8 return comment "router 1"
 	ip6 saddr { 2001:db8:b::1/128 } counter meta mark set meta mark & 0xff00ffff | 0x00030000 ct mark set 0x000000c9 return comment "router 2"
 }
@@ -179,7 +181,9 @@ of a connection that a rule routed its table's mark again, while a rule of any d
 table. Without a document from `local`, the chain ends there, so the router's open connections keep
 their tables when the last such document goes. Only the first packet of a connection, which
 conntrack has not confirmed yet, meets the rules: `ct status confirmed return` keeps the later
-packets of the others on their path, those of a connection opened before the chain too.
+packets of the others on their path, those of a connection opened before the chain too. The
+probe addresses of the `NextHop` documents return before the rules, so the probes of
+`router-probe.service` keep the main table's route through their next hop.
 
 The kernel picks the source address and the first route of the router's connection by the main
 table, before the chain. A rule that matches by `source`, as the example's, sends the address of
@@ -292,7 +296,8 @@ route to takes the route it would take without the policy.
 The output `router-probe` lists the `NextHop` documents with a probe, and `router-probe.service`
 sends an echo request to each of their addresses every second over a raw ICMP socket. The main
 table routes each probe address through its next hop, by a route networkd adds in the `Network`
-of the next hop's link, so the probes leave through the next hop whatever the firewall marks.
+of the next hop's link, and the chain `output-routing` returns for the probe addresses before the
+rules from `local`, so the probes leave through the next hop whatever those rules match.
 While the link is down and that route is gone, an unreachable route of the address in the
 `Network` of `lo` keeps the probes from answering through another uplink.
 
