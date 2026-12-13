@@ -241,7 +241,7 @@ pkgs.testers.runNixOSTest {
             "mkdir -p /run/sysctl.d && cp ${outputs}/router-sysctl/* /run/sysctl.d/",
             "systemctl restart systemd-sysctl",
         )
-        machine.succeed("PATH=${pkgs.jool-cli}/bin:$PATH ${chalkos-router} nat64 apply ${joolDir}")
+        machine.succeed("PATH=${pkgs.jool-cli}/bin:$PATH ${chalkos-router} nat64 apply jool ${joolDir}")
 
     # The image's router-shaper.service, with its sandbox, redirects what arrives on wan0 to ifb-wan,
     # which networkd created with CAKE, as wan0 has CAKE for what it sends; the subtests after this

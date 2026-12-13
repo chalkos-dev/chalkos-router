@@ -1,0 +1,10 @@
+# The client, an IPv6-only host on the LAN. It runs the router image, as every node of the cluster
+# does, but no document of the router flavor configures it. It reaches IPv4 hosts at their
+# addresses in 64:ff9b::/96 through the routers' shared gateway.
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 20-lan}
+spec:
+  match: {name: eth1}
+  network: {address: ["2001:db8:1::10/64"], ipv6AcceptRA: false}
+  route: [{destination: "64:ff9b::/96", gateway: "2001:db8:1::1"}]

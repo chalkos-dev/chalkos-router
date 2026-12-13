@@ -27,7 +27,7 @@ let
   ]
   ++ lib.optional config.chalkos.router.bgp.enable "frr"
   ++ lib.optional config.chalkos.router.resolver.enable "unbound"
-  ++ lib.optional config.chalkos.router.nat64.enable "jool"
+  ++ lib.optional config.chalkos.router.nat64.enable config.chalkos.router.nat64.backend
   ++ lib.optional config.chalkos.router.dhcp.enable "kea"
   ++ lib.optional config.chalkos.router.dhcpRelay.enable "dhcp-relay"
   ++ lib.optional config.chalkos.router.ntp.enable "chrony-server"
@@ -54,6 +54,7 @@ in
     ./diagnostics.nix
     ./hooks.nix
     ./orchestration.nix
+    ./container
   ];
 
   _module.args = {

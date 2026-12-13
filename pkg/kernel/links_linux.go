@@ -9,6 +9,8 @@ import (
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
+
+	"github.com/chalkos-dev/chalkos-router/pkg/links"
 )
 
 // Link is a network device of the node's network namespace.
@@ -146,4 +148,37 @@ func LinkChanges(ctx context.Context, onError func(error)) (<-chan string, error
 		}
 	}()
 	return names, nil
+}
+
+// LinkEvents announces the network devices the kernel adds, changes and removes, from the time it
+// subscribed, until ctx ends, and returns the indexes of the devices it listed after it subscribed;
+// a device added in between is among both. It reports the errors of the subscription to onError.
+func LinkEvents(ctx context.Context, onError func(error)) (<-chan links.Event, map[int]bool, error) {
+	updates := make(chan netlink.LinkUpdate)
+	if err := netlink.LinkSubscribeWithOptions(updates, ctx.Done(), netlink.LinkSubscribeOptions{
+		ErrorCallback: onError,
+	}); err != nil {
+		return nil, nil, fmt.Errorf("subscribe to the node's network devices: %w", err)
+	}
+	existing, err := netlink.LinkList()
+	if err != nil && !errors.Is(err, netlink.ErrDumpInterrupted) {
+		return nil, nil, fmt.Errorf("list the node's network devices: %w", err)
+	}
+	seen := map[int]bool{}
+	for _, l := range existing {
+		seen[l.Attrs().Index] = true
+	}
+	events := make(chan links.Event)
+	go func() {
+		defer close(events)
+		for u := range updates {
+			e := links.Event{Index: int(u.Index), Name: u.Attrs().Name, Gone: u.Header.Type == unix.RTM_DELLINK}
+			select {
+			case events <- e:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return events, seen, nil
 }

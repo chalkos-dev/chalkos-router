@@ -15,9 +15,11 @@
 //	chalkos-router services NAME DIR [stop]
 //	chalkos-router vrrp watch DIR UNIT...
 //	chalkos-router vrrp track CONFIG
+//	chalkos-router links watch SYSTEMDSYSCTL
 //	chalkos-router resolver vrfs-ready RESOLVERDIR NETWORKDDIR
 //	chalkos-router render jool
-//	chalkos-router nat64 apply DIR [stop]
+//	chalkos-router render tayga
+//	chalkos-router nat64 apply jool|tayga DIR [stop]
 //	chalkos-router diag nat64-sessions JOOL INSTANCE
 //	chalkos-router dhcp6 routes KEADIR
 //	chalkos-router diag dhcp-leases [--subnet=SUBNET] [--mac=MAC]
@@ -43,9 +45,13 @@
 // directory DIR holds a gate, so that the instances whose gate names them follow the virtual
 // router's master. vrrp track reloads frr.service, whose fill lowers the priority of each virtual
 // router of CONFIG while a link or route it tracks is down, whenever a link or a tracked route
-// changes. resolver vrfs-ready exits with 75 while a VRF of a resolver of RESOLVERDIR lacks the
-// table its .netdev of NETWORKDDIR gives. nat64 apply brings Jool's instances, their namespaces and
-// links and the routes to them to the output jool's files in DIR, and removes them all with stop.
+// changes. links watch, on the container platform, which runs no udev, holds each virtual router's
+// device the kernel adds down and applies each new device's keys of sysctl.d with SYSTEMDSYSCTL,
+// as udev does elsewhere; it tells systemd it is ready once it watches. resolver vrfs-ready exits
+// with 75 while a VRF of a resolver of RESOLVERDIR lacks the table its .netdev of NETWORKDDIR
+// gives. nat64 apply brings Jool's or TAYGA's instances, their
+// namespaces and links and the routes to them to the files of the output jool or tayga in DIR, and
+// removes them all with stop.
 // diag nat64-sessions prints a NAT64 instance's sessions.
 //
 // render kea renders Kea's configs, whose DHCPv6 servers run PDHOOK for each delegated prefix, and
@@ -81,6 +87,7 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/dhcp6"
 	"github.com/chalkos-dev/chalkos-router/pkg/firewall"
 	"github.com/chalkos-dev/chalkos-router/pkg/kernel"
+	"github.com/chalkos-dev/chalkos-router/pkg/links"
 	"github.com/chalkos-dev/chalkos-router/pkg/nat64"
 	"github.com/chalkos-dev/chalkos-router/pkg/ntp"
 	"github.com/chalkos-dev/chalkos-router/pkg/render"
@@ -109,9 +116,11 @@ const usage = `usage:
   chalkos-router services NAME DIR [stop]
   chalkos-router vrrp watch DIR UNIT...
   chalkos-router vrrp track CONFIG
+  chalkos-router links watch SYSTEMDSYSCTL
   chalkos-router resolver vrfs-ready RESOLVERDIR NETWORKDDIR
   chalkos-router render jool
-  chalkos-router nat64 apply DIR [stop]
+  chalkos-router render tayga
+  chalkos-router nat64 apply jool|tayga DIR [stop]
   chalkos-router diag nat64-sessions JOOL INSTANCE
 
   chalkos-router dhcp6 routes KEADIR
@@ -152,6 +161,12 @@ var renderers = map[string]func(args []string, in derive.Input, out string) erro
 			return fmt.Errorf("%s", usage)
 		}
 		return render.Jool(in, out)
+	},
+	"tayga": func(args []string, in derive.Input, out string) error {
+		if len(args) != 0 {
+			return fmt.Errorf("%s", usage)
+		}
+		return render.Tayga(in, out)
 	},
 	"conntrackd": func(args []string, in derive.Input, out string) error {
 		if len(args) != 0 {
@@ -223,6 +238,26 @@ func watchVRRP(ctx context.Context, dir string, units []string) error {
 	return vrrp.Watch(ctx, changes, derive.IsVRRPDevice, vrrpSettle, vrrp.Reloader(tool.ExecRunner{}, dir, units))
 }
 
+// watchLinks prepares each network device the kernel adds, as links.Prepare does with the
+// systemd-sysctl of path sysctl, and once each device it listed at start when the kernel announces
+// it, once it told systemd it is ready.
+func watchLinks(ctx context.Context, sysctl string) error {
+	events, listed, err := kernel.LinkEvents(ctx, func(err error) {
+		fmt.Fprintf(os.Stderr, "chalkos-router: the kernel's announcements of network devices: %v\n", err)
+	})
+	if err != nil {
+		return err
+	}
+	if err := ready(); err != nil {
+		return err
+	}
+	return links.Watch(ctx, events, listed, func(ctx context.Context, name string, new bool) {
+		if err := links.Prepare(ctx, tool.ExecRunner{}, sysctl, name, new); err != nil {
+			fmt.Fprintf(os.Stderr, "chalkos-router: %v\n", err)
+		}
+	})
+}
+
 // main prints the refusals of a refused config as a report on standard output, which chalkd reads,
 // and every error on standard error, which only the journal sees, since it can echo the documents.
 // Either fails the command, and so the output. Run as chalkos-router-dhcp6-pd, it is Kea's hook.
@@ -282,9 +317,13 @@ func run(args []string) error {
 		return services.RecordDevice(netDir, args[2], args[3], os.Getenv("RUNTIME_DIRECTORY"))
 	case len(args) == 4 && args[0] == "resolver" && args[1] == "vrfs-ready":
 		return services.ResolverVRFsReady(args[2], args[3], kernel.Links)
-	case (len(args) == 3 || len(args) == 4 && args[3] == "stop") && args[0] == "nat64" && args[1] == "apply":
-		h := &nat64.Host{Run: tool.ExecRunner{}, Dir: args[2], NetnsDir: "/run/netns", Links: kernel.Links, IPv4Addrs: kernel.IPv4Addrs, ProtocolRoutes: kernel.ProtocolRoutes}
-		return h.Apply(context.Background(), len(args) == 4, os.Stderr)
+	case (len(args) == 4 || len(args) == 5 && args[4] == "stop") && args[0] == "nat64" && args[1] == "apply" && (args[2] == "jool" || args[2] == "tayga"):
+		h := &nat64.Host{Run: tool.ExecRunner{}, Dir: args[3], NetnsDir: "/run/netns", Links: kernel.Links, IPv4Addrs: kernel.IPv4Addrs, ProtocolRoutes: kernel.ProtocolRoutes,
+			Tayga: args[2] == "tayga", RunDir: os.Getenv("RUNTIME_DIRECTORY")}
+		if h.Tayga && h.RunDir == "" {
+			return errors.New("nat64 apply tayga keeps TAYGA's configs in $RUNTIME_DIRECTORY, which is unset")
+		}
+		return h.Apply(context.Background(), len(args) == 5, os.Stderr)
 	case len(args) == 4 && args[0] == "diag" && args[1] == "nat64-sessions":
 		return nat64.Sessions(context.Background(), tool.ExecRunner{}, args[2], args[3], os.Stdout)
 	case len(args) == 4 && args[0] == "check" && args[1] == "chrony-server":
@@ -313,6 +352,8 @@ func run(args []string) error {
 			names = append(names, l.Interface, l.Device)
 		}
 		return kernel.WriteQdiscs(os.Stdout, names)
+	case len(args) == 3 && args[0] == "links" && args[1] == "watch":
+		return watchLinks(context.Background(), args[2])
 	case len(args) == 3 && args[0] == "vrrp" && args[1] == "track":
 		return trackVRRP(context.Background(), args[2])
 	case len(args) == 4 && args[0] == "check" && args[1] == "kea":

@@ -118,7 +118,7 @@ in
         "networkd"
         "router-nftables"
       ]
-      ++ lib.optional config.chalkos.router.nat64.enable "jool";
+      ++ lib.optional config.chalkos.router.nat64.enable "nat64";
       waitFor = {
         description = "VRFs used by the rendered resolvers to exist with their configured routing tables";
         # chalkos-router exits with 75, to wait, while the VRF of a rendered resolver lacks the

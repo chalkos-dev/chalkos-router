@@ -80,6 +80,8 @@ func renderTo(args []string, in derive.Input, out string) error {
 		return Unbound(args[1], args[2], in, out)
 	case "jool":
 		return Jool(in, out)
+	case "tayga":
+		return Tayga(in, out)
 	case "kea":
 		return Kea(args[1], in, out)
 	case "dhcp-relay":

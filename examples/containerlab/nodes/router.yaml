@@ -1,0 +1,24 @@
+# What r1 and r2 share. eth0 is the container's management network, which the container runtime
+# configures and the node leaves unmanaged; the routers reach the IPv4 hosts through it. eth1 is
+# the IPv6-only LAN, whose gateway 2001:db8:1::1 the routers share over VRRP. The LAN's clients
+# reach the IPv4 hosts through the NAT64 of the well-known prefix, which runs TAYGA on the
+# container platform and leaves from eth0's address.
+apiVersion: router.chalkos.dev/v1alpha1
+kind: FirewallZone
+metadata: {name: wan}
+spec: {interfaces: [eth0]}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: FirewallZone
+metadata: {name: lan}
+spec: {interfaces: [eth1]}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: FirewallPolicy
+metadata: {name: lan-wan}
+spec: {from: lan, to: wan, default: accept}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: NAT64
+metadata: {name: lan}
+spec: {}

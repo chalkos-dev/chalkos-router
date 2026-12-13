@@ -5,7 +5,8 @@ description: "How a router image runs NAT64 with Jool and its resolvers with Unb
 
 # NAT64 and DNS64 on a router
 
-A router image translates IPv6 connections to IPv4 with Jool, a stateful NAT64 in the kernel. It
+A router image translates IPv6 connections to IPv4 with Jool, a stateful NAT64 in the kernel, by
+default, and with TAYGA on the container platform. It
 resolves names with Unbound, whose DNS64 module synthesises AAAA records in a NAT64 prefix. The
 output `jool` renders an instance of Jool per `NAT64` document, and each instance runs in a
 network namespace of its own, joined to its VRF by a link. The output `unbound` renders Unbound's
@@ -157,7 +158,7 @@ networkd document of that name, a `NetDev` that creates a device of the link's n
 `router-nat64.service` runs the instances. It is a oneshot unit that starts at boot after
 `chalkos-config.service`, `router-firewall.service` and `systemd-networkd.service`, and before
 `frr.service`. Each delivery that changes the output reloads it. A start and a reload both run
-`chalkos-router nat64 apply /run/chalkos/outputs/jool`, and its stop runs the same with `stop`.
+`chalkos-router nat64 apply jool /run/chalkos/outputs/jool`, and its stop runs the same with `stop`.
 `chalkos-router` reads the kernel's links, addresses and routes over netlink, and runs `ip`,
 `nsenter`, `sysctl` and `jool` for each change. A start and a reload do the same:
 
@@ -190,6 +191,16 @@ A step that fails leaves the others to run, and the unit then fails with each fa
 instance that failed keeps the routes its file names. Stopping the unit removes every instance,
 namespace, link and route. In maintenance mode the node renders no output, so it runs no
 instance. The image loads Jool's kernel module at boot.
+
+An image whose `chalkos.router.nat64.backend` is `tayga`, as on the container platform, renders
+the output `tayga` in place of `jool`: per `NAT64`, TAYGA's config `<name>.conf`, the namespace's
+source NAT `<name>.nft` and the same link file. `chalkos-router nat64 apply tayga` makes the same
+namespaces, links and routes, with forwarding on inside each namespace. In it, it makes TAYGA's TUN
+device `tayga`, routes the prefix and TAYGA's dynamic pool `198.18.0.0/16` to it, loads the source
+NAT, which translates the pool to the inner address or the explicit pool, and starts
+`router-tayga@<name>.service`, which runs TAYGA there. A changed config stops the unit and makes
+the device anew before the unit starts again. [Run routers in
+containers](../operate/containers.md#nat64-runs-tayga) describes what changes for a `NAT64`.
 
 `ip netns add` mounts each namespace below `/run/netns`, where the host and the hooks must see it.
 The unit therefore has no mount namespace of its own: it runs without `ProtectSystem`,

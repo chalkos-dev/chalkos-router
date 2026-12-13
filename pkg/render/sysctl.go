@@ -24,7 +24,8 @@ const SysctlFile = "90-router.conf"
 // answers for, and the link's MAC address of the link's, and the routes of a device that vrrpd
 // holds down on a backup go unused, so the backup reaches the link through the link's own. The
 // keys of the devices, which networkd creates after systemd-sysctl ran, take hold once udev
-// applies them to a new device; systemd-sysctl itself skips them while the devices are missing.
+// applies them to a new device, or router-links on the container platform, which runs no udev;
+// systemd-sysctl itself skips them while the devices are missing.
 func RouterSysctl(in derive.Input, out string) error {
 	m, err := derive.Build(in)
 	if err != nil {

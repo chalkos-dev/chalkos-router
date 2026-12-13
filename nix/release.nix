@@ -1,12 +1,13 @@
 # The images a release of chalkos-router publishes, by the name of the repository each is pushed to
-# below ghcr.io/chalkos-dev/chalkos-router: every image of the flake, router-<platform> on metal and
-# KVM. Each is mkImage's image, with its repository and tag besides: the tag is v<version> of
-# version.nix, which the images record as their tag, with the commit's revision. They carry no
-# Bootstrap CA, so in maintenance mode they accept any client until they are installed, and are unsigned for
-# Secure Boot: whoever enrols Secure Boot keys signs them. Their manifests name chalkos-router's
-# source, its licence Apache-2.0 and, as the time they were created, the commit's. A KVM image also
-# carries its containerDisk, which a release pushes to <name>-disk, such as router-kvm-disk, with
-# the same tag.
+# below ghcr.io/chalkos-dev/chalkos-router: every image of the flake, router-<platform> on metal,
+# KVM and the container platform. Each is mkImage's image, with its repository and tag besides: the
+# tag is v<version> of version.nix, which the images record as their tag, with the commit's
+# revision. The node images carry no Bootstrap CA, so in maintenance mode they accept any client
+# until they are installed, and are unsigned for Secure Boot: whoever enrols Secure Boot keys signs
+# them. Their manifests name chalkos-router's source, its licence Apache-2.0 and, as the time they
+# were created, the commit's. A KVM image also carries its containerDisk, which a release pushes to
+# <name>-disk, such as router-kvm-disk, with the same tag. The container image's layout holds its
+# runnable image and its contract, which the push attaches to the runnable as an OCI referrer.
 {
   self,
   lib,

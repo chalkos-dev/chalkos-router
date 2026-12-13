@@ -263,3 +263,45 @@ func TestNAT64Units(t *testing.T) {
 		t.Errorf("a NetDev of the unit's name: %v", err)
 	}
 }
+
+// TAYGA's output holds per NAT64 TAYGA's config of the prefix and the dynamic pool, the source NAT
+// of its namespace, which masquerades the pool to the inner address within the ports 61001-65535
+// or translates it to an explicit pool's addresses, and the link's file. It guards a pool of more
+// than one entry and other ports or protocols than the defaults.
+func TestTayga(t *testing.T) {
+	guest := routerDoc(t, "NAT64", "guest", `{"prefix": "2001:db8:64::/96", "pool4": []}`)
+	edge := routerDoc(t, "NAT64", "edge", `{"prefix": "64:ff9b::/96", "pool4": [{"prefix": "192.0.2.8/30", "ports": "61001-65535", "protocols": ["tcp", "udp", "icmp"]}]}`)
+	out, err := renderDir(t, []string{"tayga"}, inputOf(t, map[string][]any{"NAT64": {guest, edge}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(out, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if got, want := read("guest.conf"), "# TAYGA's config of NAT64 guest, rendered by chalkos-router render tayga.\ntun-device tayga\nipv4-addr 198.18.0.1\nprefix 2001:db8:64::/96\nwkpf-strict no\ndynamic-pool 198.18.0.0/16\n"; got != want {
+		t.Errorf("guest.conf = %q, want %q", got, want)
+	}
+	for name, want := range map[string]string{
+		"guest.nft": "\t\toifname \"nat64\" ip saddr 198.18.0.0/16 meta l4proto { tcp, udp } masquerade to :61001-65535\n\t\toifname \"nat64\" ip saddr 198.18.0.0/16 masquerade\n",
+		"edge.nft":  "\t\toifname \"nat64\" ip saddr 198.18.0.0/16 snat to 192.0.2.8-192.0.2.11\n",
+	} {
+		if got := read(name); !strings.Contains(got, "table ip nat64\ndelete table ip nat64\n") || !strings.Contains(got, want) {
+			t.Errorf("%s = %q, want the table anew with %q", name, got, want)
+		}
+	}
+	var link nat64Link
+	if err := json.Unmarshal([]byte(read("edge.veth")), &link); err != nil || !slices.Equal(link.Routes, []string{"192.0.2.8/30"}) {
+		t.Errorf("edge.veth = %+v, %v", link, err)
+	}
+	pool := func(entries string) map[string][]any {
+		return map[string][]any{"NAT64": {routerDoc(t, "NAT64", "edge", `{"prefix": "64:ff9b::/96", "pool4": `+entries+`}`)}}
+	}
+	refused(t, []string{"tayga"}, pool(`[{"prefix": "192.0.2.8/30", "ports": "1-1000", "protocols": ["tcp", "udp", "icmp"]}]`), "internal error: NAT64 edge: pool entry 1 sets ports or protocols, which TAYGA does not take")
+	refused(t, []string{"tayga"}, pool(`[{"prefix": "192.0.2.8/30", "ports": "61001-65535", "protocols": ["tcp"]}]`), "internal error: NAT64 edge: pool entry 1 sets ports or protocols, which TAYGA does not take")
+	refused(t, []string{"tayga"}, pool(`[{"prefix": "192.0.2.8/30", "ports": "61001-65535", "protocols": ["tcp", "udp", "icmp"]}, {"prefix": "192.0.2.16/30", "ports": "61001-65535", "protocols": ["tcp", "udp", "icmp"]}]`), "internal error: NAT64 edge: the pool has 2 entries, and TAYGA takes one")
+}

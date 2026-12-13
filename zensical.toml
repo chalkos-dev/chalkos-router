@@ -31,6 +31,7 @@ nav = [
   ] },
   { "Operate" = [
     { "Upgrade routers" = "operate/upgrade.md" },
+    { "Run routers in containers" = "operate/containers.md" },
   ] },
   { "How it works" = [
     { "Overview" = "how-it-works/overview.md" },

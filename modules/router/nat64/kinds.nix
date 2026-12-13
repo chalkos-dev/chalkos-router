@@ -1,6 +1,6 @@
 # NAT64 on router images whose chalkos.router.nat64.enable is true: the router's stateful NAT64
-# instances, each in a network namespace of its own joined to its VRF, which the output jool
-# renders for Jool (default.nix).
+# instances, each in a network namespace of its own joined to its VRF, which the output jool or
+# tayga renders for the image's translator (default.nix).
 #
 # CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a
 # config's lists. So the rule over two entries of one pool loops over the pool's ranges flattened,
@@ -11,6 +11,9 @@
   chalkosLib,
   lib,
   routerTypes,
+  # The image's translator, chalkos.router.nat64.backend: TAYGA takes a pool of one entry with the
+  # default ports and protocols.
+  backend,
 }:
 let
   inherit (lib) mkOption types;
@@ -67,6 +70,25 @@ let
   holds = x: a: "cidr(${x}).contains(ip(${a}))";
   linkRange = "169.254.64.0/18";
 
+  # TAYGA's rules: one pool entry, whose addresses the namespace's source NAT takes whole.
+  taygaRules = lib.optionals (backend == "tayga") [
+    {
+      description = "With TAYGA, a pool has one entry at most.";
+      rule = "size(self) <= 1";
+      messageExpression = ''"the pool has " + string(size(self)) + " entries, and TAYGA, this image's NAT64 translator (chalkos.router.nat64.backend), takes one; give one prefix"'';
+    }
+    {
+      description = "With TAYGA, a pool entry keeps the default ports, 61001-65535, and protocols, tcp, udp and icmp.";
+      rule = "self.all(a, ${firstPort "a"} == 61001 && ${lastPort "a"} == 65535 && size(a.protocols) == 3)";
+      messageExpression = ''"the pool entry " + self.filter(a, !(${firstPort "a"} == 61001 && ${lastPort "a"} == 65535 && size(a.protocols) == 3))[0].prefix + " sets ports or protocols, which TAYGA, this image's NAT64 translator (chalkos.router.nat64.backend), does not take: it translates every port and protocol to the pool's addresses; leave ports and protocols out"'';
+    }
+  ];
+  translator =
+    if backend == "tayga" then
+      "TAYGA, in user space over a TUN device, whose namespace's source NAT makes it stateful,"
+    else
+      "Jool";
+
   poolEntry = types.submodule {
     options = {
       prefix = mkOption {
@@ -105,7 +127,7 @@ in
 {
   NAT64 = routerTypes.group // {
     multiple = true;
-    description = "A stateful NAT64 of the router, an instance of Jool in a network namespace of its own that a link joins to its VRF: it translates IPv6 connections to addresses of its prefix into IPv4 connections to the address each embeds, from the addresses of its pool.";
+    description = "A stateful NAT64 of the router, an instance of ${translator} in a network namespace of its own that a link joins to its VRF: it translates IPv6 connections to addresses of its prefix into IPv4 connections to the address each embeds, from the addresses of its pool.";
     rules = [
       {
         description = "A NAT64's name has ${toString maxName} characters at most, as its link n64-<name> is an interface's name of 15.";
@@ -167,7 +189,8 @@ in
             rule = "cel.bind(e, ${poolRanges}, e.all(x, size(e.filter(y, ${sharePool "x" "y"})) <= 1))";
             messageExpression = ''cel.bind(e, ${poolRanges}, cel.bind(x, e.filter(x, size(e.filter(y, ${sharePool "x" "y"})) > 1)[0], "the pool entry " + x[1] + " shares " + x[0] + " addresses and ports with another; give each entry of a protocol addresses or ports of its own"))'';
           }
-        ];
+        ]
+        ++ taygaRules;
       };
     };
   };

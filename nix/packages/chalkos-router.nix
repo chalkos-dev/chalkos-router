@@ -18,8 +18,10 @@
       ../../pkg
       # The golden files of the image tests, which the renderers' tests compare with.
       ../../modules/router/tests
-      # The end-to-end tests, which nix/e2e.nix builds from the same source and vendored modules.
+      # The end-to-end tests, which nix/e2e.nix builds from the same source and vendored modules,
+      # and the container test, which chalkos-router-container-e2e.nix builds.
       ../../test/e2e
+      ../../test/container
     ];
   };
   vendorHash = "sha256-dL1mpzt4Ca04evav5SNM/7E2m1goaHqcpp6Oce8qy4k=";
