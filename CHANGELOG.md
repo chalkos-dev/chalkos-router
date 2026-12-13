@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.17.1](https://github.com/chalkos-dev/chalkos-router/compare/v0.17.0...v0.17.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **bgp:** check the upstream in each virtual router's VRF before handing it over ([#129](https://github.com/chalkos-dev/chalkos-router/issues/129)) ([4fe2474](https://github.com/chalkos-dev/chalkos-router/commit/4fe2474738a93a4b98fdd99e38bfbd433474d007))
+* **bgp:** leave shut-down sessions out of the routing and upgrade checks ([#126](https://github.com/chalkos-dev/chalkos-router/issues/126)) ([13996d0](https://github.com/chalkos-dev/chalkos-router/commit/13996d09454699b57ad2032cbb004eaf69aa75e9))
+* **kernel:** dump the node's devices again when the kernel interrupts the dump ([#132](https://github.com/chalkos-dev/chalkos-router/issues/132)) ([26c3bc3](https://github.com/chalkos-dev/chalkos-router/commit/26c3bc3b9d443e11f02e836dfc575a7f1f2e1908))
+
+
+### Dependencies
+
+* update chalkos to v0.36.1 ([#131](https://github.com/chalkos-dev/chalkos-router/issues/131)) ([7b6f432](https://github.com/chalkos-dev/chalkos-router/commit/7b6f432115a7bbc3cbec3fdb40ed19c7d980f2d9))
+
 ## [0.17.0](https://github.com/chalkos-dev/chalkos-router/compare/v0.16.0...v0.17.0) (2026-12-13)
 
 
