@@ -61,11 +61,12 @@ For each router, the run does this:
 2. Another router is ready to carry traffic. Its `peer-carries` hook answers OK while every
    session of its own is established, each OSPF neighbour it has is in state Full or 2-Way, each
    virtual router of its own is `Master` or `Backup`, and it announces no graceful shutdown
-   itself, nor ends one whose reload failed. It also answers DENIED while the routers' facts show
-   no other router that runs as `Backup` a virtual router the rebooting router is master of. The
-   hook does not compare routes: it answers OK even when the other router lacks a route that only
-   the rebooting router carries. While it answers DENIED, the run asks again for up to 5 minutes,
-   and then pauses.
+   itself, nor ends one whose reload failed. A session of a peer with `shutdown: true` does not
+   count, as long as another session of the router is established. It also answers DENIED while
+   the routers' facts show no other router that runs as `Backup` a virtual router the rebooting
+   router is master of. The hook does not compare routes: it answers OK even when the other router
+   lacks a route that only the rebooting router carries. While it answers DENIED, the run asks
+   again for up to 5 minutes, and then pauses.
 3. The router shuts down its sessions gracefully. The `bgp-shutdown` hook adds
    `bgp graceful-shutdown` (RFC 8326) to each of its BGP instances. Its peers lower the preference
    of its paths and send their traffic elsewhere, while the sessions stay up. Each OSPF instance
@@ -81,7 +82,8 @@ For each router, the run does this:
 5. The router's sessions come back. The `routing` hook, the ready gate, answers OK once every
    session is established, each OSPF neighbour the router has is in state Full or 2-Way and each
    virtual router that is not shut down is `Master` or `Backup`. A neighbour that OSPF has not met
-   again yet does not hold it.
+   again yet does not hold it. A session of a peer with `shutdown: true` does not hold it either,
+   as long as another session of the router is established.
 6. The `bgp-restore` hook ends a graceful shutdown that the reboot did not clear, as after a run
    that stopped before the reboot, and starts the virtual routers again. A virtual router of a
    higher priority with `preempt` takes its addresses back now that the router routes. Until this
@@ -244,6 +246,10 @@ Before the reboot, or while the router's sessions are still down, the line reads
 `vrrp: held for an upgrade since 2026-12-12T09:30:00Z`, which the status does not count as a
 problem, because the run may still be under way.
 
+When a session of the router belongs to a peer with `shutdown: true`, the line names it instead:
+`release-hold` counts it as down, so bring the session up with `shutdown: false`, or check the
+upstream of the gateway the hold keeps and release the hold with `--force`.
+
 A hold that a chalkos-router 0.13.0 image wrote holds no boot ID or time. The status shows it
 as `vrrp: held for an upgrade` and never marks it as a problem. After an upgrade from 0.13.0,
 check the line by hand: once the router routes and no run is under way, the hold is left behind. `chalkctl router release-hold` removes it like any other.
@@ -263,8 +269,9 @@ of a higher priority with `preempt` takes its addresses back. On a router with n
 the hook answers `r1 holds nothing` and reloads nothing.
 
 Like the run, the hook releases the hold only once the router routes, so a router of a higher
-priority does not take the virtual addresses back while its sessions are down. Until then it
-answers DENIED `PEER_DOWN` and names what is down:
+priority does not take the virtual addresses back while its sessions are down. Unlike the run,
+it counts the session of a peer with `shutdown: true` as down too. Until then it answers DENIED
+`PEER_DOWN` and names what is down:
 
 ```text
 r1 does not route yet, so its virtual routers stay held: BGP sessions not established: transit (203.0.113.254) Active; release it anyway with force

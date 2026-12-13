@@ -25,6 +25,9 @@ type Peer struct {
 	Neighbor string `json:"neighbor"`
 	// State is FRR's state of the session, such as Established or Active.
 	State string `json:"state"`
+	// Shutdown tells whether the config shuts the session or its instance down, which FRR reports
+	// as Idle, as a failed session.
+	Shutdown bool `json:"shutdown"`
 	// UptimeSeconds is how long an established session has been up; zero otherwise.
 	UptimeSeconds uint64 `json:"uptimeSeconds"`
 	// Connections is how often the session was established since bgpd created it, which it does
@@ -77,6 +80,7 @@ func vrfOrder(name string) string {
 type neighbor struct {
 	PeerGroup         string `json:"peerGroup"`
 	State             string `json:"bgpState"`
+	AdminShutDown     bool   `json:"adminShutDown"`
 	UpMsec            uint64 `json:"bgpTimerUpMsec"`
 	Connections       uint32 `json:"connectionsEstablished"`
 	AddressFamilyInfo map[string]struct {
@@ -115,7 +119,7 @@ func ParsePeers(data []byte) ([]*Peer, error) {
 			if !ok {
 				continue
 			}
-			p := &Peer{VRF: vrf, Name: name, Neighbor: key, State: n.State, Connections: n.Connections}
+			p := &Peer{VRF: vrf, Name: name, Neighbor: key, State: n.State, Shutdown: n.AdminShutDown, Connections: n.Connections}
 			if n.State == "Established" {
 				p.UptimeSeconds = n.UpMsec / 1000
 			}

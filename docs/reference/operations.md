@@ -79,10 +79,10 @@ It runs the `release-hold` hook on the router, which needs an operator client fi
 file, and chalkctl takes the cluster's run lock for it. A router with nothing held answers
 `r1 holds nothing` and reloads nothing, so the operation is safe to repeat. Like a run, which
 ends the hold only after its ready gate, the hook releases a hold only while the router routes:
-every BGP session established, every OSPF neighbour Full or 2-Way and every virtual router that is
-not shut down `Master` or `Backup`. Otherwise it answers DENIED `PEER_DOWN` with what is down, and
-`--force` releases the hold anyway. A reload that fails answers RETRY, and chalkctl asks again
-until the operation's timeout.
+every BGP session established, those of peers with `shutdown: true` too, every OSPF neighbour
+Full or 2-Way and every virtual router that is not shut down `Master` or `Backup`. Otherwise it
+answers DENIED `PEER_DOWN` with what is down, and `--force` releases the hold anyway. A reload
+that fails answers RETRY, and chalkctl asks again until the operation's timeout.
 
 ```console
 $ chalkctl router release-hold --node r1

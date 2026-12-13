@@ -264,6 +264,9 @@
                   "node": {
                     "type": "string"
                   },
+                  "shutdown": {
+                    "type": "boolean"
+                  },
                   "state": {
                     "type": "string"
                   },
@@ -277,6 +280,7 @@
                   "name",
                   "neighbor",
                   "node",
+                  "shutdown",
                   "state",
                   "vrf"
                 ],
@@ -288,6 +292,7 @@
                   "neighbor",
                   "state",
                   "established",
+                  "shutdown",
                   "everEstablished"
                 ]
               },

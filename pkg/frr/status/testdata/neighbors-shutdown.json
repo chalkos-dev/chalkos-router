@@ -1,0 +1,50 @@
+{
+  "default": {
+    "vrfId": 0,
+    "vrfName": "default",
+    "eth1": {
+      "bgpNeighborAddr": "fe80::c8f2:f3ff:fe5a:3cc8",
+      "remoteAs": 64513,
+      "localAs": 64512,
+      "nbrExternalLink": true,
+      "hostname": "fw13",
+      "peerGroup": "peer-fabric",
+      "bgpVersion": 4,
+      "remoteRouterId": "192.0.2.2",
+      "bgpState": "Established",
+      "bgpTimerUpMsec": 3723000,
+      "bgpTimerUpString": "01:02:03",
+      "addressFamilyInfo": {
+        "ipv6Unicast": {
+          "peerGroupMember": "peer-fabric",
+          "acceptedPrefixCounter": 3,
+          "sentPrefixCounter": 2
+        }
+      },
+      "connectionsEstablished": 1,
+      "connectionsDropped": 0,
+      "lastResetDueTo": "No path to specified Neighbor"
+    },
+    "203.0.113.254": {
+      "remoteAs": 65001,
+      "localAs": 64512,
+      "nbrExternalLink": true,
+      "hostname": "Unknown",
+      "peerGroup": "peer-transit",
+      "adminShutDown": true,
+      "bgpVersion": 4,
+      "remoteRouterId": "198.51.100.1",
+      "bgpState": "Idle",
+      "addressFamilyInfo": {
+        "ipv4Unicast": {
+          "peerGroupMember": "peer-transit",
+          "acceptedPrefixCounter": 0,
+          "sentPrefixCounter": 0
+        }
+      },
+      "connectionsEstablished": 1,
+      "connectionsDropped": 1,
+      "lastResetDueTo": "Admin. shutdown"
+    }
+  }
+}

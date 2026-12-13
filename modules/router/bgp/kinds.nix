@@ -590,7 +590,7 @@ in
       shutdown = mkOption {
         type = types.bool;
         default = false;
-        description = "Whether the router keeps the session down while the document stays.";
+        description = "Whether the router keeps the session down while the document stays. A shut-down session is down on purpose: the status shows it as `shutdown`, and the upgrade gates and the cluster's health do not count it as a failure, though the ready gate and peer-carries still want another session of the router established.";
       };
     };
   };

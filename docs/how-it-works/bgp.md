@@ -429,8 +429,12 @@ A router whose sessions stay down keeps its new image, and the run pauses at its
 they come up. The cluster is healthy while every session that was established since its
 router's bgpd created it is up. A session that a run's config adds counts once it first comes up,
 so a run that peers two routers doesn't pause after the first one's delivery, while the session
-waits for the second. `modules/router/orchestration.nix` holds the descriptor, and `sim/`
-simulates it. [Upgrade routers](../operate/upgrade.md) shows a run from the operator's side.
+waits for the second. A session of a peer with `shutdown: true` is down on purpose: FRR marks it
+`adminShutDown`, and the gates and the cluster's health do not count it as a failure. The ready
+gate and `peer-carries` still want one session of the router established, and `release-hold`
+without force counts it as down. `modules/router/orchestration.nix` holds the descriptor, and
+`sim/` simulates it. [Upgrade routers](../operate/upgrade.md) shows a run from the operator's
+side.
 
 ## Limits
 

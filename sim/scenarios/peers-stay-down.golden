@@ -10,7 +10,7 @@ r1: activated router-2, which boots next as chalkos_2+3.efi
 r1: rebooting into router-2
 r1: ready gate routing on r1: RETRY 5s "sessions down"
 r1: routing on r1 answered RETRY 5s: sessions down
-r1: expected degradation: facts.peers.all(p, p.established || !p.everEstablished), 10s of 15m
+r1: expected degradation: facts.peers.all(p, p.established || p.shutdown || !p.everEstablished), 10s of 15m
 run: paused: GateTimeout at a safe point (at r1's ready gate); resumes 30s after the cluster is healthy
 cluster: settle 30s: OK
 run: resumed

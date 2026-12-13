@@ -262,6 +262,8 @@ type PeerFact struct {
 	Neighbor    string `json:"neighbor"`
 	State       string `json:"state"`
 	Established bool   `json:"established"`
+	// Shutdown tells whether the config shuts the session down, so it is down on purpose.
+	Shutdown bool `json:"shutdown"`
 	// EverEstablished tells whether the session was established since bgpd created it: a session
 	// a config just added, whose peer has no config for it yet, was not.
 	EverEstablished bool `json:"everEstablished"`
@@ -284,7 +286,7 @@ func (h *Hooks) Facts(ctx context.Context, c hook.Call, _ hook.None) hook.Result
 	}
 	f := Facts{BGP: h.o.Vtysh != "", Shutdown: shutdown, Peers: []PeerFact{}, VRRP: []VRRPFact{}}
 	for _, p := range peers {
-		f.Peers = append(f.Peers, PeerFact{Node: c.Self, VRF: p.VRF, Name: p.Name, Neighbor: p.Neighbor, State: p.State, Established: p.State == "Established", EverEstablished: p.Connections > 0})
+		f.Peers = append(f.Peers, PeerFact{Node: c.Self, VRF: p.VRF, Name: p.Name, Neighbor: p.Neighbor, State: p.State, Established: p.State == "Established", Shutdown: p.Shutdown, EverEstablished: p.Connections > 0})
 	}
 	for _, r := range routers {
 		f.VRRP = append(f.VRRP, VRRPFact{Interface: r.Interface, VRID: r.VRID, Family: r.Family, State: r.State})
@@ -302,13 +304,23 @@ func established(peers []*status.Peer) int {
 	return n
 }
 
-// Status is the router's section of a node's status: its BGP sessions, a problem while one is not
-// established, its OSPF neighbours, a problem while one is neither Full nor 2-Way, its virtual
-// routers, a problem while one that is not shut down runs neither as master nor as backup or one is
-// shut down while no hold is under way, the VRRP hold while there is one, its NAT64 instances'
-// sessions, bindings and pools, its DHCP servers' leases, its DHCP relays' units and its LLDP
-// neighbours. An image without FRR, NAT64, DHCP or relays, or a router without sessions,
-// neighbours, virtual routers, instances, subnets or relays, shows none of them.
+// sessions counts the established sessions and those the config shuts down for a message.
+func sessions(peers []*status.Peer) string {
+	s := fmt.Sprintf("%d BGP sessions established", established(peers))
+	if n := len(peers) - established(peers) - len(down(peers, false)); n > 0 {
+		s += fmt.Sprintf(", %d shut down", n)
+	}
+	return s
+}
+
+// Status is the router's section of a node's status: its BGP sessions, a problem while one the
+// config does not shut down is not established, its OSPF neighbours, a problem while one is
+// neither Full nor 2-Way, its virtual routers, a problem while one that is not shut down runs
+// neither as master nor as backup or one is shut down while no hold is under way, the VRRP hold
+// while there is one, its NAT64 instances' sessions, bindings and pools, its DHCP servers' leases,
+// its DHCP relays' units and its LLDP neighbours. An image without FRR, NAT64, DHCP or relays, or
+// a router without sessions, neighbours, virtual routers, instances, subnets or relays, shows none
+// of them.
 func (h *Hooks) Status(ctx context.Context, c hook.Call, _ hook.None) hook.Result[display.Status] {
 	s := display.Status{Blocks: []display.Block{}}
 	peers, peersErr := h.peers(ctx)
@@ -318,14 +330,17 @@ func (h *Hooks) Status(ctx context.Context, c hook.Call, _ hook.None) hook.Resul
 	case len(peers) > 0:
 		t := &display.Table{Columns: []string{"VRF", "PEER", "NEIGHBOR", "STATE", "UP", "RECEIVED", "SENT", "BFD"}}
 		for _, p := range peers {
-			up := "-"
-			if p.State == "Established" {
+			state, up := p.State, "-"
+			switch {
+			case p.Shutdown:
+				state = "shutdown"
+			case p.State == "Established":
 				up = (time.Duration(p.UptimeSeconds) * time.Second).String()
 			}
-			t.Rows = append(t.Rows, []string{p.VRF, p.Name, p.Neighbor, p.State, up,
+			t.Rows = append(t.Rows, []string{p.VRF, p.Name, p.Neighbor, state, up,
 				strconv.FormatUint(uint64(p.PrefixesReceived), 10), strconv.FormatUint(uint64(p.PrefixesSent), 10), cmp.Or(p.BFD, "-")})
 		}
-		s.Blocks = append(s.Blocks, display.Block{Line: "bgp:", Table: t, Problem: established(peers) < len(peers)})
+		s.Blocks = append(s.Blocks, display.Block{Line: "bgp:", Table: t, Problem: len(down(peers, false)) > 0})
 	}
 	neighbours, neighboursErr := h.ospfNeighbors(ctx)
 	switch {
@@ -339,8 +354,14 @@ func (h *Hooks) Status(ctx context.Context, c hook.Call, _ hook.None) hook.Resul
 		s.Blocks = append(s.Blocks, display.Block{Line: "ospf:", Table: t, Problem: len(notUp(neighbours)) > 0})
 	}
 	routers, routersErr := h.virtualRouters(ctx)
-	routes := peersErr == nil && neighboursErr == nil && routersErr == nil && notRouting(peers, neighbours, routers) == ""
-	hold := h.holdBlock(c.Self, routes)
+	routes := peersErr == nil && neighboursErr == nil && routersErr == nil && notRouting(peers, neighbours, routers, false) == ""
+	var off []string
+	for _, p := range peers {
+		if p.Shutdown {
+			off = append(off, fmt.Sprintf("%s (%s)", p.Name, p.Neighbor))
+		}
+	}
+	hold := h.holdBlock(c.Self, routes, off)
 	switch {
 	case routersErr != nil:
 		s.Blocks = append(s.Blocks, display.Block{Line: "vrrp: unknown: " + routersErr.Error(), Problem: true})
@@ -629,10 +650,15 @@ func nextHop(h *kernel.NextHop) string {
 const sessionsWait = 5 * time.Second
 
 // down are the sessions of peers that are not established, as "name (neighbor) state", sorted.
-func down(peers []*status.Peer) []string {
+// A session the config shuts down is down on purpose and left out unless shutDown, with the state
+// shutdown.
+func down(peers []*status.Peer, shutDown bool) []string {
 	var out []string
 	for _, p := range peers {
-		if p.State != "Established" {
+		switch {
+		case p.Shutdown && shutDown:
+			out = append(out, fmt.Sprintf("%s (%s) shutdown", p.Name, p.Neighbor))
+		case p.State != "Established" && !p.Shutdown:
 			out = append(out, fmt.Sprintf("%s (%s) %s", p.Name, p.Neighbor, p.State))
 		}
 	}
@@ -640,10 +666,11 @@ func down(peers []*status.Peer) []string {
 	return out
 }
 
-// Routing answers OK once every BGP session is established, every OSPF neighbour the router has
-// is Full or 2-Way and every virtual router that is not shut down runs as master or backup, and
-// RETRY while one does not, as after a boot until the sessions and adjacencies come up: a boot's
-// health check and a run's ready gate wait for it. A neighbour OSPF has not met yet holds nothing.
+// Routing answers OK once every BGP session the config does not shut down is established, one at
+// least while the router has sessions, every OSPF neighbour the router has is Full or 2-Way and
+// every virtual router that is not shut down runs as master or backup, and RETRY while one does
+// not, as after a boot until the sessions and adjacencies come up: a boot's health check and a
+// run's ready gate wait for it. A neighbour OSPF has not met yet holds nothing.
 // A router without FRR, sessions, neighbours or virtual routers routes as its kernel does, and
 // passes.
 func (h *Hooks) Routing(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
@@ -659,24 +686,38 @@ func (h *Hooks) Routing(ctx context.Context, _ hook.Call, _ hook.None) hook.Resu
 	if err != nil {
 		return hook.Retry[hook.None](retryAfter, "FRR did not answer: %v", err)
 	}
-	if why := notRouting(peers, neighbours, routers); why != "" {
+	if why := notRouting(peers, neighbours, routers, false); why != "" {
 		return hook.Retry[hook.None](sessionsWait, "%s", why)
 	}
-	return hook.OK(hook.None{}, "%d BGP sessions established%s%s", len(peers), adjacencies(neighbours), running(routers))
+	return hook.OK(hook.None{}, "%s%s%s", sessions(peers), adjacencies(neighbours), running(routers))
 }
 
 // notRouting is why the router does not route yet, as Routing answers: a BGP session that is not
-// established, an OSPF adjacency that is not up or a virtual router that runs neither as master
-// nor as backup; empty while it routes.
-func notRouting(peers []*status.Peer, neighbours []*status.OSPFNeighbor, routers []*status.VRRPRouter) string {
-	if d := down(peers); len(d) > 0 {
-		return "BGP sessions not established: " + strings.Join(d, ", ")
+// established, also one the config shuts down with shutDown, no established session at all of a
+// router that has sessions, an OSPF adjacency that is not up or a virtual router that runs
+// neither as master nor as backup; empty while it routes.
+func notRouting(peers []*status.Peer, neighbours []*status.OSPFNeighbor, routers []*status.VRRPRouter, shutDown bool) string {
+	if why := bgpDown(peers, shutDown); why != "" {
+		return why
 	}
 	if d := notUp(neighbours); len(d) > 0 {
 		return "OSPF adjacencies not up: " + strings.Join(d, ", ")
 	}
 	if d := notRunning(routers); len(d) > 0 {
 		return "virtual routers not running: " + strings.Join(d, ", ")
+	}
+	return ""
+}
+
+// bgpDown is why the router's BGP does not route: a session that is not established, also one the
+// config shuts down with shutDown, or no established session at all of a router that has
+// sessions, as when they are all shut down and leave it without an upstream; empty otherwise.
+func bgpDown(peers []*status.Peer, shutDown bool) string {
+	if d := down(peers, shutDown); len(d) > 0 {
+		return "BGP sessions not established: " + strings.Join(d, ", ")
+	}
+	if len(peers) > 0 && established(peers) == 0 {
+		return "no BGP session established: " + strings.Join(down(peers, true), ", ")
 	}
 	return ""
 }
@@ -723,11 +764,12 @@ func (a PeerCarriesArgs) uncovered() []string {
 }
 
 // PeerCarries answers, on another router than away, whether it carries the routes while away
-// reboots: OK while every session of its own is established, every OSPF neighbour it has is Full or
-// 2-Way, every virtual router of its own runs as master or backup, ready to take away's addresses,
-// another router runs each virtual router away is master of as backup, and neither it nor a
-// virtual router of its own is shut down; DENIED PEER_DOWN or SHUT_DOWN otherwise, which a gate
-// asks again until its timeout. A graceful shutdown whose end did not reload yet counts as one.
+// reboots: OK while every session of its own that the config does not shut down is established,
+// one at least while it has sessions, every OSPF neighbour it has is Full or 2-Way, every virtual router of its own runs as master or
+// backup, ready to take away's addresses, another router runs each virtual router away is master
+// of as backup, and neither it nor a virtual router of its own is shut down; DENIED PEER_DOWN or
+// SHUT_DOWN otherwise, which a gate asks again until its timeout. A graceful shutdown whose end
+// did not reload yet counts as one.
 func (h *Hooks) PeerCarries(ctx context.Context, c hook.Call, a PeerCarriesArgs) hook.Result[hook.None] {
 	if h.o.Vtysh == "" {
 		return hook.OK(hook.None{}, "%s runs no BGP", c.Self)
@@ -746,8 +788,8 @@ func (h *Hooks) PeerCarries(ctx context.Context, c hook.Call, a PeerCarriesArgs)
 	if err != nil {
 		return hook.Retry[hook.None](retryAfter, "FRR did not answer: %v", err)
 	}
-	if d := down(peers); len(d) > 0 {
-		return hook.Denied[hook.None](PeerDown, "%s cannot carry the routes while %s reboots: BGP sessions not established: %s", c.Self, a.Away, strings.Join(d, ", "))
+	if why := bgpDown(peers, false); why != "" {
+		return hook.Denied[hook.None](PeerDown, "%s cannot carry the routes while %s reboots: %s", c.Self, a.Away, why)
 	}
 	neighbours, err := h.ospfNeighbors(ctx)
 	if err != nil {
@@ -771,14 +813,15 @@ func (h *Hooks) PeerCarries(ctx context.Context, c hook.Call, a PeerCarriesArgs)
 	for _, p := range peers {
 		received += p.PrefixesReceived
 	}
-	return hook.OK(hook.None{}, "%s carries the routes: %d BGP sessions established, %d prefixes received%s%s", c.Self, len(peers), received, adjacencies(neighbours), running(routers))
+	return hook.OK(hook.None{}, "%s carries the routes: %s, %d prefixes received%s%s", c.Self, sessions(peers), received, adjacencies(neighbours), running(routers))
 }
 
 // holdBlock is the status's line of the VRRP hold, nil without one: when it began, and a problem
 // once it looks left behind, as after a run that was abandoned: the router has rebooted since the
 // hold began, and it routes, which the run's bgp-restore waits for. A run may still be about to
-// end it, which the router cannot see, so the line names the release as a choice.
-func (h *Hooks) holdBlock(self string, routes bool) *display.Block {
+// end it, which the router cannot see, so the line names the release as a choice. release-hold
+// counts the shut-down sessions, as "name (neighbor)", as down, so with one the line says so.
+func (h *Hooks) holdBlock(self string, routes bool, shutDown []string) *display.Block {
 	o, err := h.readHold()
 	switch {
 	case err != nil:
@@ -790,6 +833,11 @@ func (h *Hooks) holdBlock(self string, routes bool) *display.Block {
 	}
 	since := o.Since.Format(time.RFC3339)
 	if boot, err := h.bootID(); err == nil && o.BootID != "" && boot != o.BootID && routes {
+		if len(shutDown) > 0 {
+			return &display.Block{Line: fmt.Sprintf("vrrp: held since %s though %s rebooted and routes; if no upgrade run is under way, release-hold counts the shut-down BGP sessions %s as down: "+
+				"bring them up with shutdown: false, or check the upstream of the gateway the hold keeps and release it with chalkctl router release-hold --node %s --force",
+				since, self, strings.Join(shutDown, ", "), self), Problem: true}
+		}
 		return &display.Block{Line: fmt.Sprintf("vrrp: held since %s though %s rebooted and routes; if no upgrade run is under way release it with chalkctl router release-hold --node %s", since, self, self), Problem: true}
 	}
 	return &display.Block{Line: "vrrp: held for an upgrade since " + since}
@@ -912,7 +960,8 @@ type ReleaseHoldArgs struct {
 // abandoned and never ends it, which keeps the virtual routers shut down through every later
 // reboot. As a run's ready gate does before its Restore, it waits until the router routes, so a
 // router of a higher priority with preempt takes its addresses back only then: it denies
-// PEER_DOWN while a session, an adjacency or a virtual router is down, unless Force. Without a
+// PEER_DOWN while a session, one the config shuts down too, an adjacency or a virtual router is
+// down, unless Force. Without a
 // hold it changes nothing.
 func (h *Hooks) ReleaseHold(ctx context.Context, c hook.Call, a ReleaseHoldArgs) hook.Result[hook.None] {
 	pending, err := h.pending()
@@ -942,7 +991,8 @@ func (h *Hooks) ReleaseHold(ctx context.Context, c hook.Call, a ReleaseHoldArgs)
 }
 
 // notRouting reads the router's sessions, adjacencies and virtual routers and says why it does
-// not route yet, as Routing answers; empty while it routes.
+// not route yet, as Routing answers, but counting a session the config shuts down as down: an
+// established session of another VRF does not stand in for it. Empty while it routes.
 func (h *Hooks) notRouting(ctx context.Context) (string, error) {
 	peers, err := h.peers(ctx)
 	if err != nil {
@@ -956,7 +1006,7 @@ func (h *Hooks) notRouting(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return notRouting(peers, neighbours, routers), nil
+	return notRouting(peers, neighbours, routers, true), nil
 }
 
 // pending reports whether there is a graceful shutdown, a VRRP hold or a failed end of either to

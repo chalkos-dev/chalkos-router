@@ -10,7 +10,7 @@ gw: beforeReboot action bgp-shutdown on gw: OK ""
 gw: rebooting into 010101010101
 gw: ready gate routing on gw: RETRY 5s ""
 gw: routing on gw answered RETRY 5s: 
-gw: expected degradation: facts.peers.all(p, p.established || !p.everEstablished), 10s of 15m
+gw: expected degradation: facts.peers.all(p, p.established || p.shutdown || !p.everEstablished), 10s of 15m
 gw: ready gate routing on gw: OK ""
 gw: runs 010101010101, found healthy
 gw: afterReboot action bgp-restore on gw: OK ""
