@@ -323,6 +323,10 @@ func TestPlans(t *testing.T) {
 		want: host + "router bgp 64512\n address-family ipv4 unicast\n  network 192.0.2.0/24 route-map rp-b\n  redistribute connected route-map rp-b\n" +
 			"  neighbor peer-a default-originate route-map rp-b\n exit-address-family\nexit\n",
 	}, {
+		name:   "an added advertise-map is a new command",
+		target: edit(t, "  neighbor peer-a route-map rp-a in", "  neighbor peer-a route-map rp-a in\n  neighbor peer-a advertise-map am-a-ipv4 exist-map cm-a-ipv4"),
+		want:   host + "router bgp 64512\n address-family ipv4 unicast\n  neighbor peer-a advertise-map am-a-ipv4 exist-map cm-a-ipv4\n exit-address-family\nexit\n",
+	}, {
 		name:   "a network that loses its route-map is a new command",
 		target: edit(t, "  network 192.0.2.0/24 route-map rp-a", "  network 192.0.2.0/24"),
 		want: "router bgp 64512\n address-family ipv4 unicast\n  no network 192.0.2.0/24 route-map rp-a\n exit-address-family\nexit\n" +
@@ -495,5 +499,59 @@ func TestDiffVRRP(t *testing.T) {
 	}
 	if got, want := Diff(running, mustParse(t, "")).Script(), "interface lan0\n vrrp 1 preempt\n no vrrp 1 ipv6 2001:db8::1\n no vrrp 1 ip 192.0.2.1\n no vrrp 1 priority 200\n no vrrp 1 version 3\nexit\n"; got != want {
 		t.Errorf("plan without VRRP:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// An advertise-map of either condition comes as a command of its own, changes in place, whichever
+// maps and condition it names, and goes with its whole line.
+func TestPlanAdvertiseMap(t *testing.T) {
+	const host = "hostname r1\n"
+	with := func(line string) string {
+		return edit(t, "  neighbor peer-a route-map rp-a in", "  neighbor peer-a route-map rp-a in\n  neighbor peer-a advertise-map "+line)
+	}
+	for _, tc := range []struct{ name, running, target, want string }{{
+		name:    "replaced",
+		running: with("am-a-ipv4 exist-map cm-a-ipv4"),
+		target:  with("am-b-ipv4 non-exist-map cm-b-ipv4"),
+		want:    host + "router bgp 64512\n address-family ipv4 unicast\n  neighbor peer-a advertise-map am-b-ipv4 non-exist-map cm-b-ipv4\n exit-address-family\nexit\n",
+	}, {
+		name:    "replaced back",
+		running: with("am-b-ipv4 non-exist-map cm-b-ipv4"),
+		target:  with("am-a-ipv4 exist-map cm-a-ipv4"),
+		want:    host + "router bgp 64512\n address-family ipv4 unicast\n  neighbor peer-a advertise-map am-a-ipv4 exist-map cm-a-ipv4\n exit-address-family\nexit\n",
+	}, {
+		name:    "added with non-exist-map",
+		running: base,
+		target:  with("am-a-ipv4 non-exist-map cm-a-ipv4"),
+		want:    host + "router bgp 64512\n address-family ipv4 unicast\n  neighbor peer-a advertise-map am-a-ipv4 non-exist-map cm-a-ipv4\n exit-address-family\nexit\n",
+	}, {
+		name:    "removed",
+		running: with("am-a-ipv4 exist-map cm-a-ipv4"),
+		target:  base,
+		want:    "router bgp 64512\n address-family ipv4 unicast\n  no neighbor peer-a advertise-map am-a-ipv4 exist-map cm-a-ipv4\n exit-address-family\nexit\n" + host,
+	}, {
+		name:    "removed with non-exist-map",
+		running: with("am-a-ipv4 non-exist-map cm-a-ipv4"),
+		target:  base,
+		want:    "router bgp 64512\n address-family ipv4 unicast\n  no neighbor peer-a advertise-map am-a-ipv4 non-exist-map cm-a-ipv4\n exit-address-family\nexit\n" + host,
+	}} {
+		t.Run(tc.name, func(t *testing.T) {
+			running, target := mustParse(t, tc.running), mustParse(t, tc.target)
+			p := Diff(running, target)
+			if got := p.Script(); got != tc.want {
+				t.Errorf("got\n%s\nwant\n%s", got, tc.want)
+			}
+			simulate(t, running, p)
+			if again := Diff(running, target); !again.Empty() {
+				t.Errorf("a second plan follows:\n%s", again)
+			}
+			wantRefresh := ""
+			if tc.target == base {
+				wantRefresh = "router bgp 64512\n address-family ipv4 unicast\n  no neighbor peer-a route-map am-a-ipv4 out\n exit-address-family\nexit\n"
+			}
+			if got := Refresh(p).Script(); got != wantRefresh {
+				t.Errorf("refresh\n%s\nwant\n%s", got, wantRefresh)
+			}
+		})
 	}
 }

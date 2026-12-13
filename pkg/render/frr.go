@@ -39,6 +39,10 @@ const (
 	// leak-<vrf>-<family> of an import from a VRF that tracks routes of the family.
 	trackPrefix = "track-"
 	leakPrefix  = "leak-"
+	// advertisePrefix and conditionPrefix name the route-maps am-<peer>-<family> and
+	// cm-<peer>-<family> of a peer family's conditional: its routes and its condition.
+	advertisePrefix = "am-"
+	conditionPrefix = "cm-"
 	// trackedList is the large-community list that matches trackedCommunity.
 	trackedList = "router-tracked"
 )
@@ -51,10 +55,11 @@ var trackedCommunity = derive.Community{Value: "4200000000:0:1", Large: true}
 // PrefixList, CommunityList and RoutingPolicy documents as prefix-lists, community-lists and
 // route-maps, a BFD profile of each instance's timers, the OSPF documents' interfaces and
 // instances, and the VRRP documents' virtual routers on their links. A family with
-// defaultOriginateWhen sends its default route while the instance holds a route of the list. A
-// password or key is a placeholder, @secret_<secret>.<key>@, that frr.service fills in from its
-// credentials. Without a BGP document the node runs no BGP, without an OSPF document no OSPF, and
-// without a VRRP document no VRRP.
+// defaultOriginateWhen sends its default route while the instance holds a route of the list, and
+// one with conditional the routes of its list while the instance holds a route of the other, or
+// none. A password or key is a placeholder, @secret_<secret>.<key>@, that frr.service fills in from
+// its credentials. Without a BGP document the node runs no BGP, without an OSPF document no OSPF,
+// and without a VRRP document no VRRP.
 func FRR(in derive.Input, out string) error {
 	m, err := derive.Build(in)
 	if err != nil {
@@ -529,6 +534,33 @@ func (c *frr) checkPeer(p derive.Named[derive.PeerSpec]) error {
 				return render.Within(fmt.Sprintf("families.%s: defaultOriginateWhen", fam), err)
 			}
 		}
+		if cd := f.Conditional; cd != nil {
+			if (cd.When == nil) == (cd.Unless == nil) {
+				return render.InternalErrorf("families.%s: conditional names when or unless, one of them", fam)
+			}
+			for _, l := range []string{cd.Routes, conditionOf(f).list} {
+				if _, err := render.MustGet(c.families, "PrefixList", l); err != nil {
+					return render.Within(fmt.Sprintf("families.%s: conditional", fam), err)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// condition is a conditional's PrefixList and the word of FRR's advertise-map that tests it.
+type condition struct{ list, word string }
+
+// conditionOf is the condition of a family's conditional, nil without one; checkPeer checked that
+// it names when or unless.
+func conditionOf(f *derive.PeerFamily) *condition {
+	switch {
+	case f == nil || f.Conditional == nil:
+		return nil
+	case f.Conditional.When != nil:
+		return &condition{*f.Conditional.When, "exist-map"}
+	case f.Conditional.Unless != nil:
+		return &condition{*f.Conditional.Unless, "non-exist-map"}
 	}
 	return nil
 }
@@ -606,7 +638,7 @@ func (c *frr) communityLists(b *strings.Builder) {
 			}
 		}
 	}
-	if slices.ContainsFunc(c.instances, func(in *instance) bool { return c.leaksTracked(in, "ipv4") || c.leaksTracked(in, "ipv6") }) {
+	if slices.ContainsFunc(c.instances, func(in *instance) bool { return c.leaksTracked(in, "ipv4") || c.leaksTracked(in, "ipv6") }) || c.conditionsTracked() {
 		b.WriteString(communityList(trackedList, 5, trackedCommunity))
 		written = true
 	}
@@ -692,7 +724,8 @@ func (c *frr) routeMaps(b *strings.Builder) {
 		fmt.Fprintf(b, "route-map %s permit 10\nexit\n", acceptAll)
 	}
 	tracking := c.trackingMaps(b)
-	if len(c.policies) > 0 || c.needsAcceptAll() || tracking {
+	conditional := c.conditionalMaps(b)
+	if len(c.policies) > 0 || c.needsAcceptAll() || tracking || conditional {
 		b.WriteString("!\n")
 	}
 }
@@ -739,6 +772,56 @@ func (c *frr) trackingMaps(b *strings.Builder) bool {
 		}
 	}
 	return written
+}
+
+// conditionalMaps renders the route-maps of the peers' conditionals and reports whether it
+// rendered any. bgpd's scanner sends the routes of an advertise-map past the peer's route-map out,
+// so am-<peer>-<family> calls the export policy itself. cm-<peer>-<family> denies the paths that a
+// default of the family tracks: bgpd takes no notice when such a path, of no-advertise, goes.
+func (c *frr) conditionalMaps(b *strings.Builder) bool {
+	written := false
+	for _, in := range c.instances {
+		for _, p := range in.peers {
+			for _, fam := range families {
+				f := peerFamily(p.Spec, fam)
+				cd := conditionOf(f)
+				if cd == nil {
+					continue
+				}
+				am, cm := conditionalMap(advertisePrefix, p.Name, fam), conditionalMap(conditionPrefix, p.Name, fam)
+				fmt.Fprintf(b, "route-map %s permit 10\n match %s address prefix-list %s%s\n", am, ipWord(fam), prefixListPrefix, f.Conditional.Routes)
+				if f.Export != nil {
+					fmt.Fprintf(b, " call %s%s\n", policyPrefix, *f.Export)
+				}
+				b.WriteString("exit\n")
+				if len(c.tracked[in.vrf][fam]) > 0 {
+					fmt.Fprintf(b, "route-map %s deny 5\n match large-community %s\nexit\n", cm, trackedList)
+				}
+				fmt.Fprintf(b, "route-map %s permit 10\n match %s address prefix-list %s%s\nexit\n", cm, ipWord(fam), prefixListPrefix, cd.list)
+				written = true
+			}
+		}
+	}
+	return written
+}
+
+// conditionsTracked reports whether a peer family's conditional denies the paths a default tracks.
+func (c *frr) conditionsTracked() bool {
+	for _, in := range c.instances {
+		for _, p := range in.peers {
+			for _, fam := range families {
+				if conditionOf(peerFamily(p.Spec, fam)) != nil && len(c.tracked[in.vrf][fam]) > 0 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// conditionalMap names a peer family's route-map of its conditional.
+func conditionalMap(prefix, peer string, family derive.Family) string {
+	return prefix + peer + "-" + string(family)
 }
 
 // needsAcceptAll reports whether a peer's family names no import or export policy.
@@ -832,6 +915,13 @@ func (c *frr) router(b *strings.Builder, in *instance) {
 				fmt.Fprintf(b, "  neighbor %s default-originate route-map %s%s\n", group, originatePrefix, *f.DefaultOriginateWhen)
 			case f.DefaultOriginate:
 				fmt.Fprintf(b, "  neighbor %s default-originate\n", group)
+			}
+			// Each session takes its own advertise-map: one of the peer group, which later sessions
+			// inherit uncounted, can drop bgpd's count to 0 when it goes and stop its scanner.
+			if cd := conditionOf(f); cd != nil {
+				for _, n := range c.neighbours[p.Name] {
+					fmt.Fprintf(b, "  neighbor %s advertise-map %s %s %s\n", n.Neighbour, conditionalMap(advertisePrefix, p.Name, fam), cd.word, conditionalMap(conditionPrefix, p.Name, fam))
+				}
 			}
 			for _, dir := range []struct {
 				policy *string

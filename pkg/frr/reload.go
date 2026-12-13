@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"regexp"
 
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
@@ -61,7 +62,31 @@ func Reload(ctx context.Context, r tool.Runner, vtysh, dir string, target *Confi
 			// The next pass reads what FRR took, and fails on what it did not.
 			logger.Printf("vtysh refused commands of pass %d: %v", pass, err)
 		}
+		// The running config shows no refresh, so no later pass would run one again.
+		if again := Refresh(plan); !again.Empty() {
+			logger.Printf("pass %d refreshes:\n%s", pass, again)
+			if err := apply(ctx, r, vtysh, dir, again); err != nil {
+				return fmt.Errorf("vtysh refused the refresh of the sessions whose advertise-map pass %d removed, which keep withholding its routes: %v; %s", pass, err, restart)
+			}
+		}
 	}
+}
+
+// unmapped matches the removal of a session's advertise-map.
+var unmapped = regexp.MustCompile(`^no neighbor (\S+) advertise-map (\S+) `)
+
+// Refresh is the plan that makes bgpd send again the routes that the advertise-maps the plan
+// removes held back. Removing a peer group member's map leaves its update group withholding them,
+// even through a soft clear; unsetting the member's route-map out, which it inherits from the
+// group all the same, whatever the name, moves it into a fresh one.
+func Refresh(p Plan) Plan {
+	var out Plan
+	for _, o := range p.Remove {
+		if m := unmapped.FindStringSubmatch(o.Cmd); m != nil {
+			out.Add = append(out.Add, Op{Keys: o.Keys, Cmd: "no neighbor " + m[1] + " route-map " + m[2] + " out", exits: o.exits})
+		}
+	}
+	return out
 }
 
 // apply runs the plan's script with vtysh -f, which reads the file once per daemon, so it is a

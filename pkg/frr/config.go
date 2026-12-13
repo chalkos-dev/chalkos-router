@@ -81,6 +81,7 @@ var (
 		r(`neighbor (?P<n>\S+) default-originate(?:(?P<rm> route-map) \S+)?`).slotted("neighbor ${n} default-originate${rm}"),
 		r(`neighbor (?P<n>\S+) route-map \S+ (?P<d>in|out)`).slotted("neighbor $n route-map $d"),
 		r(`neighbor (?P<n>\S+) maximum-prefix \d+`).slotted("neighbor $n maximum-prefix"),
+		r(`neighbor (?P<n>\S+) advertise-map \S+ (?:exist-map|non-exist-map) \S+`).slotted("neighbor $n advertise-map"),
 		r(`import vrf route-map \S+`).slotted("import vrf route-map"),
 		r(`import vrf \S+`),
 	}}

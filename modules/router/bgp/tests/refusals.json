@@ -2159,6 +2159,100 @@
           "message": "BGPPeer \"upstream\": - at '/spec/description': 'x password @secret_bgp.fabric@' does not match pattern '^(?:[!-?A-~]+( [!-?A-~]+)*)$'"
         }
       ]
+    },
+    "conditional-when-and-unless": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGPPeer",
+          "metadata": {
+            "name": "upstream"
+          },
+          "spec": {
+            "remoteAS": 64496,
+            "address": "198.51.100.1",
+            "families": {
+              "ipv4": {
+                "conditional": {
+                  "routes": "v4",
+                  "when": "v4",
+                  "unless": "v4"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "BGPPeer",
+          "name": "upstream",
+          "path": "spec.families.ipv4.conditional",
+          "message": "the conditional names when and unless, or neither; give when to send the routes while a route of its list exists, or unless to send them while none does"
+        }
+      ]
+    },
+    "conditional-of-the-other-family": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGPPeer",
+          "metadata": {
+            "name": "upstream"
+          },
+          "spec": {
+            "remoteAS": 64496,
+            "address": "198.51.100.1",
+            "families": {
+              "ipv4": {
+                "conditional": {
+                  "routes": "v4",
+                  "unless": "fabric"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "BGPPeer",
+          "name": "upstream",
+          "path": "spec.families",
+          "message": "the ipv4 family's conditional names the PrefixList fabric of ipv6; it names PrefixLists of its own family"
+        }
+      ]
+    },
+    "conditional-with-listen": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGPPeer",
+          "metadata": {
+            "name": "hosts"
+          },
+          "spec": {
+            "listen": {
+              "range": "2001:db8:1::/64"
+            },
+            "remoteAS": 64496,
+            "families": {
+              "ipv6": {
+                "conditional": {
+                  "routes": "fabric",
+                  "when": "edge"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "BGPPeer",
+          "message": "BGPPeer hosts names a conditional with a listen range; bgpd miscounts the advertise-maps of the sessions it accepts, and removing one can stop its checks of the others. Give the conditional to a peer of address, interface or interfaces"
+        }
+      ]
     }
   }
 }

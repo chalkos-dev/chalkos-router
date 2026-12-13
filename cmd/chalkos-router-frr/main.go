@@ -86,7 +86,8 @@ func run(args []string, stdout io.Writer) error {
 // timeout bounds a reload.
 const timeout = 90 * time.Second
 
-// reload applies file to the running FRR, or prints the commands that would with dryRun.
+// reload applies file to the running FRR, or prints the commands that would with dryRun: the plan,
+// then its refresh.
 func reload(ctx context.Context, r tool.Runner, vtysh, file string, dryRun bool, stdout io.Writer) error {
 	text, err := os.ReadFile(file)
 	if err != nil {
@@ -103,6 +104,7 @@ func reload(ctx context.Context, r tool.Runner, vtysh, file string, dryRun bool,
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprint(stdout, frr.Diff(running, target))
+	plan := frr.Diff(running, target)
+	_, err = fmt.Fprint(stdout, plan.String()+frr.Refresh(plan).String())
 	return err
 }

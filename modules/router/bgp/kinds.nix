@@ -194,6 +194,40 @@ let
         default = null;
         description = "Routes the router accepts from the peer at most; past them it ends the session. null sets no limit.";
       };
+      conditional = chalkosLib.mkOption {
+        type = types.nullOr (
+          types.submodule {
+            options = {
+              routes = mkOption {
+                type = ref "PrefixList";
+                example = "backup";
+                description = "PrefixList of the family whose routes the router sends the peer only while the condition holds; `export` still decides each of them.";
+              };
+              when = mkOption {
+                type = types.nullOr (ref "PrefixList");
+                default = null;
+                example = "primary";
+                description = "PrefixList of the family whose routes in the BGP table of the peer's VRF, from a peer or a network of the BGP document, send the routes; excludes `unless`.";
+              };
+              unless = mkOption {
+                type = types.nullOr (ref "PrefixList");
+                default = null;
+                example = "primary";
+                description = "PrefixList of the family whose routes in the BGP table of the peer's VRF, from a peer or a network of the BGP document, withdraw the routes; excludes `when`.";
+              };
+            };
+          }
+        );
+        default = null;
+        description = "Routes the router sends the peer only while the BGP table of the peer's VRF holds a route of another PrefixList, or holds none. bgpd checks the condition once a minute. null sends the routes as `export` decides.";
+        rules = [
+          {
+            description = "A conditional names when or unless, one of them.";
+            rule = "self == null || (self.when == null) != (self.unless == null)";
+            message = "the conditional names when and unless, or neither; give when to send the routes while a route of its list exists, or unless to send them while none does";
+          }
+        ];
+      };
     };
   };
 in
@@ -368,6 +402,11 @@ in
         rule = "documents.all(n, ${nextHopFits "documents[n].spec"})";
         messageExpression = ''documents.filter(n, !${nextHopFits "documents[n].spec"}).map(n, "BGPPeer " + n + " exchanges IPv4 routes " + (documents[n].spec.address != null ? "at the IPv6 address " + documents[n].spec.address : "from the IPv6 listen range " + documents[n].spec.listen.range)).join(", ") + " without extendedNextHop: true; the routes' next hops are IPv6 addresses, which a session carries with extendedNextHop alone"'';
       }
+      {
+        description = "A BGPPeer with listen has no family conditional.";
+        rule = "documents.all(n, documents[n].spec.listen == null || [documents[n].spec.families.ipv4, documents[n].spec.families.ipv6].all(f, f == null || f.conditional == null))";
+        messageExpression = ''documents.filter(n, documents[n].spec.listen != null && ![documents[n].spec.families.ipv4, documents[n].spec.families.ipv6].all(f, f == null || f.conditional == null)).map(n, "BGPPeer " + n).join(", ") + " names a conditional with a listen range; bgpd miscounts the advertise-maps of the sessions it accepts, and removing one can stop its checks of the others. Give the conditional to a peer of address, interface or interfaces"'';
+      }
     ];
     spec = {
       vrf = mkOption {
@@ -504,6 +543,30 @@ in
             messageExpression = ''cel.bind(u, ${
               firstTracked (f: _: "${f}.defaultOriginate")
             }, "the " + u[0] + " family names defaultOriginateWhen without defaultOriginate: true; defaultOriginateWhen says when the router sends the default route that defaultOriginate originates")'';
+          }
+          {
+            description = "A family's conditional names PrefixLists of that family.";
+            rule =
+              lib.concatMapStringsSep " && "
+                (
+                  f:
+                  ''(self.${f} == null || self.${f}.conditional == null || [self.${f}.conditional.routes, self.${f}.conditional.when, self.${f}.conditional.unless].all(l, l == null || document("PrefixList", l).spec.family == "${f}"))''
+                )
+                [
+                  "ipv4"
+                  "ipv6"
+                ];
+            messageExpression = ''cel.bind(u, [${
+              lib.concatMapStringsSep ", "
+                (
+                  f:
+                  ''(self.${f} == null || self.${f}.conditional == null ? [] : ["${f}"] + [self.${f}.conditional.routes, self.${f}.conditional.when, self.${f}.conditional.unless].filter(l, l != null && document("PrefixList", l).spec.family != "${f}"))''
+                )
+                [
+                  "ipv4"
+                  "ipv6"
+                ]
+            }].filter(u, size(u) > 1)[0], "the " + u[0] + " family's conditional names the PrefixList " + u[1] + " of " + document("PrefixList", u[1]).spec.family + "; it names PrefixLists of its own family")'';
           }
           {
             description = "A family's defaultOriginateWhen is a PrefixList of that family.";

@@ -205,6 +205,16 @@ type PeerFamily struct {
 	// route; nil sends it whatever the table holds.
 	DefaultOriginateWhen *string `json:"defaultOriginateWhen"`
 	MaxPrefix            *uint32 `json:"maxPrefix"`
+	// Conditional sends the routes of a PrefixList while the peer's VRF holds a route of another.
+	Conditional *Conditional `json:"conditional"`
+}
+
+// Conditional is a peer family's conditional: the PrefixList whose routes the router sends the
+// peer while the peer's VRF holds a route of When, or holds none of Unless, one of the two.
+type Conditional struct {
+	Routes string  `json:"routes"`
+	When   *string `json:"when"`
+	Unless *string `json:"unless"`
 }
 
 // PeerAS is a BGPPeer's remoteAS as FRR's remote-as takes it: external, internal or a number.

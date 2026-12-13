@@ -379,6 +379,67 @@ the VRF's routes into another VRF drops every route that carries it. Leave that 
 your policies' `addCommunities`. When a peer sends it, remove it in the import policy with
 `removeCommunities`.
 
+## Send routes only while another route exists
+
+A router that announces a service's block should stop once no server of the service is left.
+Here the hosts of `hosts` announce the anycast address `2001:db8:ffff:53::1/128`. The edge sends
+the fabric the block `2001:db8:ffff:53::/64` only while one of them does. Add the block to the
+edge's `networks`, and give it a route, such as a blackhole route in a `Network`'s `[Route]`:
+FRR announces a network only while the router's table holds a route to it. `to-fabric` permits
+the block, as `edge-originated` holds `2001:db8:ffff::/48` up to `/128`. The fabric peer gets
+`conditional` in its IPv6 family and keeps the rest:
+
+```yaml
+apiVersion: router.chalkos.dev/v1alpha1
+kind: PrefixList
+metadata: {name: dns-block}
+spec:
+  family: ipv6
+  entries: [{prefix: "2001:db8:ffff:53::/64"}]
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: PrefixList
+metadata: {name: dns-anycast}
+spec:
+  family: ipv6
+  entries: [{prefix: "2001:db8:ffff:53::1/128"}]
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: BGPPeer
+metadata: {name: fabric}
+spec:
+  interfaces: [eth1, eth2]
+  remoteAS: external
+  bfd: true
+  extendedNextHop: true
+  password: {secretRef: {name: bgp, key: fabric}}
+  description: the fabric's leaves
+  families:
+    ipv6:
+      defaultOriginate: true
+      defaultOriginateWhen: wan-default
+      import: from-fabric
+      export: to-fabric
+      conditional: {routes: dns-block, when: dns-anycast}
+```
+
+`routes` names the routes that the condition holds back. The peer's `export` still decides each
+of them, and the peer's other routes go out as before. `when` sends them while the BGP table of
+the peer's VRF holds a route of its list, and `unless` while it holds none. The condition counts
+BGP's paths alone: the routes that peers send and the instance's `networks`. Kernel routes and
+links' prefixes, which `defaultOriginateWhen` tracks, do not count. bgpd checks the condition
+once a minute, so the routes follow it within about a minute. Until its first check after the
+session comes up, the peer gets the routes whatever the condition says. A host's route goes when
+its session does, so `bfd: true` on `hosts` shortens the wait for a host that fails.
+
+The lists are of the family of the block that names them. The rules refuse a list of the other
+family, a list the config lacks, a `conditional` with both `when` and `unless`, or neither, and a
+`conditional` of a peer with `listen`:
+
+```text
+chalkctl: r1: the config is refused: BGPPeer/fabric: spec.families.ipv6.conditional: the conditional names when and unless, or neither; give when to send the routes while a route of its list exists, or unless to send them while none does
+```
+
 ## Deliver and check the sessions
 
 Validate the files and deliver them:

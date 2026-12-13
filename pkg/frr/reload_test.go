@@ -2,6 +2,7 @@ package frr
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"os"
@@ -122,5 +123,43 @@ func TestReloadHidesPasswordsOfRefusedLines(t *testing.T) {
 		if strings.HasPrefix(c.String(), vtyshApply) && !c.Quiet {
 			t.Errorf("%s runs with its standard error on the console", c)
 		}
+	}
+}
+
+// A pass that removes a session's advertise-map refreshes the session's update group next.
+func TestReloadRefreshes(t *testing.T) {
+	mapped := edit(t, "  neighbor peer-a route-map rp-a in", "  neighbor peer-a route-map rp-a in\n  neighbor peer-a advertise-map am-a-ipv4 exist-map cm-a-ipv4")
+	r := &tooltest.Runner{}
+	for i, s := range []string{mapped, base} {
+		r.Rules = append(r.Rules, tooltest.Rule{Prefix: vtyshShow, Out: "frr version 10.7.1\n" + s, Times: 1 - i})
+	}
+	var scripts []string
+	r.Before = func(line string) {
+		if file, ok := strings.CutPrefix(line, vtyshApply+" "); ok {
+			b, _ := os.ReadFile(file)
+			scripts = append(scripts, string(b))
+		}
+	}
+	if err := Reload(context.Background(), r, "vtysh", t.TempDir(), mustParse(t, base), log.New(io.Discard, "", 0)); err != nil {
+		t.Fatal(err)
+	}
+	want := "router bgp 64512\n address-family ipv4 unicast\n  no neighbor peer-a route-map am-a-ipv4 out\n exit-address-family\nexit\n"
+	if len(scripts) != 2 || scripts[1] != want {
+		t.Errorf("vtysh -f reads %q, want the plan and then %q", scripts, want)
+	}
+}
+
+// A refresh that vtysh refuses fails the reload, as the running config matches frr.conf already.
+func TestReloadRefreshFails(t *testing.T) {
+	mapped := edit(t, "  neighbor peer-a route-map rp-a in", "  neighbor peer-a route-map rp-a in\n  neighbor peer-a advertise-map am-a-ipv4 exist-map cm-a-ipv4")
+	r := &tooltest.Runner{Rules: []tooltest.Rule{
+		{Prefix: vtyshShow, Out: "frr version 10.7.1\n" + mapped, Times: 1},
+		{Prefix: vtyshShow, Out: "frr version 10.7.1\n" + base},
+		{Prefix: vtyshApply, Times: 1},
+		{Prefix: vtyshApply, Err: errors.New("exit status 1")},
+	}}
+	err := Reload(context.Background(), r, "vtysh", t.TempDir(), mustParse(t, base), log.New(io.Discard, "", 0))
+	if err == nil || !strings.Contains(err.Error(), "refused the refresh") {
+		t.Fatalf("Reload() = %v, want the refused refresh", err)
 	}
 }

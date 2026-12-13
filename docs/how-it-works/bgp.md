@@ -192,6 +192,57 @@ therefore follows a tracked route within about 5 seconds. A delivery that adds, 
 a peer family's `defaultOriginateWhen` withdraws the default route at once, and the next check
 sends it again if the route exists.
 
+## Routes while a route exists
+
+A peer family's `conditional` renders bgpd's `advertise-map` with `exist-map` for `when` and
+`non-exist-map` for `unless`, through two route-maps of the peer's family. The fabric peer of
+[Route with BGP](../configure/bgp.md#send-routes-only-while-another-route-exists) renders, in part:
+
+```text
+route-map am-fabric-ipv6 permit 10
+ match ipv6 address prefix-list pl-dns-block
+ call rp-to-fabric
+exit
+route-map cm-fabric-ipv6 deny 5
+ match large-community router-tracked
+exit
+route-map cm-fabric-ipv6 permit 10
+ match ipv6 address prefix-list pl-dns-anycast
+exit
+!
+router bgp 64512
+ address-family ipv6 unicast
+  neighbor eth1 advertise-map am-fabric-ipv6 exist-map cm-fabric-ipv6
+  neighbor eth2 advertise-map am-fabric-ipv6 exist-map cm-fabric-ipv6
+ exit-address-family
+exit
+```
+
+bgpd withdraws the routes that pass `am-<peer>-<family>` while no path of its BGP table passes
+`cm-<peer>-<family>`, and sends them again once one does. Its scanner sends them past the peer's
+`route-map out`, so `am-<peer>-<family>` calls the export policy itself: a route the policy
+rejects stays back, and one it changes goes out changed. A peer family without `export` has no
+`call`.
+
+The condition counts BGP's paths alone. `cm-<peer>-<family>` denies the paths that a family's
+`defaultOriginateWhen` tracks, of the large community `4200000000:0:1`, while the instance tracks
+routes of the family: bgpd takes no notice when such a path of `no-advertise` goes, so the
+condition would keep its last state. For the same reason, the instance redistributes nothing for
+the condition.
+
+bgpd checks the condition every 60 seconds, FRR's `bgp conditional-advertisement timer`, and only
+after the BGP table changed. It keeps that scanner while it counts an advertise-map. Each session
+takes its own advertise-map, not the peer group: a session that joins the group later inherits
+the group's uncounted, and removing the group's map then uncounts it all the same, which can drop
+the count to 0 and stop the scanner for every other peer of the instance. The rules refuse a
+`conditional` of a peer with `listen`, whose sessions bgpd accepts later and which have no
+config of their own.
+
+Removing a session's advertise-map leaves its update group withholding the routes the map held
+back, even through a soft clear. A delivery that removes one therefore also unsets the session's
+`route-map out`, which the session inherits from its peer group all the same and which moves it
+into a fresh update group.
+
 ## The check parses the config, and the renderer checks the rest
 
 A delivery renders `frr.conf` and checks it with `vtysh --dryrun` before it changes anything.
@@ -399,11 +450,20 @@ simulates it. [Upgrade routers](../operate/upgrade.md) shows a run from the oper
   document of another name replaces the old one, AS number included.
 - The condition of `defaultOriginateWhen` counts BGP's paths too. A list that matches a prefix of
   the instance's `networks`, a peer's route or an imported route holds while BGP holds that path.
-- The condition counts every path that passes the route-map. That includes an invalid path, such
-  as one whose next hop does not resolve, and a stale path that graceful restart keeps after its
-  session went down. Each check, up to every 5 seconds, walks the family's whole BGP table. That
+- The condition of `defaultOriginateWhen` or a `conditional` counts every path that passes the
+  route-map. That includes an invalid path, such as one whose next hop does not resolve, and a
+  stale path that graceful restart keeps after its session went down. Each check, up to every 5 seconds, walks the family's whole BGP table. That
   costs CPU when the instance holds a full Internet table in that family.
 - Blackhole, unreachable and prohibit routes never satisfy `defaultOriginateWhen`.
+- bgpd sends a peer the routes of a `conditional` when the session comes up or the delivery adds
+  the `conditional`, before its first check. Until that check, up to a minute later, the peer gets
+  them whatever the condition says.
+- bgpd strips the MED of a route it learned from another router before it sends the route to an
+  eBGP peer. Its scanner strips it after `am-<peer>-<family>` ran the export policy, so a `med` of
+  that policy stays off the learned routes of a `conditional` that the scanner sends to an eBGP
+  peer. The routes of the instance's `networks` keep it.
+- The default route of `defaultOriginate` follows `defaultOriginateWhen` alone. bgpd never
+  withdraws it for a `conditional` whose routes include the default.
 
 ## Related pages
 

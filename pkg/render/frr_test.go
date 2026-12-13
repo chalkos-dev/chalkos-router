@@ -110,6 +110,62 @@ func TestFRRDefaultOriginateWhen(t *testing.T) {
 	}
 }
 
+// A peer family's conditional sends the routes of its list through the advertise-map
+// am-<peer>-<family> of each session, which calls the export policy, with exist-map for when and
+// non-exist-map for unless through cm-<peer>-<family>. That condition denies the paths a default of the family
+// tracks, and the conditional itself tracks nothing.
+func TestFRRConditional(t *testing.T) {
+	list := func(prefix string) string {
+		return `{"family": "ipv4", "entries": [{"prefix": "` + prefix + `", "action": "permit"}]}`
+	}
+	peer := func(address, family string) string {
+		return `{"address": "` + address + `", "remoteAS": "external", "families": {"ipv4": ` + family + `}}`
+	}
+	byKind := map[string]map[string]string{
+		"BGP":           {"bgp": bgpSpec("")},
+		"PrefixList":    {"backup": list("203.0.113.0/24"), "primary": list("198.51.100.0/24")},
+		"RoutingPolicy": {"out": `{"terms": [{"then": {"action": "accept"}}], "default": "reject"}`},
+		"BGPPeer": {
+			"a": peer("192.0.2.9", `{"export": "out", "conditional": {"routes": "backup", "when": "primary"}}`),
+			"b": peer("192.0.2.10", `{"conditional": {"routes": "backup", "unless": "primary"}}`),
+		},
+	}
+	got, err := renderFRR(t, byKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"route-map am-a-ipv4 permit 10\n match ip address prefix-list pl-backup\n call rp-out\nexit\n" +
+			"route-map cm-a-ipv4 permit 10\n match ip address prefix-list pl-primary\nexit\n" +
+			"route-map am-b-ipv4 permit 10\n match ip address prefix-list pl-backup\nexit\n" +
+			"route-map cm-b-ipv4 permit 10\n match ip address prefix-list pl-primary\nexit\n",
+		"  neighbor 192.0.2.9 advertise-map am-a-ipv4 exist-map cm-a-ipv4\n",
+		"  neighbor 192.0.2.10 advertise-map am-b-ipv4 non-exist-map cm-b-ipv4\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("frr.conf lacks %q:\n%s", want, got)
+		}
+	}
+	for _, gone := range []string{"track-", "redistribute", "router-tracked"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("frr.conf holds %q:\n%s", gone, got)
+		}
+	}
+	byKind["BGPPeer"]["b"] = peer("192.0.2.10", `{"defaultOriginate": true, "defaultOriginateWhen": "primary", "conditional": {"routes": "backup", "unless": "primary"}}`)
+	tracked, err := renderFRR(t, byKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"bgp large-community-list standard router-tracked seq 5 permit 4200000000:0:1\n",
+		"route-map cm-b-ipv4 deny 5\n match large-community router-tracked\nexit\nroute-map cm-b-ipv4 permit 10\n",
+	} {
+		if !strings.Contains(tracked, want) {
+			t.Errorf("frr.conf with a tracked default lacks %q:\n%s", want, tracked)
+		}
+	}
+}
+
 // A prepend repeats the instance's AS number as often as it says.
 func TestFRRPrepend(t *testing.T) {
 	got, err := renderFRR(t, map[string]map[string]string{
