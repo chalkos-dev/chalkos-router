@@ -53,7 +53,7 @@ func HasRoute(table uint32, p netip.Prefix) (bool, error) {
 	return false, fmt.Errorf("list the routes of table %d: the kernel interrupted %d dumps", table, dumpTries)
 }
 
-// dumpTries is how often HasRoute dumps a table that changes meanwhile.
+// dumpTries is how often HasRoute and Links dump what changes meanwhile.
 const dumpTries = 3
 
 // unusable are the flags of a next hop that carries no traffic.
