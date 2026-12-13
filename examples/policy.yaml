@@ -98,7 +98,7 @@ spec:
 apiVersion: router.chalkos.dev/v1alpha1
 kind: NextHop
 metadata: {name: wanb4}
-spec: {address: 198.51.100.130, interface: wanb0, table: 200}
+spec: {address: 198.51.100.130, interface: wanb0, table: 200, routeReplies: true}
 ---
 apiVersion: router.chalkos.dev/v1alpha1
 kind: NextHop
