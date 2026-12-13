@@ -26,14 +26,25 @@ type Link struct {
 }
 
 // Links lists the network devices of the node's network namespace. A dump the kernel interrupts
-// because the devices changed is listed as it came, unless it lacks the master of a device it
-// lists, which leaves that device's VRF unknown.
+// because the devices changed may lack devices, so Links dumps again, and fails once dumpTries
+// dumps were interrupted: its callers remove devices they do not find and check the VRFs they do.
 func Links() ([]Link, error) {
-	links, err := netlink.LinkList()
-	if err != nil && !errors.Is(err, netlink.ErrDumpInterrupted) {
+	links, err := completeDump(netlink.LinkList)
+	if err != nil {
 		return nil, fmt.Errorf("list the node's network devices: %w", err)
 	}
 	return fromNetlink(links)
+}
+
+// completeDump calls dump until the kernel does not interrupt it, dumpTries times at most.
+func completeDump[T any](dump func() ([]T, error)) ([]T, error) {
+	for range dumpTries {
+		out, err := dump()
+		if !errors.Is(err, netlink.ErrDumpInterrupted) {
+			return out, err
+		}
+	}
+	return nil, fmt.Errorf("the kernel interrupted %d dumps", dumpTries)
 }
 
 // fromNetlink converts netlink's devices, which name their masters by index; a master the devices

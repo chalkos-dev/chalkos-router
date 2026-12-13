@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
@@ -8,8 +9,8 @@ import (
 )
 
 // A device's VRF is its master's name while the master is a VRF device; a device without a master
-// or with another kind of master is of the default VRF, and one whose master the devices lack, as
-// in a dump the kernel interrupted, is an error rather than a device of the default VRF.
+// or with another kind of master is of the default VRF, and one whose master the devices lack is an
+// error rather than a device of the default VRF.
 func TestFromNetlink(t *testing.T) {
 	attrs := func(index int, name string, master int) netlink.LinkAttrs {
 		return netlink.LinkAttrs{Index: index, Name: name, MasterIndex: master}
@@ -30,5 +31,31 @@ func TestFromNetlink(t *testing.T) {
 
 	if got, err := fromNetlink([]netlink.Link{&netlink.Device{LinkAttrs: attrs(1, "lo", 0)}, &netlink.Device{LinkAttrs: attrs(2, "lan0", 5)}}); err == nil {
 		t.Errorf("fromNetlink of a device without its master = %+v, want an error", got)
+	}
+}
+
+// A dump the kernel interrupts, which may lack devices, is dumped again, and only dumpTries
+// interrupted dumps fail; another error fails at once.
+func TestCompleteDump(t *testing.T) {
+	interrupted := 0
+	dump := func(n int) func() ([]string, error) {
+		return func() ([]string, error) {
+			if interrupted++; interrupted <= n {
+				return []string{"partial"}, netlink.ErrDumpInterrupted
+			}
+			return []string{"lo", "lan0"}, nil
+		}
+	}
+	if got, err := completeDump(dump(dumpTries - 1)); err != nil || !reflect.DeepEqual(got, []string{"lo", "lan0"}) {
+		t.Errorf("completeDump after %d interrupted dumps = %v, %v", dumpTries-1, got, err)
+	}
+	interrupted = 0
+	if got, err := completeDump(dump(dumpTries)); err == nil {
+		t.Errorf("completeDump of %d interrupted dumps = %v, want an error", dumpTries, got)
+	}
+	failed := errors.New("netlink: no buffer space")
+	calls := 0
+	if _, err := completeDump(func() ([]string, error) { calls++; return nil, failed }); !errors.Is(err, failed) || calls != 1 {
+		t.Errorf("completeDump of a failing dump = %v after %d calls", err, calls)
 	}
 }
