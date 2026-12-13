@@ -165,6 +165,8 @@ chain output-routing {
 	ct state != new return
 	ct status confirmed return
 	fib daddr type local return
+	ip daddr { 198.18.0.53 } return
+	ip6 daddr { 2001:db8:ffff::53 } return
 	ip saddr { 198.51.100.129/32 } counter meta mark set meta mark & 0xff00ffff | 0x00020000 ct mark set 0x000000c8 return comment "router 1"
 	ip6 saddr { 2001:db8:b::1/128 } counter meta mark set meta mark & 0xff00ffff | 0x00030000 ct mark set 0x000000c9 return comment "router 2"
 }
@@ -179,7 +181,9 @@ of a connection that a rule routed its table's mark again, while a rule of any d
 table. Without a document from `local`, the chain ends there, so the router's open connections keep
 their tables when the last such document goes. Only the first packet of a connection, which
 conntrack has not confirmed yet, meets the rules: `ct status confirmed return` keeps the later
-packets of the others on their path, those of a connection opened before the chain too.
+packets of the others on their path, those of a connection opened before the chain too. The
+probe addresses of the `NextHop` documents return before the rules, so the probes of
+`router-probe.service` keep the main table's route through their next hop.
 
 The kernel picks the source address and the first route of the router's connection by the main
 table, before the chain. A rule that matches by `source`, as the example's, sends the address of
@@ -287,6 +291,41 @@ lookup ends at the unreachable default, and the kernel drops the packet instead 
 the main table. A `table` target gets no unreachable default, so a destination its table has no
 route to takes the route it would take without the policy.
 
+## A probed next hop falls back to the main table
+
+The output `router-probe` lists the `NextHop` documents with a probe, and `router-probe.service`
+sends an echo request to each of their addresses every second over a raw ICMP socket. A request
+carries a random identifier and a random token per round as its data, and only a reply that
+carries both back counts, so a host that does not see the requests cannot forge their replies. The
+main table routes each probe address through its next hop, by a route networkd adds in the `Network`
+of the next hop's link, and the chain `output-routing` returns for the probe addresses before the
+rules from `local`, so the probes leave through the next hop whatever those rules match.
+While the link is down and that route is gone, an unreachable route of the address in the
+`Network` of `lo` keeps the probes from answering through another uplink.
+
+The output also renders the table `inet router-probe` of the unit, which loads it when it starts:
+a set `down` and a chain after `policy-routing`, at priority `mangle + 21`:
+
+```nft
+ct status ! confirmed ct mark @down counter meta mark set meta mark & 0xff00ffff ct mark set 0x80000000
+```
+
+Once none of a next hop's addresses answered in 5 rounds in a row, the unit adds the next hop's
+table to `down`; once an address answered in 5 rounds in a row, it removes it. A rule gives a new
+connection its target's table as the connection's mark, so the chain takes the target off the
+first packet of a connection whose next hop is down, the one whose connection the kernel has not
+confirmed yet, and gives the connection the mark of one that no rule routed: its later packets
+restore no mark and stay in the main table, also once the next hop is back. Connections that
+started through the next hop keep their mark, also while they wait for a reply. Traffic from a
+VRF's link takes the VRF's table instead, as it would without the policy. The firewall's
+loads replace the table `inet router` alone and keep the set.
+
+The unit removes the table when it stops or fails, so no next hop stays diverted without it. It
+loads the table again when it starts, which empties the set, and takes each next hop as up, so
+after a restart a next hop that does not answer drops its new connections for 5 seconds before
+they fall back again. A delivery that changes the output restarts the unit, and one
+without a probed next hop starts it once to remove the table.
+
 ## A delivery reloads the firewall and networkd
 
 The outputs `router-nftables` and `networkd` both read the `PolicyRoute` and `NextHop`
@@ -323,6 +362,10 @@ Connections keep their tables across the reload.
 - A rule's `destination` matches the address before the firewall's DNAT rules translate it. A
   packet from a VRF's link that no rule marked meets the chain again with the VRF's device, after
   DNAT, where a document without `in` matches its translated address.
+- A connection from a VRF's link whose next hop's probe failed meets the rules again with the VRF's
+  device, as one that no rule marked does. A later rule without `in` can route it there instead of
+  the VRF's table
+  ([#118](https://github.com/chalkos-dev/chalkos-router/issues/118)).
 - networkd adds a next hop's route only once the addresses of its link reach the gateway. Until
   then the link stays `configuring`, and the next hop's traffic is dropped. This holds for a
   `NextHop` that no rule names too.

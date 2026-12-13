@@ -5,6 +5,8 @@
 # LAN and the tunnel to the WAN, and nothing back, behind the strict reverse-path filter. The
 # virtual routers lan, on lan0, and tenant, on ten0, give the LAN and the tenant a second gateway,
 # conntrackd synchronises the connections with a peer on sync0, and CAKE shapes wan0 both ways.
+# The NextHop wanb4 on wanb0 probes 198.18.0.53, and the PolicyRoute probed sends the LAN's traffic
+# to 198.18.1.0/24 through it, which the main table routes out of wan0.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}
@@ -23,6 +25,7 @@ metadata: {name: 20-wan}
 spec:
   match: {name: wan0}
   network: {address: [203.0.113.1/24], ipv6AcceptRA: false}
+  route: [{destination: 198.18.1.0/24, gateway: 203.0.113.2}]
 ---
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
@@ -72,7 +75,7 @@ spec: {interfaces: [lan0]}
 apiVersion: router.chalkos.dev/v1alpha1
 kind: FirewallZone
 metadata: {name: wan}
-spec: {interfaces: [wan0]}
+spec: {interfaces: [wan0, wanb0]}
 ---
 apiVersion: router.chalkos.dev/v1alpha1
 kind: FirewallZone
@@ -155,6 +158,31 @@ apiVersion: router.chalkos.dev/v1alpha1
 kind: Shaper
 metadata: {name: wan}
 spec: {interface: wan0, upload: 100M, download: 100M, overhead: ethernet}
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 90-wanb}
+spec:
+  match: {name: wanb0}
+  network: {address: [100.66.0.1/24], ipv6AcceptRA: false}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: NextHop
+metadata: {name: wanb4}
+spec:
+  address: 100.66.0.2
+  interface: wanb0
+  table: 200
+  probe: {addresses: [198.18.0.53]}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: PolicyRoute
+metadata: {name: probed}
+spec:
+  in: {interfaces: [lan0]}
+  rules:
+    - match: {destination: {cidrs: [198.18.1.0/24]}}
+      to: {nextHop: wanb4}
 ---
 # The router's key, for this check alone; default.nix gives it to networkd as chalkd would.
 apiVersion: chalkos.dev/v1alpha1

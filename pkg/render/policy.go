@@ -217,10 +217,10 @@ func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 // packets again when it changes their mark: the replies of a NextHop that routes replies, the later
 // packets of a connection whose table a rule of any document targets, and, with PolicyRoute
 // documents from local, the rules of those documents for the first packet of the router's own
-// connections, which conntrack has not confirmed yet; a later packet, of a connection opened
-// before the chain too, keeps its path. A packet from a socket in a VRF passes output with the
-// VRF's device, untracked, then with the link; neither pass meets the rules, whose mark would send
-// it past the VRF's rule.
+// connections, which conntrack has not confirmed yet, except the probes of router-probe; a later
+// packet, of a connection opened before the chain too, keeps its path. A packet from a socket in a
+// VRF passes output with the VRF's device, untracked, then with the link; neither pass meets the
+// rules, whose mark would send it past the VRF's rule.
 func (f *firewall) outputLines(d derive.Model) ([]string, error) {
 	local := slices.DeleteFunc(slices.Clone(d.PolicyRoutes), func(p derive.Named[derive.PolicyRouteSpec]) bool { return !fromRouter(p) })
 	replies, originals := f.replyMarks(), f.originalMarks()
@@ -253,11 +253,36 @@ func (f *firewall) outputLines(d derive.Model) ([]string, error) {
 		return lines, nil
 	}
 	lines = append(lines, "ct state != new return", "ct status confirmed return", "fib daddr type local return")
+	lines = append(lines, f.probeLines()...)
 	rules, err := f.policyRuleLines(local)
 	if err != nil {
 		return nil, err
 	}
 	return append(lines, rules...), nil
+}
+
+// probeLines end output-routing for the probes of router-probe, a line per family with probe
+// addresses, so the main table's route through their next hop takes them and no rule from local
+// sends them through another uplink.
+func (f *firewall) probeLines() []string {
+	var v4, v6 []string
+	for _, h := range f.tables.Hops {
+		for _, a := range h.Probes {
+			if a.Is6() {
+				v6 = append(v6, a.String())
+			} else {
+				v4 = append(v4, a.String())
+			}
+		}
+	}
+	var lines []string
+	if len(v4) > 0 {
+		lines = append(lines, "ip daddr "+set(v4)+" return")
+	}
+	if len(v6) > 0 {
+		lines = append(lines, "ip6 daddr "+set(v6)+" return")
+	}
+	return lines
 }
 
 // fromRouter tells whether a PolicyRoute routes the router's own traffic.
@@ -362,8 +387,9 @@ func (f *firewall) policyMatches(r derive.PolicyRule) ([]string, error) {
 	return out, nil
 }
 
-// withPolicyRoutes is docs with the kernel's rules of the PolicyRoute targets and every NextHop
-// table's unreachable defaults in the Network of lo, and each NextHop's default route in its link's
+// withPolicyRoutes is docs with the kernel's rules of the PolicyRoute targets, every NextHop
+// table's unreachable defaults and an unreachable route of each probe address in the Network of lo,
+// and each NextHop's default route and the routes of its probe addresses through it in its link's
 // Network. A NextHop that no rule names gets its table too, so the units do not depend on the
 // rules. A Network that matches lo or the link alone by Name= takes them; without one for lo, a
 // Network 00-policy-routing holds them. It refuses a NextHop link no Network matches, a Network
@@ -411,6 +437,15 @@ func withPolicyRoutes(d derive.Model, docs map[string]any) (map[string]any, erro
 	}
 	for _, h := range tables.Hops {
 		unreachable = append(unreachable, unreachableDefaults(h.Table)...)
+		// A probe address loses its route through the next hop while the link is down; this keeps
+		// its probes from answering through another uplink then.
+		for _, a := range h.Probes {
+			unreachable = append(unreachable, map[string]any{
+				"type":        "unreachable",
+				"destination": netip.PrefixFrom(a, a.BitLen()).String(),
+				"metric":      json.Number(vrfDefaultMetric),
+			})
+		}
 	}
 	lo, err := loNetwork(units)
 	if err != nil {
@@ -437,10 +472,26 @@ func withPolicyRoutes(d derive.Model, docs map[string]any) (map[string]any, erro
 		if link == "" {
 			return nil, refusals.Errorf("NextHop", h.Name, "spec.interface", "NextHop %s is on %s, which no Network document names; give the link one, which gets the next hop's route", h.Name, h.Link)
 		}
-		add(link, "route", []any{map[string]any{
+		routes := []any{map[string]any{
 			"gateway": h.Address.String(),
 			"table":   number(h.Table),
-		}})
+		}}
+		if len(h.Probes) > 0 {
+			vrf, err := d.Membership.LinkVRF(h.Link)
+			if err != nil {
+				return nil, err
+			}
+			if vrf != derive.DefaultVRF {
+				return nil, refusals.Errorf("NextHop", h.Name, "spec.probe", "NextHop %s probes through %s, which is in VRF %s, whose table the probes' routes would go into; probe next hops on links outside the VRFs", h.Name, h.Link, vrf)
+			}
+		}
+		for _, a := range h.Probes {
+			routes = append(routes, map[string]any{
+				"destination": netip.PrefixFrom(a, a.BitLen()).String(),
+				"gateway":     h.Address.String(),
+			})
+		}
+		add(link, "route", routes)
 	}
 	out := maps.Clone(docs)
 	out["Network"] = networks
