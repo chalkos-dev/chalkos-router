@@ -10,7 +10,7 @@ state:
   node: {shutdown: false, peersUp: true}
 hooks:
   facts:
-    - facts: '{"bgp": true, "shutdown": node.shutdown, "peers": [{"node": node.name, "vrf": "default", "name": "fabric", "neighbor": "enp0s3", "state": node.peersUp ? "Established" : "Idle", "established": node.peersUp, "everEstablished": true}], "vrrp": []}'
+    - facts: '{"bgp": true, "shutdown": node.shutdown, "peers": [{"node": node.name, "vrf": "default", "name": "fabric", "neighbor": "enp0s3", "state": node.peersUp ? "Established" : "Idle", "established": node.peersUp, "shutdown": false, "everEstablished": true}], "vrrp": []}'
   routing:
     - when: '!node.peersUp'
       answer: RETRY 5s

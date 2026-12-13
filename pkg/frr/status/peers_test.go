@@ -42,6 +42,20 @@ func TestParsePeers(t *testing.T) {
 	}
 }
 
+// A session the config shuts down, written by hand in the shape of FRR 10.7.1's bgp_show_peer:
+// FRR reports it as Idle, as a failed one, and marks it with adminShutDown, which it prints only
+// while the session or its instance is shut down.
+func TestParsePeersShutDown(t *testing.T) {
+	peers, err := ParsePeers(readTestdata(t, "neighbors-shutdown.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(peers) != 2 || peers[0].Name != "fabric" || peers[0].Shutdown ||
+		peers[1].Name != "transit" || peers[1].State != "Idle" || !peers[1].Shutdown {
+		t.Errorf("peers = %+v, want fabric up and transit shut down", peers)
+	}
+}
+
 // A session a host opened from a listen range, written by hand: FRR keys it by the host's address
 // and gives it the peer group of the range, so it is a session of the range's BGPPeer.
 func TestParsePeersOfAListenRange(t *testing.T) {

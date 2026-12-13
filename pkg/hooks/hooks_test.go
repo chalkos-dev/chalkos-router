@@ -188,6 +188,54 @@ func TestFactsAndRouting(t *testing.T) {
 	}
 }
 
+// soleShutDown is the neighbours of a router whose only session the config shuts down.
+const soleShutDown = `{"default": {"vrfId": 0, "vrfName": "default", "203.0.113.254": {"peerGroup": "peer-transit", "adminShutDown": true,
+	"bgpState": "Idle", "connectionsEstablished": 1}}}`
+
+// A session the config shuts down is down on purpose: the router routes and carries the routes for
+// another, its status shows the session as shutdown and no problem, and its facts mark it, so the
+// cluster's health does not wait for it though it was established before.
+func TestShutDownPeer(t *testing.T) {
+	run := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "/frr/vtysh -c show bgp vrf all neighbors json", Out: recording(t, "neighbors-shutdown.json")}}}
+	h := New(Options{Run: run, Vtysh: "/frr/vtysh"})
+
+	if r := call(t, h, "routing", nil); r.GetResult() != hookv1.RunResponse_RESULT_OK || r.GetMessage() != "1 BGP sessions established, 1 shut down" {
+		t.Errorf("routing = %v", r)
+	}
+	// A router whose sessions are all shut down has no upstream, so its ready gate waits.
+	alone := New(Options{Run: &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "/frr/vtysh -c show bgp vrf all neighbors json", Out: soleShutDown}}}, Vtysh: "/frr/vtysh"})
+	if r := call(t, alone, "routing", nil); r.GetResult() != hookv1.RunResponse_RESULT_RETRY ||
+		r.GetMessage() != "no BGP session established: transit (203.0.113.254) shutdown" {
+		t.Errorf("routing with its only session shut down = %v", r)
+	}
+	if r := call(t, alone, "peer-carries", map[string]any{"away": "r2"}); r.GetResult() != hookv1.RunResponse_RESULT_DENIED || r.GetReason().GetReason() != PeerDown ||
+		r.GetMessage() != "r1 cannot carry the routes while r2 reboots: no BGP session established: transit (203.0.113.254) shutdown" {
+		t.Errorf("peer-carries with its only session shut down = %v", r)
+	}
+	if r := call(t, h, "peer-carries", map[string]any{"away": "r2"}); r.GetResult() != hookv1.RunResponse_RESULT_OK ||
+		r.GetMessage() != "r1 carries the routes: 1 BGP sessions established, 1 shut down, 3 prefixes received" {
+		t.Errorf("peer-carries = %v", r)
+	}
+
+	s, err := display.Decode(call(t, h, "status", nil).GetFacts().AsMap())
+	if err != nil || len(s.Blocks) != 1 {
+		t.Fatalf("status = %+v, %v", s, err)
+	}
+	if b := s.Blocks[0]; b.Problem || len(b.Table.Rows) != 2 ||
+		!reflect.DeepEqual(b.Table.Rows[1], []string{"default", "transit", "203.0.113.254", "shutdown", "-", "0", "0", "-"}) {
+		t.Errorf("bgp block = %+v", b)
+	}
+
+	peers, _ := call(t, h, "facts", nil).GetFacts().AsMap()["peers"].([]any)
+	if len(peers) != 2 {
+		t.Fatalf("peers = %v", peers)
+	}
+	if fabric, transit := peers[0].(map[string]any), peers[1].(map[string]any); fabric["shutdown"] != false ||
+		transit["shutdown"] != true || transit["established"] != false || transit["everEstablished"] != true || transit["state"] != "Idle" {
+		t.Errorf("fabric = %v, transit = %v; want transit shut down after it was established", fabric, transit)
+	}
+}
+
 // routes lists the kernel's routes that the filter keeps, or BGP's selected paths or OSPF's routes
 // within the prefix, a row each; a source or filter it does not take is denied.
 func TestRoutes(t *testing.T) {
@@ -598,6 +646,18 @@ func TestHoldStatus(t *testing.T) {
 		t.Errorf("status with a hold of a router that does not route = %+v", s)
 	}
 
+	// A shut-down session beside an established one does not keep the router from routing, as at
+	// the ready gate, so a hold left behind is a problem still; release-hold counts the session as
+	// down, so the line says how to release it.
+	mixed := vrrpRouter(t, running)
+	mixed.o.Run.(*tooltest.Runner).Rules[0].Out = recording(t, "neighbors-shutdown.json")
+	writeHold(mixed, "boot-0")
+	const leftShutDown = "vrrp: held since " + since + " though r1 rebooted and routes; if no upgrade run is under way, release-hold counts the shut-down BGP sessions transit (203.0.113.254) as down: " +
+		"bring them up with shutdown: false, or check the upstream of the gateway the hold keeps and release it with chalkctl router release-hold --node r1 --force"
+	if s := statusOf(t, mixed); len(s.Blocks) != 2 || s.Blocks[1].Line != leftShutDown || !s.Blocks[1].Problem {
+		t.Errorf("status with a hold left behind and a shut-down session = %+v", s)
+	}
+
 	// Without virtual routers to head, the hold has a block of its own.
 	none := vrrpRouter(t, func(string) string { return "[]" })
 	writeHold(none, "boot-0")
@@ -653,6 +713,36 @@ func TestReleaseHold(t *testing.T) {
 		if _, err := os.Stat(f); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s after release-hold before the reboot: %v", f, err)
 		}
+	}
+}
+
+// release-hold counts a shut-down session as down, as before shut-down sessions stopped being
+// failures: a session established elsewhere, as in another VRF, does not stand in for the held
+// gateway's upstream. It denies PEER_DOWN, also beside an established session, unless forced.
+func TestReleaseHoldWithShutDownSessions(t *testing.T) {
+	held := func(neighbors string) *Hooks {
+		h := vrrpRouter(t, func(s string) string { return strings.Replace(s, `"status":"Initialize"`, `"status":"Backup"`, 1) })
+		h.o.Run.(*tooltest.Runner).Rules[0].Out = neighbors
+		if r := call(t, h, "bgp-shutdown", nil); r.GetResult() != hookv1.RunResponse_RESULT_OK {
+			t.Fatalf("bgp-shutdown = %v", r)
+		}
+		reboot(t, h)
+		return h
+	}
+	h := held(soleShutDown)
+	if r := call(t, h, "release-hold", nil); r.GetResult() != hookv1.RunResponse_RESULT_DENIED || r.GetReason().GetReason() != PeerDown ||
+		r.GetMessage() != "r1 does not route yet, so its virtual routers stay held: BGP sessions not established: transit (203.0.113.254) shutdown; release it anyway with force" {
+		t.Errorf("release-hold with its only session shut down = %v", r)
+	}
+	if _, err := os.Stat(h.o.VRRPHold); err != nil {
+		t.Errorf("release-hold denied, yet the hold: %v", err)
+	}
+	if r := call(t, h, "release-hold", map[string]any{"force": true}); r.GetResult() != hookv1.RunResponse_RESULT_OK {
+		t.Errorf("release-hold forced = %v", r)
+	}
+	if r := call(t, held(recording(t, "neighbors-shutdown.json")), "release-hold", nil); r.GetResult() != hookv1.RunResponse_RESULT_DENIED ||
+		r.GetReason().GetReason() != PeerDown || !strings.Contains(r.GetMessage(), "transit (203.0.113.254) shutdown") {
+		t.Errorf("release-hold with one session established beside a shut-down one = %v", r)
 	}
 }
 

@@ -11,7 +11,7 @@ r1: activated router-2, which boots next as chalkos_2+3.efi
 r1: rebooting into router-2
 r1: ready gate routing on r1: RETRY 5s ""
 r1: routing on r1 answered RETRY 5s: 
-r1: expected degradation: facts.peers.all(p, p.established || !p.everEstablished), 10s of 15m
+r1: expected degradation: facts.peers.all(p, p.established || p.shutdown || !p.everEstablished), 10s of 15m
 r1: ready gate routing on r1: OK ""
 r1: runs router-2, found healthy
 r1: afterReboot action bgp-restore on r1: OK ""
@@ -24,7 +24,7 @@ r2: activated router-2, which boots next as chalkos_2+3.efi
 r2: rebooting into router-2
 r2: ready gate routing on r2: RETRY 5s ""
 r2: routing on r2 answered RETRY 5s: 
-r2: expected degradation: facts.peers.all(p, p.established || !p.everEstablished), 10s of 15m
+r2: expected degradation: facts.peers.all(p, p.established || p.shutdown || !p.everEstablished), 10s of 15m
 r2: ready gate routing on r2: OK ""
 r2: runs router-2, found healthy
 r2: afterReboot action bgp-restore on r2: OK ""

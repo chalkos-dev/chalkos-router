@@ -28,7 +28,7 @@ in
   config = lib.mkIf config.chalkos.router.bgp.enable {
     chalkos.orchestration = {
       # node.status.router: {bgp, shutdown, peers: [{node, vrf, name, neighbor, state,
-      # established, everEstablished}], vrrp: [{interface, vrid, family, state}]}.
+      # established, shutdown, everEstablished}], vrrp: [{interface, vrid, family, state}]}.
       facts = hooks.facts;
       roles.member = cel "true";
       order = [
@@ -44,9 +44,10 @@ in
         # created it is left out: the routers of a run get their config one at a time, so a
         # session between two of them is down from the first one's delivery to the second's, and
         # the run would pause between them for good. A new session that stays down shows in the
-        # router's status, and the ready gate waits for every session after a reboot.
+        # router's status, and the ready gate waits for every session after a reboot. A session the
+        # config shuts down is down on purpose and left out too.
         cluster = [ (hooks.facts.on (on.each (cel "role.member")) { }) ];
-        expect = cel "facts.peers.all(p, p.established || !p.everEstablished)";
+        expect = cel "facts.peers.all(p, p.established || p.shutdown || !p.everEstablished)";
         settle = "30s";
       };
       phases = {

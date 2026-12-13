@@ -440,6 +440,38 @@ family, a list the config lacks, a `conditional` with both `when` and `unless`, 
 chalkctl: r1: the config is refused: BGPPeer/fabric: spec.families.ipv6.conditional: the conditional names when and unless, or neither; give when to send the routes while a route of its list exists, or unless to send them while none does
 ```
 
+## Take a peer out of service
+
+`shutdown: true` keeps the peer's sessions down while the document stays, as for an upstream under
+maintenance:
+
+```yaml
+apiVersion: router.chalkos.dev/v1alpha1
+kind: BGPPeer
+metadata: {name: transit}
+spec:
+  address: 203.0.113.254
+  remoteAS: 65001
+  shutdown: true
+  families:
+    ipv4: {import: from-transit, export: to-transit, maxPrefix: 1000}
+```
+
+FRR ends the sessions and opens none until a config sets `shutdown: false` again. A session that
+is shut down is down on purpose, so it is no failure: the status shows it as `shutdown` and no
+problem, and the cluster's health does not wait for it. During an upgrade, the router's
+`routing` hook, the ready gate after its reboot, and its `peer-carries` hook, which asks whether
+it carries the routes while another router reboots, pass without it while another session of the
+router is established.
+
+Shutting down a router's last session leaves it without an upstream. It then carries no routes
+for another router, so `peer-carries` denies, and an upgrade pauses at the router's ready gate
+after its reboot, with its virtual routers held. Set `shutdown: false` or
+bring up another session, and the gate passes; or, when the run is not coming back, end the hold
+with `chalkctl router release-hold --force`, as
+[Upgrade routers](../operate/upgrade.md#when-the-run-pauses) describes. `release-hold` without
+`--force` counts a shut-down session as down, also beside an established one.
+
 ## Deliver and check the sessions
 
 Validate the files and deliver them:
@@ -459,6 +491,7 @@ chalkctl status r1
 ```text
 bgp:
   VRF      PEER     NEIGHBOR       STATE        UP      RECEIVED  SENT  BFD
+  default  backup   198.51.100.1   shutdown     -       0         0     -
   default  fabric   eth1           Established  1h2m3s  1         2     up
   default  fabric   eth2           Idle         -       0         0     down
   default  transit  203.0.113.254  Active       -       0         0     -
@@ -468,7 +501,8 @@ Each line is a session of a VRF: on a link, named by its interface, or with an a
 `RECEIVED` counts the routes the router accepted from the neighbour and `SENT` those it sends,
 over every family. `STATE` is BGP's state of the session, and a session in any state but
 `Established`, such as `Active` or `Idle`, exchanges no routes, and the status marks the block
-as a problem. A router without sessions, or whose image carries no FRR, shows no `bgp` block.
+as a problem. `shutdown` is a session of a peer with `shutdown: true`, which is no problem. A
+router without sessions, or whose image carries no FRR, shows no `bgp` block.
 `bgp: unknown:` gives vtysh's error when the `status` hook could not read FRR's state, such as
 `failed to connect to any daemons` while FRR does not run. A node in maintenance mode runs no FRR.
 
