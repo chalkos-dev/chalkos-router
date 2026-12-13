@@ -90,9 +90,8 @@ func TestContainerLab(t *testing.T) {
 	// r1 holds the gateway at the higher priority; r2's device stays held down as a backup's.
 	l.waitVRRP("r1", "Master", 200)
 	l.waitVRRP("r2", "Backup", 100)
-	if !l.protoDown("r2", "vrrp6-1") {
-		t.Error("r2, the backup, has vrrp6-1 up")
-	}
+	// vrrpd reports Backup before zebra has set protodown, and r2 may have been Master briefly.
+	testwait.Eventually(t, "r2, the backup, holds vrrp6-1 down", func() bool { return l.protoDown("r2", "vrrp6-1") })
 	// The client reaches the host, the management network's gateway, at its IPv4 address in
 	// 64:ff9b::/96, through the virtual router and r1's NAT64.
 	host := strings.TrimSpace(docker(t, "network", "inspect", l.prefix+"-mgmt", "--format", "{{(index .IPAM.Config 0).Gateway}}"))
