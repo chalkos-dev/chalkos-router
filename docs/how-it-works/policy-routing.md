@@ -320,9 +320,10 @@ started through the next hop keep their mark, also while they wait for a reply. 
 VRF's link takes the VRF's table instead, as it would without the policy. The firewall's
 loads replace the table `inet router` alone and keep the set.
 
-The unit loads the table again when it starts, which empties the set, and takes each next hop as
-up, so after a restart a next hop that does not answer drops its new connections for 5 seconds
-before they fall back again. A delivery that changes the output restarts the unit, and one
+The unit removes the table when it stops or fails, so no next hop stays diverted without it. It
+loads the table again when it starts, which empties the set, and takes each next hop as up, so
+after a restart a next hop that does not answer drops its new connections for 5 seconds before
+they fall back again. A delivery that changes the output restarts the unit, and one
 without a probed next hop starts it once to remove the table.
 
 ## A delivery reloads the firewall and networkd

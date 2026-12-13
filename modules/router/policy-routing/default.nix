@@ -43,6 +43,8 @@ in
     path = [ pkgs.nftables ];
     serviceConfig = chalkosLib.sandbox.hardened // {
       ExecStart = "${lib.getExe chalkos-router} probe watch ${config.chalkos.outputs.router-probe.dir}";
+      # A stopped or failed unit leaves no next hop diverted; a start takes every next hop as up.
+      ExecStopPost = "${lib.getExe pkgs.nftables} destroy table inet router-probe";
       CapabilityBoundingSet = [
         "CAP_NET_ADMIN"
         "CAP_NET_RAW"

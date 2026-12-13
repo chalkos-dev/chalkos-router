@@ -275,7 +275,8 @@ pkgs.testers.runNixOSTest {
     # The image's router-probe.service, with its sandbox, keeps wanb4 out of the set down of its table
     # while 198.18.0.53 answers through wanb0. Once it does not, as when it is gone or wanb0 is down,
     # a new connection that the PolicyRoute probed sends through wanb4 takes the main table, with
-    # the mark of a connection no rule routed, and once it answers again, wanb4's table 200.
+    # the mark of a connection no rule routed, and once it answers again, wanb4's table 200. Once
+    # the unit stops, its table is gone.
     with subtest("a probed next hop's new connections take the main table while it does not answer"):
         machine.succeed(
             "mkdir -p ${probeDir} && cp ${outputs}/router-probe/* ${probeDir}/",
@@ -304,6 +305,9 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("nft list set inet router-probe down | grep -q 'elements = { 0x000000c8 }'", timeout=30)
         machine.succeed("ip link set wanb0 up")
         print(machine.succeed("journalctl -u router-probe --no-pager"))
+        # Stopping the unit removes its table, so no next hop stays diverted.
+        machine.succeed("systemctl stop router-probe")
+        machine.fail("nft list table inet router-probe")
 
     with subtest("forwarding through the zone firewall"):
         assert connects("lan", "203.0.113.2:8080"), "the LAN does not reach the WAN"
