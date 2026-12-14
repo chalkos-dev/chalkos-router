@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -135,5 +136,60 @@ func TestSyncRemoved(t *testing.T) {
 	}
 	if !slices.Equal(r.Calls, want) {
 		t.Errorf("calls = %q, want %q", r.Calls, want)
+	}
+}
+
+// Input a run cannot read whole removes no route: a keaDir that is no directory fails the run, and
+// a config that goes during the run or a record it cannot read leaves every route in place. An
+// empty directory of records and a record that is no record are read whole and remove the route.
+func TestSyncOfIncompleteInput(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	later := strconv.FormatInt(now.Unix()+600, 10)
+	config := `{"Dhcp6": {"subnet6": [{"interface": "cust0", "pd-pools": [{"prefix": "2001:db8:100::", "prefix-len": 40, "delegated-len": 56}]}]}}`
+	del := "ip -6 route del 2001:db8:100::/56 table 500 proto 65"
+	for name, c := range map[string]struct {
+		root    bool // whether root reads past the setup, so the case does not apply
+		setup   func(t *testing.T, s *syncDirs)
+		wantErr bool
+		want    []string
+	}{
+		"keaDir is a file": {setup: func(t *testing.T, s *syncDirs) {
+			s.keaDir = filepath.Join(t.TempDir(), "kea")
+			touch(t, s.keaDir, config)
+		}, wantErr: true},
+		"config gone": {setup: func(t *testing.T, s *syncDirs) {
+			if err := os.Symlink(filepath.Join(t.TempDir(), "gone"), filepath.Join(s.keaDir, "kea-dhcp6-access.json")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"unreadable record": {root: true, setup: func(t *testing.T, s *syncDirs) {
+			touch(t, filepath.Join(s.keaDir, "kea-dhcp6.json"), config)
+			f := filepath.Join(s.recordDir, "cust0_2001:db8:100::_56")
+			touch(t, f, "fe80::1 "+later+"\n")
+			if err := os.Chmod(f, 0); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"no records": {setup: func(t *testing.T, s *syncDirs) {
+			touch(t, filepath.Join(s.keaDir, "kea-dhcp6.json"), config)
+		}, want: []string{del}},
+		"corrupt record": {setup: func(t *testing.T, s *syncDirs) {
+			touch(t, filepath.Join(s.keaDir, "kea-dhcp6.json"), config)
+			touch(t, filepath.Join(s.recordDir, "cust0_2001:db8:100::_56"), "fe80::1\n")
+		}, want: []string{del}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if c.root && os.Geteuid() == 0 {
+				t.Skip("root reads every file")
+			}
+			s, r := syncer(t, &kernel.KernelRoute{Destination: "2001:db8:100::/56", Protocol: "dhcp-pd", Table: 500, NextHops: []*kernel.NextHop{{Gateway: "fe80::1", Interface: "cust0"}}})
+			c.setup(t, s)
+			if err := s.sync(r, now); (err != nil) != c.wantErr {
+				t.Fatalf("err = %v, want an error: %t", err, c.wantErr)
+			}
+			if !slices.Equal(r.Calls, c.want) {
+				t.Errorf("calls = %q, want %q", r.Calls, c.want)
+			}
+		})
 	}
 }

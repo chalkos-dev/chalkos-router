@@ -186,3 +186,38 @@ func TestReadPDRecordsValid(t *testing.T) {
 		t.Errorf("routes = %v, %v", routes, err)
 	}
 }
+
+// A record ReadPDRecords cannot read makes the records incomplete: it returns the routes of the
+// others with ErrUnreadPDRecords. Another file it cannot open, as a FIFO or a directory, is no
+// record and leaves them complete.
+func TestReadPDRecordsUnread(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	dir := t.TempDir()
+	now := time.Unix(1_800_000_000, 0)
+	later := strconv.FormatInt(now.Unix()+3600, 10)
+	writeRecords(t, dir, map[string]string{
+		"cust0_2001:db8:100::_56":     "fe80::1 " + later + "\n",
+		"cust0_2001:db8:100:100::_56": "fe80::2 " + later + "\n",
+	})
+	if err := os.Chmod(filepath.Join(dir, "cust0_2001:db8:100:100::_56"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if routes, err := ReadPDRecords(dir, pdPools, now); !errors.Is(err, ErrUnreadPDRecords) || !errors.Is(err, unix.EACCES) || len(routes) != 1 || routes[0].Via != netip.MustParseAddr("fe80::1") {
+		t.Errorf("an unread record: routes = %v, %v", routes, err)
+	}
+	if err := os.Remove(filepath.Join(dir, "cust0_2001:db8:100:100::_56")); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mkfifo(filepath.Join(dir, "cust0_2001:db8:100:100::_56"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "cust0_2001:db8:100:200::_56"), 0); err != nil {
+		t.Fatal(err)
+	}
+	routes, err := ReadPDRecords(dir, pdPools, now)
+	if err != nil || len(routes) != 1 || routes[0].Via != netip.MustParseAddr("fe80::1") {
+		t.Errorf("an unread FIFO and directory: routes = %v, %v", routes, err)
+	}
+}
