@@ -201,7 +201,11 @@ The route takes protocol 65, which `chalkctl router routes` names `dhcp-pd`. It 
 lease, and no later than the subnet's lease time from the run, so the kernel removes it should the
 lease end without a renewal. The unit removes the IPv6 routes of protocol 65 of no record, so the
 routes of a config that drops its IPv6 subnets go at the next run. Without the output `kea`, as in
-maintenance mode, a run changes nothing.
+maintenance mode, a run changes nothing. A run removes routes only when it read every config and
+record. When the output `kea` is no directory or cannot be listed, the run fails. When a config
+disappears during the run or a record cannot be read, the run routes the records it read, logs the
+failure and removes no route. A record that is no regular file, or whose content does not parse,
+counts as no record.
 
 The unit removes no record and trusts none, as `kea` writes them. It opens the directory and each
 record without following links and refuses a directory that every user may write. It reads

@@ -16,11 +16,16 @@ import (
 // ErrTooManyPDRecords is the error of ReadPDRecords past MaxPDRecords live records.
 var ErrTooManyPDRecords = fmt.Errorf("more than %d records of delegated prefixes", MaxPDRecords)
 
+// ErrUnreadPDRecords is the error of ReadPDRecords when it cannot read a record, as on an I/O
+// error: the routes it returns are those of the records it read.
+var ErrUnreadPDRecords = errors.New("unread records of delegated prefixes")
+
 // ReadPDRecords returns the routes of the live records in dir that a pool delegates on the
 // record's link. The user kea writes dir, so it opens no links, reads regular files alone without
 // blocking, and refuses a dir others may write. Past MaxPDRecords live records it stops and
 // returns ErrTooManyPDRecords with the routes so far; ended records count toward no limit. A
-// missing dir holds no records.
+// record it cannot read it skips, and returns the other routes with ErrUnreadPDRecords. A missing
+// dir holds no records.
 func ReadPDRecords(dir string, pools []PDPool, now time.Time) ([]PDRoute, error) {
 	return readPDRecords(dir, pools, now, MaxPDRecords)
 }
@@ -44,18 +49,23 @@ func readPDRecords(dir string, pools []PDPool, now time.Time, limit int) ([]PDRo
 		return nil, fmt.Errorf("%s is no directory that only its owner writes", dir)
 	}
 	var routes []PDRoute
+	var unread []error
 	live := 0
 	for {
-		names, err := d.Readdirnames(256)
-		for _, name := range names {
+		entries, err := d.ReadDir(256)
+		for _, e := range entries {
+			name := e.Name()
 			if strings.HasPrefix(name, ".") { // the hook's half-written files
 				continue
 			}
 			link, prefix, ok := pdRecordName(name)
-			if !ok {
+			if !ok || !e.Type().IsRegular() { // no record, and opening it might fail or block
 				continue
 			}
-			data, ok := readPDRecord(fd, name)
+			data, ok, err := readPDRecord(fd, name)
+			if err != nil {
+				unread = append(unread, fmt.Errorf("%s: %w", name, err))
+			}
 			if !ok {
 				continue
 			}
@@ -72,6 +82,9 @@ func readPDRecords(dir string, pools []PDPool, now time.Time, limit int) ([]PDRo
 			}
 		}
 		if errors.Is(err, io.EOF) {
+			if unread != nil {
+				return sortPDRoutes(routes), fmt.Errorf("%w in %s: %w", ErrUnreadPDRecords, dir, errors.Join(unread...))
+			}
 			return sortPDRoutes(routes), nil
 		}
 		if err != nil {
@@ -89,21 +102,29 @@ func sortPDRoutes(routes []PDRoute) []PDRoute {
 }
 
 // readPDRecord reads the record name in dir: a regular file of maxPDRecordSize bytes at most,
-// opened without following a link or waiting for a writer.
-func readPDRecord(dir int, name string) ([]byte, bool) {
+// opened without following a link or waiting for a writer, as another file may have replaced the
+// one dir listed. Another file, or one gone since dir listed it, is no record; it returns an
+// error alone for a record it cannot read.
+func readPDRecord(dir int, name string) ([]byte, bool, error) {
 	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
+	if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ELOOP) || errors.Is(err, unix.ENXIO) {
+		return nil, false, nil
+	}
 	if err != nil {
-		return nil, false
+		return nil, false, err
 	}
 	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
 	var st unix.Stat_t
-	if err := unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
-		return nil, false
+	if err := unix.Fstat(fd, &st); err != nil {
+		return nil, false, err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return nil, false, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxPDRecordSize+1))
-	if err != nil || len(data) > maxPDRecordSize {
-		return nil, false
+	if err != nil {
+		return nil, false, err
 	}
-	return data, true
+	return data, len(data) <= maxPDRecordSize, nil
 }

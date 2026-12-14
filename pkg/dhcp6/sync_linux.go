@@ -20,8 +20,11 @@ import (
 
 // configVRFs are the VRFs whose DHCPv6 servers' configs keaDir holds, in the order of their
 // devices.
-func configVRFs(keaDir string) []string {
-	entries, _ := os.ReadDir(keaDir)
+func configVRFs(keaDir string) ([]string, error) {
+	entries, err := os.ReadDir(keaDir)
+	if err != nil {
+		return nil, err
+	}
 	var vrfs []string
 	for _, e := range entries {
 		if vrf, ok := services.Kea6.VRFOfFile(e.Name()); ok && services.ShortName.MatchString(vrf) {
@@ -29,25 +32,33 @@ func configVRFs(keaDir string) []string {
 		}
 	}
 	slices.SortFunc(vrfs, derive.CompareVRFs)
-	return vrfs
+	return vrfs, nil
 }
 
 // Sync routes each prefix Kea's hook recorded as delegated in recordDir, on a link a config of the
 // output kea in keaDir delegates on, to the client that asked for it in the link's VRF until its
 // lease ends, and removes the other dhcp-pd routes, which routes lists. The hook removes the
-// records; ended ones route nothing. With more records than it reads it removes no route, and
-// without the output kea, as in maintenance mode, it changes nothing: the kernel drops the routes
-// as their leases end. A route ip fails to change is named on stderr and left to the next run, so
-// a link down at boot fails no run.
+// records; ended ones route nothing. With more records than it reads, a record it cannot read or
+// a config gone during the run it removes no route, and without the output kea, as in maintenance
+// mode, it changes nothing: the kernel drops the routes as their leases end. A route ip fails to
+// change is named on stderr and left to the next run, so a link down at boot fails no run.
 func Sync(ctx context.Context, run tool.Runner, routes func(kernel.Filter, int) ([]*kernel.KernelRoute, error), keaDir, recordDir string, now time.Time, stderr io.Writer) error {
-	if _, err := os.Stat(keaDir); errors.Is(err, fs.ErrNotExist) {
+	vrfs, err := configVRFs(keaDir)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
+	if err != nil {
+		return err
+	}
+	// partial says that the run read less than all records or configs, so it removes no route.
+	partial := false
 	var pools []PDPool
-	for _, vrf := range configVRFs(keaDir) {
+	for _, vrf := range vrfs {
 		f := filepath.Join(keaDir, services.Kea6.File(vrf))
 		data, err := os.ReadFile(f)
 		if errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(stderr, "%s went during the run; removing no route\n", f)
+			partial = true
 			continue
 		}
 		if err != nil {
@@ -60,10 +71,14 @@ func Sync(ctx context.Context, run tool.Runner, routes func(kernel.Filter, int) 
 		pools = append(pools, p...)
 	}
 	recorded, err := ReadPDRecords(recordDir, pools, now)
-	truncated := errors.Is(err, ErrTooManyPDRecords)
-	if truncated {
+	switch {
+	case errors.Is(err, ErrTooManyPDRecords):
 		fmt.Fprintf(stderr, "%v; routing the first %d and removing no route\n", err, MaxPDRecords)
-	} else if err != nil {
+		partial = true
+	case errors.Is(err, ErrUnreadPDRecords):
+		fmt.Fprintf(stderr, "%v; routing the others and removing no route\n", err)
+		partial = true
+	case err != nil:
 		return err
 	}
 	// Only IPv6 routes are of delegated prefixes, in the table of any VRF.
@@ -77,7 +92,7 @@ func Sync(ctx context.Context, run tool.Runner, routes func(kernel.Filter, int) 
 	}
 	for _, k := range routed {
 		// A route of several next hops is of no delegated prefix.
-		kept := truncated
+		kept := partial
 		for _, rt := range recorded {
 			kept = kept || (len(k.NextHops) == 1 && rt.Prefix.String() == k.Destination &&
 				rt.Via.String() == k.NextHops[0].Gateway && rt.Link == k.NextHops[0].Interface)
