@@ -3,15 +3,15 @@ module github.com/chalkos-dev/chalkos-router
 go 1.27.5
 
 require (
-	github.com/chalkos-dev/chalkos v0.36.1
+	github.com/chalkos-dev/chalkos v0.37.0
 	github.com/vishvananda/netlink v1.3.1
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	google.golang.org/protobuf v1.36.12
 )
 
 require (
 	connectrpc.com/connect/v2 v2.0.2 // indirect
-	filippo.io/age v1.3.2 // indirect
+	filippo.io/age v1.4.0 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	filippo.io/hpke v0.4.0 // indirect
 	filippo.io/nistec v0.0.4 // indirect
