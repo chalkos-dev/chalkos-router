@@ -28,6 +28,9 @@ const (
 	policyMarkMask = 0x00ff0000
 	// policyMarkShift places a target's number in the mask.
 	policyMarkShift = 16
+	// probeDiverted is set, outside the mask, in the packet mark of a connection's first packet
+	// whose target router-probe took off, so the pass with a VRF's device meets no rule again.
+	probeDiverted = 0x01000000
 	// policyRulePriority places the kernel's rules of the targets before the l3mdev rule of the
 	// VRFs, 1000, so that a policy sends traffic into and out of a VRF.
 	policyRulePriority = 900
@@ -159,9 +162,10 @@ func markOf(targets []routeTarget, table uint32) uint32 {
 }
 
 // policyLines are the lines of the chain policy-routing. A packet another pass marked keeps its
-// mark. A packet of a connection whose first packet a rule routed takes that rule's target again
-// in the original direction, a reply to a connection that came in on the link of a NextHop that
-// routes replies takes the NextHop's, and other replies take no mark. A connection with a mark
+// mark, and so, on a VRF device's pass, does one whose target router-probe took off. A packet of
+// a connection whose first packet a rule routed takes that rule's target again in the original
+// direction, a reply to a connection that came in on the link of a NextHop that routes replies
+// takes the NextHop's, and other replies take no mark. A connection with a mark
 // takes no mark past its first packet, also while conntrack still calls it new for want of a
 // reply; only the second pass of the first packet, with a VRF's device, before conntrack confirmed
 // the connection, meets the rules again. A connection opened before the chain existed has no mark and meets the rules once. A
@@ -185,6 +189,9 @@ func markOf(targets []routeTarget, table uint32) uint32 {
 // would find local only an address of that very link.
 func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 	lines := []string{fmt.Sprintf("meta mark & 0x%08x != 0 return", policyMarkMask)}
+	if len(f.vrfDevices) > 0 && slices.ContainsFunc(f.tables.Hops, func(h derive.NextHop) bool { return len(h.Probes) > 0 }) {
+		lines = append(lines, fmt.Sprintf("iifname %s meta mark & 0x%08x != 0 return", interfaceSet(f.vrfDevices), probeDiverted))
+	}
 	var replying []string
 	for _, h := range f.tables.Hops {
 		if h.RouteReplies {
