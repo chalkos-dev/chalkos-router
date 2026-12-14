@@ -15,6 +15,7 @@ chain:
 chain policy-routing {
 	type filter hook prerouting priority mangle + 20; policy accept;
 	meta mark & 0x00ff0000 != 0 return
+	iifname { "transit" } meta mark & 0x01000000 != 0 return
 	ct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000, 0x000000c9 : 0x00030000, 0x000000fe : 0x00040000 } return
 	ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 } return
 	ct direction reply return
@@ -307,7 +308,7 @@ The output also renders the table `inet router-probe` of the unit, which loads i
 a set `down` and a chain after `policy-routing`, at priority `mangle + 21`:
 
 ```nft
-ct status ! confirmed ct mark @down counter meta mark set meta mark & 0xff00ffff ct mark set 0x80000000
+ct status ! confirmed ct mark @down counter meta mark set meta mark & 0xff00ffff | 0x01000000 ct mark set 0x80000000
 ```
 
 Once none of a next hop's addresses answered in 5 rounds in a row, the unit adds the next hop's
@@ -317,8 +318,11 @@ first packet of a connection whose next hop is down, the one whose connection th
 confirmed yet, and gives the connection the mark of one that no rule routed: its later packets
 restore no mark and stay in the main table, also once the next hop is back. Connections that
 started through the next hop keep their mark, also while they wait for a reply. Traffic from a
-VRF's link takes the VRF's table instead, as it would without the policy. The firewall's
-loads replace the table `inet router` alone and keep the set.
+VRF's link takes the VRF's table instead, as it would without the policy: the chain also sets
+the bit `0x01000000` of the packet's mark, outside the targets' bits, and with VRFs
+`policy-routing` returns for it on the pass with a VRF's device, so that pass meets no rule that
+would give the packet another target. The firewall's loads replace the table `inet router` alone
+and keep the set.
 
 The unit removes the table when it stops or fails, so no next hop stays diverted without it. It
 loads the table again when it starts, which empties the set, and takes each next hop as up, so

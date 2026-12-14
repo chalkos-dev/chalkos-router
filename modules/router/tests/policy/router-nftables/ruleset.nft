@@ -18,6 +18,7 @@ table inet router {
 	chain policy-routing {
 		type filter hook prerouting priority mangle + 20; policy accept;
 		meta mark & 0x00ff0000 != 0 return
+		iifname { "transit" } meta mark & 0x01000000 != 0 return
 		ct direction original meta mark set ct mark map { 0x00000064 : 0x00010000, 0x000000c8 : 0x00020000, 0x000000c9 : 0x00030000, 0x000000fe : 0x00040000 } return
 		ct direction reply meta mark set ct mark map { 0x800000c8 : 0x00020000 } return
 		ct direction reply return

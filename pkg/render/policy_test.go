@@ -2,6 +2,7 @@ package render
 
 import (
 	"encoding/json"
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -339,8 +340,10 @@ func probedHop(t *testing.T, name, address, link string, table int, probes ...st
 // A NextHop's probe addresses take routes through the next hop in the main table of its link's
 // Network and an unreachable route in the Network of lo, and the output router-probe lists the
 // probed NextHops by table, with the table whose chain clears the target of a first packet of a
-// table in the set down, and no file without a probe. A probe of a table of connChose's bit is
-// refused, and one on a link of a VRF, as its routes would go into the VRF's table.
+// table in the set down and marks it diverted, and no file without a probe. With a VRF, the chain
+// policy-routing returns for a diverted packet, so the pass with the VRF's device meets no rule.
+// A probe of a table of connChose's bit is refused, and one on a link of a VRF, as its routes
+// would go into the VRF's table.
 func TestNextHopProbe(t *testing.T) {
 	docs := policyDocs(t, "a", nextHopRoute("b4"))
 	docs["NextHop"] = []any{
@@ -374,7 +377,7 @@ func TestNextHopProbe(t *testing.T) {
 ]
 `
 	chain := "\tchain prerouting {\n\t\ttype filter hook prerouting priority mangle + 21; policy accept;\n" +
-		"\t\tct status ! confirmed ct mark @down counter meta mark set meta mark & 0xff00ffff ct mark set 0x80000000\n\t}\n"
+		"\t\tct status ! confirmed ct mark @down counter meta mark set meta mark & 0xff00ffff | 0x01000000 ct mark set 0x80000000\n\t}\n"
 	if got := renderedFiles(t, []string{"router-probe"}, inputOf(t, docs)); !strings.HasPrefix(got, "# probe.json\n"+want+"# probe.nft\n") || !strings.Contains(got, chain) {
 		t.Errorf("router-probe:\n%s\nwant\n%s", got, want)
 	}
@@ -383,6 +386,15 @@ func TestNextHopProbe(t *testing.T) {
 	}
 	if !strings.Contains(units, "[Route]\nDestination=192.0.2.53/32\nMetric=4278198272\nType=unreachable\n") {
 		t.Errorf("the units lack the unreachable route of a probe address:\n%s", units)
+	}
+	diverted := "\t\tmeta mark & 0x00ff0000 != 0 return\n\t\tiifname { \"transit\" } meta mark & 0x01000000 != 0 return\n"
+	if ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile); !strings.Contains(ruleset, diverted) {
+		t.Errorf("the chain policy-routing with a VRF lacks %q:\n%s", diverted, ruleset)
+	}
+	noVRF := maps.Clone(docs)
+	delete(noVRF, "VRF")
+	if ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, noVRF), RulesetFile); strings.Contains(ruleset, "0x01000000 != 0") {
+		t.Errorf("the chain policy-routing without a VRF tests the diverted bit:\n%s", ruleset)
 	}
 	docs["NextHop"] = []any{probedHop(t, "b4", "198.51.100.130", "wanb0", 2147483848, "192.0.2.53")}
 	refused(t, []string{"router-probe"}, docs, "NextHop/b4: spec.table: NextHop b4 probes with table 2147483848, whose highest bit the connections' marks keep for themselves; take a table below 2147483648")

@@ -47,9 +47,10 @@ func RouterProbe(in derive.Input, out string) error {
 
 // probeRuleset is the table of router-probe.service. Its chain runs after the chain
 // policy-routing and sends a connection whose first packet a rule gave the table of a next hop in
-// the set down to the main table: it clears the packet's target and gives the connection connChose,
-// which restores no mark, so the connection stays in the main table once the next hop answers
-// again. Only the first packet's connection is unconfirmed, so a later one keeps its path.
+// the set down to the main table: it clears the packet's target, sets probeDiverted for the pass
+// with a VRF's device, and gives the connection connChose, which restores no mark, so the
+// connection stays in the main table once the next hop answers again. Only the first packet's
+// connection is unconfirmed, so a later one keeps its path.
 func probeRuleset() string {
 	return fmt.Sprintf(`# The table of router-probe.service, rendered by chalkos-router render router-probe. Loading the
 # file replaces the table inet %[1]s, whose set down router-probe.service fills.
@@ -62,8 +63,8 @@ table inet %[1]s {
 
 	chain prerouting {
 		type filter hook prerouting priority mangle + 21; policy accept;
-		ct status ! confirmed ct mark @down counter meta mark set meta mark & 0x%08x ct mark set 0x%08x
+		ct status ! confirmed ct mark @down counter meta mark set meta mark & 0x%08x | 0x%08x ct mark set 0x%08x
 	}
 }
-`, probe.NftTable, ^uint32(policyMarkMask), uint32(connChose))
+`, probe.NftTable, ^uint32(policyMarkMask), uint32(probeDiverted), uint32(connChose))
 }

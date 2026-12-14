@@ -18,7 +18,8 @@
 #   - CAKE: networkd shapes what wan0 sends, and router-shaper redirects what arrives on it to the
 #     IFB device ifb-wan, whose CAKE shapes the download, and removes the redirect without a Shaper;
 #   - probes: router-probe pings a next hop's probe address through its link and, while it gets no
-#     answer, as when the link is down, sends the new connections of its policy to the main table;
+#     answer, as when the link is down, sends the new connections of its policy to the main table,
+#     and those from a VRF's link to the VRF's table, past a later rule that matches any link;
 #   - the status hook's NAT64 and LLDP blocks, with chalkos-router-hooks run as chalkd runs a hook:
 #     a transient unit with chalkd's properties for hooks and the image's sandbox of the status hook.
 {
@@ -275,29 +276,34 @@ pkgs.testers.runNixOSTest {
     # The image's router-probe.service, with its sandbox, keeps wanb4 out of the set down of its table
     # while 198.18.0.53 answers through wanb0. Once it does not, as when it is gone or wanb0 is down,
     # a new connection that the PolicyRoute probed sends through wanb4 takes the main table, with
-    # the mark of a connection no rule routed, and once it answers again, wanb4's table 200. Once
-    # the unit stops, its table is gone.
+    # the mark of a connection no rule routed, and once it answers again, wanb4's table 200. One that
+    # probed-tenant sends from ten0 takes the VRF's table 100, whose route through 203.0.113.3 the
+    # test adds, also on the pass with the VRF's device, where the later rule of unprobed matches it
+    # as well. Once the unit stops, its table is gone.
     with subtest("a probed next hop's new connections take the main table while it does not answer"):
         machine.succeed(
             "mkdir -p ${probeDir} && cp ${outputs}/router-probe/* ${probeDir}/",
             "systemctl start router-probe",
         )
         machine.wait_until_succeeds("nft list set inet router-probe down", timeout=30)
-        machine.succeed("ip route get 198.18.0.53 | grep -q 'dev wanb0'")
+        machine.succeed("ip route get 198.18.0.53 | grep -q 'dev wanb0'", "ip route add 198.18.1.0/24 via 203.0.113.3 dev wan0 onlink table 100")
 
         def down(table):
             return machine.execute(f"nft list set inet router-probe down | grep -q 'elements = {{ {table} }}'")[0] == 0
 
-        def mark(port):
-            machine.succeed(f"echo x | ip netns exec lan socat -u - UDP:198.18.1.1:9,sourceport={port}")
+        def mark(port, ns="lan"):
+            machine.succeed(f"echo x | ip netns exec {ns} socat -u - UDP:198.18.1.1:9,sourceport={port}")
             return machine.succeed(f"conntrack -L -p udp --orig-dst 198.18.1.1 --sport {port} -o extended 2>/dev/null | grep -o 'mark=[0-9]*'").strip()
 
         machine.sleep(duration=datetime.timedelta(seconds=7))
         assert not down("0x000000c8"), "wanb4 is down while 198.18.0.53 answers"
         assert mark(41001) == "mark=200", "the PolicyRoute does not send a new connection through wanb4"
+        assert (got := mark(41011, "tenant")) == "mark=200", f"probed-tenant sends a new connection with {got}, not through wanb4"
         machine.succeed("ip -n wanb addr del 198.18.0.53/32 dev lo")
         machine.wait_until_succeeds("nft list set inet router-probe down | grep -q 'elements = { 0x000000c8 }'", timeout=30)
         assert mark(41002) == "mark=2147483648", "a new connection of the PolicyRoute does not take the main table"
+        assert (got := mark(41012, "tenant")) == "mark=2147483648", f"a new connection of probed-tenant takes {got}, not the VRF's table"
+        machine.succeed("ip neigh show 203.0.113.3 dev wan0 | grep -q 203.0.113.3")
         machine.succeed("ip -n wanb addr add 198.18.0.53/32 dev lo")
         machine.wait_until_fails("nft list set inet router-probe down | grep -q elements", timeout=30)
         assert mark(41003) == "mark=200", "a new connection does not take wanb4 again"
@@ -308,6 +314,7 @@ pkgs.testers.runNixOSTest {
         # Stopping the unit removes its table, so no next hop stays diverted.
         machine.succeed("systemctl stop router-probe")
         machine.fail("nft list table inet router-probe")
+        machine.succeed("ip route del 198.18.1.0/24 table 100")
 
     with subtest("forwarding through the zone firewall"):
         assert connects("lan", "203.0.113.2:8080"), "the LAN does not reach the WAN"
