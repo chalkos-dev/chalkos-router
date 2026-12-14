@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.17.2](https://github.com/chalkos-dev/chalkos-router/compare/v0.17.1...v0.17.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **dhcp6:** remove no delegated route when the input is incomplete ([#140](https://github.com/chalkos-dev/chalkos-router/issues/140)) ([36c0adf](https://github.com/chalkos-dev/chalkos-router/commit/36c0adfb2eedec0795b5ebe86e9c5157e2cfe0fa))
+* **policy-routing:** keep a diverted connection's fallback on the VRF device's pass ([#141](https://github.com/chalkos-dev/chalkos-router/issues/141)) ([c49cf34](https://github.com/chalkos-dev/chalkos-router/commit/c49cf34a93fb6ff410c2745852bc4a685f1e760d)), closes [#118](https://github.com/chalkos-dev/chalkos-router/issues/118)
+
+
+### Dependencies
+
+* update chalkos to v0.37.0 ([#143](https://github.com/chalkos-dev/chalkos-router/issues/143)) ([0103c38](https://github.com/chalkos-dev/chalkos-router/commit/0103c383b93f034f07b6d01479b833a6da9aafa2))
+
 ## [0.17.1](https://github.com/chalkos-dev/chalkos-router/compare/v0.17.0...v0.17.1) (2026-12-13)
 
 
