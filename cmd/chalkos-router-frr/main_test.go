@@ -179,10 +179,11 @@ func TestFillLowersPriorities(t *testing.T) {
 // Without sources it asks nothing.
 func TestWithSources(t *testing.T) {
 	const (
-		maps = "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\n"
-		conf = maps + "ip protocol bgp route-map src-default-ipv4\n"
-		wait = 15 * time.Second
-		step = 250 * time.Millisecond
+		maps   = "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\n"
+		conf   = maps + "ip protocol bgp route-map src-default-ipv4\n"
+		unread = conf + "router rip\nexit\n"
+		wait   = 15 * time.Second
+		step   = 250 * time.Millisecond
 	)
 	src := netip.MustParseAddr("192.0.2.10")
 	unreadable := errors.New("netlink: operation not permitted")
@@ -195,13 +196,14 @@ func TestWithSources(t *testing.T) {
 		calls     int
 		elapsed   time.Duration
 	}{
-		"no sources":             {"router bgp 65001\nexit\n", 1, nil, wait, "router bgp 65001\nexit\n", 0, 0},
-		"held at once":           {conf, 1, nil, wait, conf, 1, 0},
-		"held during the wait":   {conf, 3, nil, wait, conf, 3, 2 * step},
-		"missing past the wait":  {conf, 0, nil, wait, maps, 61, wait},
-		"missing without a wait": {conf, 0, nil, 0, maps, 1, 0},
-		"a kernel it cannot ask": {conf, 0, unreadable, wait, conf, 61, wait},
-		"unasked without a wait": {conf, 0, unreadable, 0, conf, 1, 0},
+		"no sources":              {"router bgp 65001\nexit\n", 1, nil, wait, "router bgp 65001\nexit\n", 0, 0},
+		"held at once":            {conf, 1, nil, wait, conf, 1, 0},
+		"held during the wait":    {conf, 3, nil, wait, conf, 3, 2 * step},
+		"missing past the wait":   {conf, 0, nil, wait, maps, 61, wait},
+		"missing without a wait":  {conf, 0, nil, 0, maps, 1, 0},
+		"a kernel it cannot ask":  {conf, 0, unreadable, wait, conf, 61, wait},
+		"unasked without a wait":  {conf, 0, unreadable, 0, conf, 1, 0},
+		"a config it cannot read": {unread, 1, nil, wait, unread, 0, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			testwait.Bubble(t, func(t *testing.T) {

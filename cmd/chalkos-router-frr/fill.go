@@ -64,15 +64,16 @@ func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k tr
 // again once the VRF does, while without the line it installs the routes from the address the
 // kernel picks, until a reload finds the source. At boot, frr.service starts once networkd runs,
 // not once it has configured the links. It logs the sources it leaves out. While held fails, it
-// asks again; past the wait it keeps text whole, as a fill without the check would.
+// asks again; past the wait it keeps text whole, as a fill without the check would, and so it does
+// with a config the reload's parser refuses, whose sources it cannot check.
 func withSources(text string, held func() (map[string][]netip.Addr, error), wait, interval time.Duration) string {
-	if _, missing := frr.WithoutMissingSources(text, nil); len(missing) == 0 {
+	if _, missing, err := frr.WithoutMissingSources(text, nil); err != nil || len(missing) == 0 {
 		return text
 	}
 	deadline := time.Now().Add(wait)
 	for {
 		addrs, err := held()
-		kept, missing := frr.WithoutMissingSources(text, addrs)
+		kept, missing, _ := frr.WithoutMissingSources(text, addrs)
 		switch {
 		case err == nil && len(missing) == 0:
 			return text

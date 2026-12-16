@@ -76,7 +76,8 @@ func ResolverVRFsReady(resolverDir, networkdDir string, links func() ([]kernel.L
 // FRRSourcesReady succeeds when held, by VRF, lists each source address that the frr.conf in
 // frrDir sets for the routes of a VRF, in that VRF, and fails with ErrNotReady while one is
 // missing: zebra installs no route whose source its VRF does not hold, and does not install it
-// again once the VRF does.
+// again once the VRF does. A config the reload's parser refuses fails it with the parser's error,
+// as its sources cannot be checked.
 func FRRSourcesReady(frrDir string, held func() (map[string][]netip.Addr, error)) error {
 	data, err := os.ReadFile(filepath.Join(frrDir, frrrender.File))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -85,14 +86,15 @@ func FRRSourcesReady(frrDir string, held func() (map[string][]netip.Addr, error)
 	if err != nil {
 		return err
 	}
-	if _, missing := frr.WithoutMissingSources(string(data), nil); len(missing) == 0 {
-		return nil
+	_, missing, err := frr.WithoutMissingSources(string(data), nil)
+	if err != nil || len(missing) == 0 {
+		return err
 	}
 	addrs, err := held()
 	if err != nil {
 		return err
 	}
-	if _, missing := frr.WithoutMissingSources(string(data), addrs); len(missing) > 0 {
+	if _, missing, _ := frr.WithoutMissingSources(string(data), addrs); len(missing) > 0 {
 		return ErrNotReady
 	}
 	return nil

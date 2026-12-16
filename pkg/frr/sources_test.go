@@ -28,7 +28,7 @@ func TestWithoutMissingSources(t *testing.T) {
 		{map[string][]netip.Addr{"": {v4, v6}}, maps + v4Line + "!\nvrf tenant\nexit-vrf\n", []netip.Addr{v6}},
 		{map[string][]netip.Addr{"": {v4}, "tenant": {v6}}, text, nil},
 	} {
-		got, missing := WithoutMissingSources(text, c.held)
+		got, missing, _ := WithoutMissingSources(text, c.held)
 		if got != c.wantText || !slices.Equal(missing, c.wantMissing) {
 			t.Errorf("WithoutMissingSources with %v held = %q, %v, want %q, %v", c.held, got, missing, c.wantText, c.wantMissing)
 		}
@@ -47,7 +47,7 @@ func TestWithoutMissingSourcesKeepsFilters(t *testing.T) {
 		"a repeated header": "route-map source-ipv4 permit 10\n set src 192.0.2.10\nexit\nroute-map source-ipv4 deny 10\nexit\n",
 	} {
 		text := maps + "ip protocol bgp route-map source-ipv4\n"
-		if got, missing := WithoutMissingSources(text, nil); got != text || !slices.Equal(missing, []netip.Addr{src}) {
+		if got, missing, _ := WithoutMissingSources(text, nil); got != text || !slices.Equal(missing, []netip.Addr{src}) {
 			t.Errorf("%s: WithoutMissingSources = %q, %v, want the config whole and %v", name, got, missing, src)
 		}
 	}
@@ -56,7 +56,7 @@ func TestWithoutMissingSourcesKeepsFilters(t *testing.T) {
 // A route-map's commands indented with a tab, as FRR's parser takes them, count as with spaces.
 func TestWithoutMissingSourcesTabs(t *testing.T) {
 	const maps = "route-map src-default-ipv4 permit 10\n\tset src 192.0.2.10\nexit\n"
-	got, missing := WithoutMissingSources(maps+"ip protocol bgp route-map src-default-ipv4\n", nil)
+	got, missing, _ := WithoutMissingSources(maps+"ip protocol bgp route-map src-default-ipv4\n", nil)
 	if got != maps || !slices.Equal(missing, []netip.Addr{netip.MustParseAddr("192.0.2.10")}) {
 		t.Errorf("WithoutMissingSources = %q, %v, want %q and the source", got, missing, maps)
 	}
@@ -70,7 +70,7 @@ func TestWithoutMissingSourcesStructure(t *testing.T) {
 		"a whitespace-only line":       "route-map src-default-ipv4 permit 10\n \t \n set src 192.0.2.10\nexit\n",
 		"a comment and a blank line":   "route-map src-default-ipv4 permit 10\n!\n\n set src 192.0.2.10\nexit\n",
 	} {
-		got, missing := WithoutMissingSources(maps+"ip protocol bgp route-map src-default-ipv4\n", nil)
+		got, missing, _ := WithoutMissingSources(maps+"ip protocol bgp route-map src-default-ipv4\n", nil)
 		if got != maps || !slices.Equal(missing, []netip.Addr{netip.MustParseAddr("192.0.2.10")}) {
 			t.Errorf("%s: WithoutMissingSources = %q, %v, want %q and the source", name, got, missing, maps)
 		}
@@ -82,17 +82,27 @@ func TestWithoutMissingSourcesStructure(t *testing.T) {
 func TestWithoutMissingSourcesUnindented(t *testing.T) {
 	const maps = "route-map source-ipv4 permit 10\n set src 192.0.2.10\nmatch interface eth0\nexit\n"
 	text := maps + "ip protocol bgp route-map source-ipv4\n"
-	if got, missing := WithoutMissingSources(text, nil); got != text || !slices.Equal(missing, []netip.Addr{netip.MustParseAddr("192.0.2.10")}) {
+	if got, missing, _ := WithoutMissingSources(text, nil); got != text || !slices.Equal(missing, []netip.Addr{netip.MustParseAddr("192.0.2.10")}) {
 		t.Errorf("WithoutMissingSources = %q, %v, want the config whole and the source", got, missing)
 	}
 }
 
-// A config the reload's parser does not read stays whole, as without the check: the reload could
-// not apply it either.
+// Each source of a route-map counts, though another entry of it sets a held one.
+func TestWithoutMissingSourcesEachSource(t *testing.T) {
+	const text = "route-map source-ipv4 permit 10\n match interface eth0\n set src 192.0.2.10\nexit\n" +
+		"route-map source-ipv4 permit 20\n match interface eth1\n set src 192.0.2.11\nexit\nip protocol bgp route-map source-ipv4\n"
+	held := map[string][]netip.Addr{"": {netip.MustParseAddr("192.0.2.11")}}
+	if got, missing, _ := WithoutMissingSources(text, held); got != text || !slices.Equal(missing, []netip.Addr{netip.MustParseAddr("192.0.2.10")}) {
+		t.Errorf("WithoutMissingSources = %q, %v, want the config whole and 192.0.2.10 missing", got, missing)
+	}
+}
+
+// A config the reload's parser does not read stays whole, as without the check, and its sources
+// cannot be checked: the reload could not apply it either.
 func TestWithoutMissingSourcesUnparsed(t *testing.T) {
 	const text = "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\nip protocol bgp route-map src-default-ipv4\nrouter rip\nexit\n"
-	if got, missing := WithoutMissingSources(text, nil); got != text || missing != nil {
-		t.Errorf("WithoutMissingSources = %q, %v, want the config whole and nothing missing", got, missing)
+	if got, missing, err := WithoutMissingSources(text, nil); got != text || missing != nil || err == nil {
+		t.Errorf("WithoutMissingSources = %q, %v, %v, want the config whole, nothing missing and an error", got, missing, err)
 	}
 }
 
@@ -102,7 +112,7 @@ func FuzzWithoutMissingSources(f *testing.F) {
 	f.Add("route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\nip protocol bgp route-map src-default-ipv4\n")
 	f.Add("route-map m permit 10\n \t \n!\n set src 2001:db8::1\n exit\nvrf t\n ipv6 protocol bgp route-map m\nexit-vrf\n")
 	f.Fuzz(func(t *testing.T, text string) {
-		got, _ := WithoutMissingSources(text, nil)
+		got, _, _ := WithoutMissingSources(text, nil)
 		if len(got) > len(text) {
 			t.Errorf("WithoutMissingSources(%q) = %q, longer than the config", text, got)
 		}

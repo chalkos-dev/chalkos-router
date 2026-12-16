@@ -12,13 +12,14 @@ import (
 // not hold, and does not install it again once the VRF does; without the line, it installs the
 // routes from the address the kernel picks. A route-map that does more than set the source, as a
 // filter does, keeps its line, though its source counts as missing. It reads the config as Parse
-// does; a config Parse refuses, which the reload could not apply either, stays whole.
-func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, []netip.Addr) {
+// does; a config Parse refuses, which the reload could not apply either, stays whole with Parse's
+// error, as its sources cannot be checked.
+func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, []netip.Addr, error) {
 	c, err := Parse(text)
 	if err != nil {
-		return text, nil
+		return text, nil, err
 	}
-	sources := map[string]netip.Addr{}
+	sources := map[string][]netip.Addr{}
 	more := map[string]bool{}
 	// Parse keeps an entry's first header, but a later one of the same sequence number changes its
 	// action.
@@ -36,7 +37,7 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 		for _, l := range ctx.Lines {
 			a, ok := setSource(l.Text)
 			if ok {
-				sources[name] = a
+				sources[name] = append(sources[name], a)
 			}
 			more[name] = more[name] || !ok
 		}
@@ -57,20 +58,23 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 			if len(f) != 5 || f[1] != "protocol" {
 				continue
 			}
-			a, ok := sources[f[4]]
-			if !ok || slices.Contains(held[in], a) {
-				continue
+			absent := false
+			for _, a := range sources[f[4]] {
+				if slices.Contains(held[in], a) {
+					continue
+				}
+				absent = true
+				if !slices.Contains(missing, a) {
+					missing = append(missing, a)
+				}
 			}
-			if !slices.Contains(missing, a) {
-				missing = append(missing, a)
-			}
-			if !more[f[4]] {
+			if absent && !more[f[4]] {
 				left[in+"\n"+l.Text] = true
 			}
 		}
 	}
 	if len(left) == 0 {
-		return text, missing
+		return text, missing, nil
 	}
 	var b strings.Builder
 	in := ""
@@ -86,7 +90,7 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 			b.WriteString(line)
 		}
 	}
-	return b.String(), missing
+	return b.String(), missing, nil
 }
 
 // setSource is the address of a route-map's set src command.
