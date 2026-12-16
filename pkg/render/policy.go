@@ -359,37 +359,26 @@ func (f *firewall) policyHead(p derive.Named[derive.PolicyRouteSpec]) (string, e
 // family, and that the NextHop's family is one the match leaves.
 func (f *firewall) policyMatches(r derive.PolicyRule) ([]string, error) {
 	m := r.Match
-	fr := derive.FirewallRule{TrafficMatch: m.TrafficMatch}
+	match := m.TrafficMatch
 	if name := r.To.NextHop; name != nil {
 		h, err := render.MustGet(f.tables.NextHops, "NextHop", *name)
 		if err != nil {
 			return nil, err
 		}
 		fam := derive.FamilyOf(h.Address)
-		fr.Family = &fam
+		match.Family = &fam
 	}
 	dscp := make([]string, len(m.DSCP))
 	for i, v := range m.DSCP {
 		dscp[i] = strconv.Itoa(v)
 	}
-	matches, err := f.matchLines(fr)
+	matches, err := expandMatches(match, f.sets, len(dscp) > 0)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, fm := range matches {
-		if len(dscp) == 0 {
-			out = append(out, fm.match)
-			continue
-		}
-		families := []derive.Family{fm.family}
-		if fm.family == "" {
-			families = []derive.Family{derive.IPv4, derive.IPv6}
-		}
-		for _, fam := range families {
-			rest := strings.TrimPrefix(fm.match, "meta nfproto "+string(fam))
-			out = append(out, joinWords(familyWords[fam]+" dscp "+set(dscp), strings.TrimSpace(rest)))
-		}
+	for _, m := range matches {
+		out = append(out, matchLine(m, nil, dscp))
 	}
 	return out, nil
 }

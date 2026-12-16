@@ -46,7 +46,7 @@ type firewall struct {
 	zones    map[string]zoneLinks
 	sets     map[string]derive.AddressSetSpec
 	setNames []string
-	policies []derive.Named[derive.PolicySpec]
+	policies []policyChain
 	nat      []derive.Named[derive.NATSpec]
 	// openings are the ports of the router's own services, which the input chain accepts.
 	openings []opening
@@ -80,12 +80,11 @@ type ctZone struct {
 
 func newFirewall(d derive.Model, port int, closed bool) (*firewall, error) {
 	f := &firewall{
-		router:   d.Router(),
-		sets:     map[string]derive.AddressSetSpec{},
-		policies: d.Policies,
-		nat:      d.NAT,
-		port:     port,
-		closed:   closed,
+		router: d.Router(),
+		sets:   map[string]derive.AddressSetSpec{},
+		nat:    d.NAT,
+		port:   port,
+		closed: closed,
 	}
 	f.vrfDevices = d.Devices()
 	if m := f.router.Management.Interfaces; m != nil {
@@ -182,6 +181,13 @@ func newFirewall(d derive.Model, port int, closed bool) (*firewall, error) {
 		if _, err := render.MustGet(f.zones, "FirewallZone", p.Spec.From); err != nil {
 			return nil, render.Within("FirewallPolicy "+p.Name, err)
 		}
+	}
+	for _, p := range d.Policies {
+		chain, err := expandPolicy(p, f.sets)
+		if err != nil {
+			return nil, err
+		}
+		f.policies = append(f.policies, chain)
 	}
 	return f, nil
 }
@@ -348,16 +354,8 @@ func (f *firewall) ruleset() (string, error) {
 		fmt.Fprintf(&b, "\tset addresses-%s {\n\t\ttype %s_addr\n\t\tflags interval\n\t\tauto-merge\n\t\telements = %s\n\t}\n",
 			name, s.Family, set(prefixes(s.Prefixes)))
 	}
-	for _, p := range f.policies {
-		var lines []string
-		for i, r := range p.Spec.Rules {
-			rule, err := f.ruleLines(p.Name, i+1, r)
-			if err != nil {
-				return "", render.Within(fmt.Sprintf("FirewallPolicy %s rule %d", p.Name, i+1), err)
-			}
-			lines = append(lines, rule...)
-		}
-		writeChain(&b, "policy-"+p.Name, "", append(lines, verdictOf(p.Spec.Default)))
+	for _, chain := range f.policies {
+		writeChain(&b, "policy-"+chain.name, "", chain.lines())
 	}
 	f.conntrackZones(&b)
 	f.prerouting(&b)
@@ -502,9 +500,9 @@ func (f *firewall) input(b *strings.Builder) {
 		lines = append(lines, o.lines()...)
 	}
 	for _, p := range f.policies {
-		if p.Spec.To == "local" {
-			for _, from := range f.zones[p.Spec.From].entries() {
-				lines = append(lines, from+" jump policy-"+p.Name)
+		if p.to == "local" {
+			for _, from := range f.zones[p.from].entries() {
+				lines = append(lines, from+" jump policy-"+p.name)
 			}
 		}
 	}
@@ -516,9 +514,9 @@ func (f *firewall) input(b *strings.Builder) {
 // filters, and destination-translated connections, hands each connection to its zones' policy, and
 // drops the rest, also to or from an interface in no zone.
 func (f *firewall) forward(b *strings.Builder) {
-	var between []derive.Named[derive.PolicySpec]
+	var between []policyChain
 	for _, p := range f.policies {
-		if p.Spec.To != "local" {
+		if p.to != "local" {
 			between = append(between, p)
 		}
 	}
@@ -560,12 +558,12 @@ func (f *firewall) forward(b *strings.Builder) {
 		lines = append(lines, "ct status dnat accept")
 	}
 	for _, p := range between {
-		to := f.zones[p.Spec.To].links
+		to := f.zones[p.to].links
 		if len(to) == 0 {
 			continue
 		}
-		for _, from := range f.zones[p.Spec.From].entries() {
-			lines = append(lines, fmt.Sprintf("%s oifname %s jump policy-%s", from, interfaceSet(to), p.Name))
+		for _, from := range f.zones[p.from].entries() {
+			lines = append(lines, fmt.Sprintf("%s oifname %s jump policy-%s", from, interfaceSet(to), p.name))
 		}
 	}
 	writeChain(b, "forward", "type filter hook forward priority filter; policy drop;", lines)
@@ -702,78 +700,50 @@ func (f *firewall) natLine(doc derive.Named[derive.NATSpec]) (string, error) {
 // familyWords are nftables's words for the address families: ip and ip6.
 var familyWords = map[derive.Family]string{derive.IPv4: "ip", derive.IPv6: "ip6"}
 
-// ruleLines renders rule n of the policy: a line per family it matches, or one for both when it
-// names neither addresses nor a family. A family its addresses or sets leave no address of has no
-// line.
-func (f *firewall) ruleLines(policy string, n int, r derive.FirewallRule) ([]string, error) {
-	verdict := verdictOf(r.Action)
-	if r.Log {
-		// A log prefix holds 127 bytes at most.
-		verdict = fmt.Sprintf("log prefix %q %s", fmt.Sprintf("%.100s %d: ", policy, n), verdict)
+func (p policyChain) lines() []string {
+	lines := make([]string, len(p.rules))
+	for i, r := range p.rules {
+		verdict := verdictOf(r.Action)
+		if r.Log {
+			// A log prefix holds 127 bytes at most.
+			verdict = fmt.Sprintf("log prefix %q %s", fmt.Sprintf("%.100s %d: ", p.name, r.number), verdict)
+		}
+		lines[i] = joinWords(matchLine(r.TrafficMatch, r.ICMPTypes, nil), verdict)
 	}
-	matches, err := f.matchLines(r)
-	if err != nil {
-		return nil, err
-	}
-	lines := make([]string, len(matches))
-	for i, m := range matches {
-		lines[i] = joinWords(m.match, verdict)
-	}
-	return lines, nil
+	return lines
 }
 
-// familyMatch is the match of a rule's terms in a family, "" for both.
-type familyMatch struct {
-	family derive.Family
-	match  string
-}
-
-// matchLines are the matches of a rule's terms: one per family it matches, or one for both when
-// it names neither addresses nor a family. A family its addresses or sets leave no address of
-// has none. The rules of FirewallPolicy and PolicyRoute check that ports and ICMP types go with
-// their protocols and that a rule matches a family.
-func (f *firewall) matchLines(r derive.FirewallRule) ([]familyMatch, error) {
-	protocol := ""
-	if r.Protocol != nil {
-		protocol = protocolMatch(*r.Protocol, r.SourcePorts, r.DestinationPorts, r.ICMPTypes)
-	}
-	families := []derive.Family{derive.IPv4, derive.IPv6}
-	if r.Family != nil {
-		families = []derive.Family{*r.Family}
-	}
-	switch {
-	case r.Protocol != nil && *r.Protocol == "icmp":
-		families = slices.DeleteFunc(families, func(f derive.Family) bool { return f != derive.IPv4 })
-	case r.Protocol != nil && *r.Protocol == "icmpv6":
-		families = slices.DeleteFunc(families, func(f derive.Family) bool { return f != derive.IPv6 })
-	}
-	if len(families) == 2 && r.Source == nil && r.Destination == nil {
-		return []familyMatch{{"", protocol}}, nil
-	}
-	var matches []familyMatch
-	for _, fam := range families {
-		src, ok, err := f.addressMatch(fam, "saddr", r.Source)
-		if err != nil || !ok {
-			if err != nil {
-				return nil, render.Within("source", err)
+// matchLine serializes an expanded match. Addresses, DSCP and ICMP types
+// already identify the packet family, so only other matches need nfproto.
+func matchLine(m derive.TrafficMatch, icmpTypes []derive.ICMPType, dscp []string) string {
+	var parts []string
+	if m.Family != nil {
+		fam := *m.Family
+		if len(dscp) > 0 {
+			parts = append(parts, familyWords[fam]+" dscp "+set(dscp))
+		}
+		for _, side := range []struct {
+			dir       string
+			addresses *derive.Addresses
+		}{{"saddr", m.Source}, {"daddr", m.Destination}} {
+			if a := side.addresses; a != nil {
+				var value string
+				if a.Set != nil {
+					value = "@addresses-" + *a.Set
+				} else {
+					value = set(prefixes(a.CIDRs))
+				}
+				parts = append(parts, familyWords[fam]+" "+side.dir+" "+value)
 			}
-			continue
 		}
-		dst, ok, err := f.addressMatch(fam, "daddr", r.Destination)
-		if err != nil || !ok {
-			if err != nil {
-				return nil, render.Within("destination", err)
-			}
-			continue
+		if len(parts) == 0 && len(icmpTypes) == 0 {
+			parts = append(parts, "meta nfproto "+string(fam))
 		}
-		match := joinWords(src, dst)
-		// An ICMP type match says the family by itself.
-		if match == "" && len(r.ICMPTypes) == 0 {
-			match = "meta nfproto " + string(fam)
-		}
-		matches = append(matches, familyMatch{fam, joinWords(match, protocol)})
 	}
-	return matches, nil
+	if m.Protocol != nil {
+		parts = append(parts, protocolMatch(*m.Protocol, m.SourcePorts, m.DestinationPorts, icmpTypes))
+	}
+	return strings.Join(parts, " ")
 }
 
 // joinWords joins the parts that are not empty with spaces.
@@ -787,36 +757,10 @@ func joinWords(parts ...string) string {
 	return strings.Join(kept, " ")
 }
 
-// addressMatch is the match of the source or destination a on the side dir, saddr or daddr, in the
-// family fam: of its AddressSet, or of its ranges of that family. ok is false when a has addresses
-// but none of fam; a nil a matches every address.
-func (f *firewall) addressMatch(fam derive.Family, dir string, a *derive.Addresses) (match string, ok bool, err error) {
-	switch {
-	case a == nil:
-		return "", true, nil
-	case a.Set != nil:
-		s, err := render.MustGet(f.sets, "AddressSet", *a.Set)
-		if err != nil {
-			return "", false, err
-		}
-		if s.Family != fam {
-			return "", false, nil
-		}
-		return fmt.Sprintf("%s %s @addresses-%s", familyWords[fam], dir, *a.Set), true, nil
-	}
-	match, ok = rangeMatch(fam, dir, a.CIDRs)
-	return match, ok, nil
-}
-
 // rangeMatch is the match of the address ranges of the family fam among ranges on the side dir,
 // saddr or daddr. ok is false when ranges hold none of fam.
 func rangeMatch(fam derive.Family, dir string, ranges []netip.Prefix) (match string, ok bool) {
-	var mine []netip.Prefix
-	for _, p := range ranges {
-		if p.Addr().Is4() == (fam == derive.IPv4) {
-			mine = append(mine, p)
-		}
-	}
+	mine := prefixesFor(fam, ranges)
 	if len(mine) == 0 {
 		return "", false
 	}
