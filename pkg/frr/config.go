@@ -183,8 +183,11 @@ var (
 	bfd = &kind{name: "bfd", exit: "exit", rules: []rule{
 		r(`profile \S+`).opening(bfdProfile),
 	}}
-	// vrf holds nothing chalkos writes, but FRR may show a VRF it knows.
-	vrf  = &kind{name: "vrf", exit: "exit-vrf"}
+	// zebra's route-map of the routes a protocol installs, such as the source address of the routes
+	// BGP learns.
+	protocolRouteMap = r(`(?P<f>ip|ipv6) protocol (?P<p>\S+) route-map \S+`).slotted("$f protocol $p")
+	// FRR may show a VRF it knows that holds nothing chalkos writes.
+	vrf  = &kind{name: "vrf", exit: "exit-vrf", rules: []rule{protocolRouteMap}}
 	root = &kind{name: "the top level", rules: []rule{
 		// The AS number is no slot: FRR cannot change an instance's, so a new one replaces it.
 		r(`router bgp \d+( vrf \S+)?`).opening(bgp),
@@ -202,9 +205,7 @@ var (
 		// Config.hostname.
 		r(`hostname \S+`).ignored(),
 		r(`log syslog \S+`).slotted("log syslog"),
-		// zebra's route-map of the routes a protocol installs, such as chalkos-k8s's source
-		// address of the routes BGP learns.
-		r(`(?P<f>ip|ipv6) protocol (?P<p>\S+) route-map \S+`).slotted("$f protocol $p"),
+		protocolRouteMap,
 		// A prefix-list keys its entries by sequence number.
 		r(`(?P<l>(ip|ipv6) prefix-list \S+ seq \d+) (permit|deny) \S+( ge \d+)?( le \d+)?`).slotted("$l"),
 		r(`bgp (?P<list>(community-list|large-community-list) standard \S+) seq \d+ (?P<value>(permit|deny) .+)`).keyedByValue(),

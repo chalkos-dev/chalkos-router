@@ -55,6 +55,17 @@ in
         "networkd"
         "router-nftables"
       ];
+      # zebra installs no route whose source no link holds, and does not install it again once a
+      # link does; networkd configures a new address after its reload.
+      waitFor = {
+        description = "the source addresses of BGP's routes to be on links";
+        argv = [
+          (lib.getExe chalkos-router)
+          "frr"
+          "sources-ready"
+          config.chalkos.outputs.frr.dir
+        ];
+      };
     };
 
     # The rules of BGP's kinds, a refusal of the output frr's renderer, and a case of the kinds'
@@ -63,6 +74,10 @@ in
       bgp-kept = {
         before = ./tests/base.yaml;
         config = ./tests/base.yaml;
+        node = "r1";
+      };
+      bgp-route-source = {
+        config = ./tests/route-source.yaml;
         node = "r1";
       };
       bgp-asn-changed = {

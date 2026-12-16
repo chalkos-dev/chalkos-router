@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // fill fills the rendered config in, and the fallback while there is no rendered one, as on a node
@@ -35,21 +36,27 @@ func TestFill(t *testing.T) {
 		return string(data)
 	}
 
-	if err := fill(rendered, fallback, out, creds, "", "", "", nil); err != nil || read() != "frr defaults traditional\n" {
+	if err := fill(rendered, fallback, out, creds, "", "", "", nil, nil, 0); err != nil || read() != "frr defaults traditional\n" {
 		t.Errorf("fill without a rendered config: %v, %q", err, read())
 	}
 	write(rendered, "router bgp 65001\n neighbor peer-fabric password @secret_bgp.fabric@\nexit\n")
-	if err := fill(rendered, fallback, out, creds, "", "", "", nil); err != nil || read() != "router bgp 65001\n neighbor peer-fabric password example-password\nexit\n" {
+	if err := fill(rendered, fallback, out, creds, "", "", "", nil, nil, 0); err != nil || read() != "router bgp 65001\n neighbor peer-fabric password example-password\nexit\n" {
 		t.Errorf("fill: %v, %q", err, read())
 	}
 	// While the marker exists, the instance announces a graceful shutdown.
 	marker := filepath.Join(dir, "bgp-shutdown")
-	if err := fill(rendered, fallback, out, creds, marker, "", "", nil); err != nil || read() != "router bgp 65001\n neighbor peer-fabric password example-password\nexit\n" {
+	if err := fill(rendered, fallback, out, creds, marker, "", "", nil, nil, 0); err != nil || read() != "router bgp 65001\n neighbor peer-fabric password example-password\nexit\n" {
 		t.Errorf("fill without the marker: %v, %q", err, read())
 	}
 	write(marker, "")
-	if err := fill(rendered, fallback, out, creds, marker, "", "", nil); err != nil || read() != "router bgp 65001\n bgp graceful-shutdown\n neighbor peer-fabric password example-password\nexit\n" {
+	if err := fill(rendered, fallback, out, creds, marker, "", "", nil, nil, 0); err != nil || read() != "router bgp 65001\n bgp graceful-shutdown\n neighbor peer-fabric password example-password\nexit\n" {
 		t.Errorf("fill with the marker: %v, %q", err, read())
+	}
+	// A route source its VRF does not hold leaves out the protocol line that applies it.
+	const maps = "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\n"
+	write(rendered, maps+"ip protocol bgp route-map src-default-ipv4\n")
+	if err := fill(rendered, fallback, out, creds, "", "", "", nil, func() (map[string][]netip.Addr, error) { return nil, nil }, 0); err != nil || read() != maps {
+		t.Errorf("fill without the route source: %v, %q", err, read())
 	}
 	if fi, err := os.Stat(out); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("the filled config's mode: %v, %v", fi, err)
@@ -116,7 +123,7 @@ func TestVRRPHold(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := fill(rendered, rendered, out, dir, filepath.Join(dir, "missing"), hold, "", nil); err != nil {
+	if err := fill(rendered, rendered, out, dir, filepath.Join(dir, "missing"), hold, "", nil, nil, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(out); err != nil || string(got) != want {
@@ -145,7 +152,7 @@ func TestFillLowersPriorities(t *testing.T) {
 	if err := os.WriteFile(tracked, []byte(routers), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := fill(rendered, rendered, out, dir, "", "", tracked, upLinks{"wan2": true}); err != nil {
+	if err := fill(rendered, rendered, out, dir, "", "", tracked, upLinks{"wan2": true}, nil, 0); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(out)
@@ -156,10 +163,46 @@ func TestFillLowersPriorities(t *testing.T) {
 	if err := os.WriteFile(tracked, []byte("{"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := fill(rendered, rendered, out, dir, "", "", tracked, upLinks{}); err != nil {
+	if err := fill(rendered, rendered, out, dir, "", "", tracked, upLinks{}, nil, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(out); string(got) != conf {
 		t.Errorf("filled config with a broken track file:\n%s", got)
+	}
+}
+
+// withSources keeps the config whole once the VRFs hold its sources, also when they come during
+// the wait, and leaves out the protocol line of a source still missing past the wait, or when the
+// kernel cannot be asked, so zebra installs the routes; without sources it asks nothing.
+func TestWithSources(t *testing.T) {
+	const (
+		maps = "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\n"
+		conf = maps + "ip protocol bgp route-map src-default-ipv4\n"
+	)
+	src := netip.MustParseAddr("192.0.2.10")
+	calls := 0
+	heldAfter := func(n int) func() (map[string][]netip.Addr, error) {
+		calls = 0
+		return func() (map[string][]netip.Addr, error) {
+			calls++
+			if calls < n {
+				return nil, nil
+			}
+			return map[string][]netip.Addr{"": {src}}, nil
+		}
+	}
+	if got := withSources("router bgp 65001\nexit\n", heldAfter(1), time.Minute, time.Millisecond); got != "router bgp 65001\nexit\n" || calls != 0 {
+		t.Errorf("without sources: %q after %d answers", got, calls)
+	}
+	if got := withSources(conf, heldAfter(3), time.Minute, time.Millisecond); got != conf || calls != 3 {
+		t.Errorf("a source that comes during the wait: %q after %d answers, want the config whole after 3", got, calls)
+	}
+	// Past its wait, it answers after one more answer rather than sleeping an interval.
+	if got := withSources(conf, heldAfter(2), 0, time.Hour); got != maps || calls != 1 {
+		t.Errorf("a missing source past the wait: %q after %d answers, want %q after 1", got, calls, maps)
+	}
+	failing := func() (map[string][]netip.Addr, error) { return nil, errors.New("netlink: operation not permitted") }
+	if got := withSources(conf, failing, time.Minute, time.Millisecond); got != maps {
+		t.Errorf("a kernel it cannot ask: %q, want %q", got, maps)
 	}
 }

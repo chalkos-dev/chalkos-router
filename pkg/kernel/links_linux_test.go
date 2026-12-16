@@ -2,10 +2,13 @@ package kernel
 
 import (
 	"errors"
+	"net"
+	"net/netip"
 	"reflect"
 	"testing"
 
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 )
 
 // A device's VRF is its master's name while the master is a VRF device; a device without a master
@@ -57,5 +60,36 @@ func TestCompleteDump(t *testing.T) {
 	calls := 0
 	if _, err := completeDump(func() ([]string, error) { calls++; return nil, failed }); !errors.Is(err, failed) || calls != 1 {
 		t.Errorf("completeDump of a failing dump = %v after %d calls", err, calls)
+	}
+}
+
+// An address the kernel takes as a route's source is held, by the VRF of its device, "" for the
+// default one and a VRF device's own for its addresses; a tentative one, one whose duplicate
+// address detection failed and one of a device the links lack are not.
+func TestHeld(t *testing.T) {
+	addr := func(s string, link, flags int) netlink.Addr {
+		a := netip.MustParseAddr(s)
+		return netlink.Addr{IPNet: &net.IPNet{IP: a.AsSlice(), Mask: net.CIDRMask(a.BitLen(), a.BitLen())}, LinkIndex: link, Flags: flags}
+	}
+	links := []netlink.Link{
+		&netlink.Device{LinkAttrs: netlink.LinkAttrs{Index: 1, Name: "lo"}},
+		&netlink.Vrf{LinkAttrs: netlink.LinkAttrs{Index: 5, Name: "tenant"}, Table: 100},
+		&netlink.Device{LinkAttrs: netlink.LinkAttrs{Index: 2, Name: "lan0", MasterIndex: 5}},
+	}
+	got, err := held(links, []netlink.Addr{
+		addr("192.0.2.10", 1, 0),
+		addr("2001:db8::10", 2, unix.IFA_F_NODAD),
+		addr("2001:db8::11", 2, unix.IFA_F_TENTATIVE),
+		addr("2001:db8::12", 2, unix.IFA_F_DADFAILED|unix.IFA_F_TENTATIVE),
+		addr("198.51.100.1", 5, 0),
+		// A device after the link dump, which a later call finds.
+		addr("203.0.113.1", 9, 0),
+	})
+	want := map[string][]netip.Addr{"": {netip.MustParseAddr("192.0.2.10")}, "tenant": {netip.MustParseAddr("2001:db8::10"), netip.MustParseAddr("198.51.100.1")}}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("held = %v, want %v", got, want)
 	}
 }

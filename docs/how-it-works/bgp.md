@@ -76,6 +76,7 @@ The config follows these rules:
 | `BGPPeer` | A peer group `peer-<name>` in the block of its VRF's instance, and a neighbour in it for the peer's address, its interface or each link its `interfaces` match, or a `bgp listen range` line that puts each neighbour of its `listen` range in the group. |
 | A peer's family | `activate`, and a route-map in each direction: the family's policy, or `accept-all` without one. FRR's `ebgp-requires-policy` then always holds. |
 | A peer's family with `defaultOriginateWhen` | `default-originate route-map do-<list>`, and in its instance's address family `redistribute kernel` and `redistribute connected` through `track-<vrf>-<family>`. |
+| A `BGP` family's `routeSource` | `route-map src-<vrf>-<family>` with `set src <address>`, which zebra applies to BGP's routes of the family through `ip protocol bgp route-map` or `ipv6 protocol bgp route-map`, under `vrf <name>` for a document with `vrf`. |
 | `PrefixList` | `ip prefix-list` or `ipv6 prefix-list pl-<name>`, the entries at sequence numbers 5, 10, 15 and on. |
 | `CommunityList` | `bgp community-list standard cl-<name>`, or `bgp large-community-list` for large communities. |
 | `RoutingPolicy` | `route-map rp-<name>`, the terms at sequence numbers 10, 20, 30 and on, and the default at 65535. A term's AS path and the communities it removes get lists of their own, `asp-<policy>-<seq>` and `rm-<policy>-<seq>`. |

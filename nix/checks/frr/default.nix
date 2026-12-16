@@ -7,7 +7,9 @@
 # down and holds down until it ends, as the VRRP hold alone does, and its show vrrp json is the status tests' recording. Then
 # FRR runs a BGP session with a password to a peer in a network namespace: after bgpd is killed, and
 # after zebra is killed, which stops its clients, systemd starts the daemons again, they load
-# their config again and the session, its route and a static route come back. Last, FRR forms
+# their config again and the session, its route and a static route come back; a reload sets the
+# route's source address through zebra's route-map of BGP's routes once a link holds it, which
+# the frr effect's probe and a start wait for, and takes it back. Last, FRR forms
 # OSPFv2 and OSPFv3 adjacencies with keys to the peer and installs the routes it learns, announces
 # its kernel's routes and a default route, keeps them at the highest cost while the hold of a reboot
 # lasts, and forms the adjacencies in a VRF.
@@ -34,6 +36,10 @@ let
   ];
   # The rendered config, which frr.service fills in.
   rendered = "/run/frr-test/frr.conf";
+  # The frr effect's readiness probe, which takes the rendered config's directory.
+  sourcesReady = "${
+    lib.getExe (pkgs.callPackage ../../packages/chalkos-router.nix { })
+  } frr sources-ready";
   # The crash test's config: a peer group's password, which the fill fills in, a session with the
   # peer and a static route.
   crash = pkgs.writeText "crash.conf" ''
@@ -50,6 +56,38 @@ let
      neighbor 192.0.2.2 peer-group peer-fabric
     exit
   '';
+  # The session with the peer as the renderer writes it, which the reload takes, and the same with
+  # the source address of BGP's IPv4 routes on src0.
+  routed = ''
+    frr defaults traditional
+    log syslog informational
+    route-map accept-all permit 10
+    exit
+    router bgp 65001
+     bgp router-id 192.0.2.1
+     no bgp default ipv4-unicast
+     neighbor peer-fabric peer-group
+     neighbor peer-fabric remote-as 65002
+     neighbor peer-fabric password @secret_bgp.fabric@
+     neighbor peer-fabric timers connect 1
+     neighbor 192.0.2.2 peer-group peer-fabric
+     address-family ipv4 unicast
+      neighbor peer-fabric activate
+      neighbor peer-fabric route-map accept-all in
+      neighbor peer-fabric route-map accept-all out
+     exit-address-family
+    exit
+  '';
+  unsourced = pkgs.writeText "unsourced.conf" routed;
+  sourced = pkgs.writeText "sourced.conf" (
+    routed
+    + ''
+      route-map src-default-ipv4 permit 10
+       set src 192.0.2.100
+      exit
+      ip protocol bgp route-map src-default-ipv4
+    ''
+  );
   # The peer, a zebra and bgpd of its own in a network namespace, announces a prefix.
   peer = pkgs.writeText "peer.conf" ''
     frr defaults traditional
@@ -128,6 +166,7 @@ let
     router-edge = edge;
     router-vrf = testdata + "/vrf.conf";
     router-tracked = testdata + "/tracked.conf";
+    router-source = testdata + "/source.conf";
     router-ospf = ospf;
     # Another area and cost, the core links without their keys, the kernel's routes announced
     # without a policy and the default route always.
@@ -234,6 +273,14 @@ let
     ]
     [
       "router-vrf"
+      "router-source"
+    ]
+    [
+      "router-source"
+      "router-vrf"
+    ]
+    [
+      "router-vrf"
       "router-none"
     ]
     [
@@ -297,8 +344,9 @@ let
         path[depth] = $0
         prefix = ""
         for (i = 0; i < depth; i++) if (i in path) prefix = prefix path[i] " >"
-        # FRR shows the bfd node once it had a profile; its profiles name it.
-        if ($0 != "bfd") print prefix $0
+        # FRR shows the bfd node once it had a profile, and the node of a VRF once it had a
+        # command; the lines in them name them.
+        if ($0 != "bfd" && $0 !~ /^vrf /) print prefix $0
       }' | sort
   '';
 in
@@ -371,11 +419,21 @@ pkgs.testers.runNixOSTest {
         machine.succeed("printf example-password >/run/chalkos/credentials/frr/bgp.password")
         machine.succeed("printf example-key >/run/chalkos/credentials/frr/ospf.core")
 
+    # Links of the default VRF and of tenant hold the route sources of router-source, which the fill
+    # applies only then.
+    machine.succeed(
+        "ip link add srcd type dummy && ip address add 192.0.2.10/32 dev srcd && ip address add 2001:db8::10/128 dev srcd && ip link set srcd up",
+        "ip link add tenant type vrf table 100 && ip link set tenant up",
+        "ip link add srct type dummy && ip link set srct master tenant && ip address add 198.51.100.10/32 dev srct && ip link set srct up",
+    )
     fresh = {}
     for name in goldens:
         with subtest(f"FRR runs {name}"):
             start(name)
             fresh[name] = machine.succeed("${running}")
+    for line in ["ip protocol bgp route-map src-default-ipv4", "ipv6 protocol bgp route-map src-default-ipv6", "vrf tenant > ip protocol bgp route-map src-tenant-ipv4"]:
+        if line not in fresh["router-source"].splitlines():
+            raise Exception(f"FRR runs router-source without {line!r}:\n{fresh['router-source']}")
 
     for a, b in [${
       lib.concatMapStrings (t: ''("${lib.elemAt t 0}", "${lib.elemAt t 1}"), '') transitions
@@ -396,6 +454,7 @@ pkgs.testers.runNixOSTest {
                 raise Exception(f"{a} reloaded to {b} differs from {b} loaded fresh:\n{diff}")
             if p := plan():
                 raise Exception(f"after the reload to {b}, the reload plans:\n{p}")
+    machine.succeed("ip link delete srct && ip link delete tenant && ip link delete srcd")
 
     # lan0, a dummy link, has the devices of the virtual router 1, as router-networkd creates them,
     # held down as the image's udev rule leaves them: alone on its link, the router becomes master
@@ -517,6 +576,42 @@ pkgs.testers.runNixOSTest {
         session()
         if (got := machine.succeed("${running}")) != before:
             raise Exception(f"after zebra's restart, FRR runs:\n{got}")
+
+    # zebra installs no route whose source no link holds, so the frr effect's probe waits for the
+    # address, a reload without it leaves out the route-map's protocol line and keeps the route, and
+    # a start waits for it; with the address, a reload adds the route-map of BGP's routes, which
+    # zebra installs again with its source, and a reload without it takes it back. Before the
+    # reloads, the route leaves from veth0's address.
+    with subtest("BGP's routes take the source address of their route-map"):
+        machine.succeed("ip link add src0 type dummy && ip link set src0 up")
+        machine.succeed("install -m 644 ${unsourced} ${rendered} && systemctl restart frr")
+        machine.wait_until_succeeds("ip route get 198.51.100.1 | grep -q 'src 192.0.2.1 '", timeout=60)
+        machine.succeed("install -m 644 ${sourced} ${rendered}")
+        if (status := machine.execute("${sourcesReady} ${dirOf rendered}")[0]) != 75:
+            raise Exception(f"without the source address, the probe exits with {status}")
+        machine.succeed("systemctl reload frr")
+        machine.fail("vtysh -c 'show running-config' | grep -q 'protocol bgp route-map'")
+        machine.succeed("ip route get 198.51.100.1 | grep -q 'src 192.0.2.1 '")
+        machine.succeed("ip address add 192.0.2.100/32 dev src0")
+        machine.succeed("${sourcesReady} ${dirOf rendered}")
+        machine.succeed("systemctl reload frr")
+        machine.wait_until_succeeds("ip route get 198.51.100.1 | grep -q 'src 192.0.2.100 '", timeout=30)
+        if p := plan():
+            raise Exception(f"after the reload to the route source, the reload plans:\n{p}")
+        machine.succeed("ip address delete 192.0.2.100/32 dev src0")
+        machine.succeed("systemctl restart --no-block frr && sleep 2 && ip address add 192.0.2.100/32 dev src0")
+        machine.wait_until_succeeds("ip route get 198.51.100.1 | grep -q 'src 192.0.2.100 '", timeout=60)
+        machine.wait_until_succeeds("test \"$(systemctl is-active frr)\" = active", timeout=30)
+        machine.succeed("install -m 644 ${unsourced} ${rendered} && systemctl reload frr")
+        machine.wait_until_succeeds("ip route get 198.51.100.1 | grep -q 'src 192.0.2.1 '", timeout=30)
+        machine.succeed("ip link delete src0")
+        # The kernel refuses a tentative IPv6 address as a route's source, which veth0 holds until
+        # duplicate address detection ends.
+        machine.succeed("mkdir -p /run/frr-test/v6 && printf 'route-map src-default-ipv6 permit 10\\n set src 2001:db8:1::100\\nexit\\nipv6 protocol bgp route-map src-default-ipv6\\n' >/run/frr-test/v6/frr.conf")
+        if (status := machine.execute("ip -6 address add 2001:db8:1::100/64 dev veth0 && ${sourcesReady} /run/frr-test/v6")[0]) != 75:
+            raise Exception(f"with a tentative source address, the probe exits with {status}")
+        machine.wait_until_succeeds("${sourcesReady} /run/frr-test/v6", timeout=30)
+        machine.succeed("ip -6 address delete 2001:db8:1::100/64 dev veth0 && rm -r /run/frr-test/v6")
 
     with subtest("FRR forms OSPF adjacencies with keys and learns the peer's routes"):
         machine.succeed(

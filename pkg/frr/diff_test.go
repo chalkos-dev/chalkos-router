@@ -11,7 +11,8 @@ import (
 )
 
 // goldens are the frr.conf files of testdata, by name: the router renderer's goldens of the
-// examples none, leaf, edge and vrf, and of a tracked default route, as FRR's own test fixtures.
+// examples none, leaf, edge and vrf, of a tracked default route and of the image test
+// bgp-route-source, as FRR's own test fixtures.
 func goldens(t *testing.T) map[string]string {
 	t.Helper()
 	paths, err := filepath.Glob("testdata/*.conf")
@@ -499,6 +500,19 @@ func TestDiffVRRP(t *testing.T) {
 	}
 	if got, want := Diff(running, mustParse(t, "")).Script(), "interface lan0\n vrrp 1 preempt\n no vrrp 1 ipv6 2001:db8::1\n no vrrp 1 ip 192.0.2.1\n no vrrp 1 priority 200\n no vrrp 1 version 3\nexit\n"; got != want {
 		t.Errorf("plan without VRRP:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A VRF's route-map of a protocol's routes changes in place, and goes without the VRF, which FRR
+// keeps.
+func TestDiffVRFProtocol(t *testing.T) {
+	vrf := func(lines string) *Config { return mustParse(t, "vrf tenant\n"+lines+"exit-vrf\n") }
+	running := vrf(" ip protocol bgp route-map src-a\n ipv6 protocol bgp route-map src-a6\n")
+	if got, want := Diff(running, vrf(" ip protocol bgp route-map src-b\n")).Script(), "vrf tenant\n no ipv6 protocol bgp route-map src-a6\n ip protocol bgp route-map src-b\nexit-vrf\n"; got != want {
+		t.Errorf("plan:\n%s\nwant:\n%s", got, want)
+	}
+	if got, want := Diff(running, mustParse(t, "")).Script(), "vrf tenant\n no ipv6 protocol bgp route-map src-a6\n no ip protocol bgp route-map src-a\nexit-vrf\n"; got != want {
+		t.Errorf("plan without the route-maps:\n%s\nwant:\n%s", got, want)
 	}
 }
 

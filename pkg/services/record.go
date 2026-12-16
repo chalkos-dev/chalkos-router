@@ -3,11 +3,15 @@ package services
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/chalkos-dev/chalkos-router/pkg/frr"
+	frrrender "github.com/chalkos-dev/chalkos-router/pkg/frr/render"
 	"github.com/chalkos-dev/chalkos-router/pkg/kernel"
 )
 
@@ -65,6 +69,31 @@ func ResolverVRFsReady(resolverDir, networkdDir string, links func() ([]kernel.L
 		if !ready {
 			return ErrNotReady
 		}
+	}
+	return nil
+}
+
+// FRRSourcesReady succeeds when held, by VRF, lists each source address that the frr.conf in
+// frrDir sets for the routes of a VRF, in that VRF, and fails with ErrNotReady while one is
+// missing: zebra installs no route whose source its VRF does not hold, and does not install it
+// again once the VRF does.
+func FRRSourcesReady(frrDir string, held func() (map[string][]netip.Addr, error)) error {
+	data, err := os.ReadFile(filepath.Join(frrDir, frrrender.File))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, missing := frr.WithoutMissingSources(string(data), nil); len(missing) == 0 {
+		return nil
+	}
+	addrs, err := held()
+	if err != nil {
+		return err
+	}
+	if _, missing := frr.WithoutMissingSources(string(data), addrs); len(missing) > 0 {
+		return ErrNotReady
 	}
 	return nil
 }

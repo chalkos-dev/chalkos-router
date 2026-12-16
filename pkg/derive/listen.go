@@ -33,6 +33,26 @@ func (d Model) CheckTimeServerListeners() error {
 	return errors.Join(errs...)
 }
 
+// CheckRouteSources refuses, each document at its first fault, an address of a BGP document's
+// routeSource that no Network document gives to a link of its VRF, as the kernel refuses a route
+// whose source the VRF does not hold.
+func (d Model) CheckRouteSources() error {
+	var errs []error
+	for _, g := range d.BGP {
+		vrf := VRFOf(g.Spec.VRF)
+		for _, s := range []struct {
+			field string
+			addr  *netip.Addr
+		}{{"ipv4", g.Spec.RouteSource.IPv4}, {"ipv6", g.Spec.RouteSource.IPv6}} {
+			if s.addr != nil && !slices.ContainsFunc(d.Addresses, func(n NetworkAddress) bool { return n.Prefix.Addr() == *s.addr && d.vrfOfNetwork(n.Network) == vrf }) {
+				errs = append(errs, refusals.Errorf("BGP", g.Name, "spec.routeSource."+s.field, "no Network document gives the address %s to a link of VRF %s, and the kernel installs no route whose source its VRF does not hold; give it to a link of the VRF, such as a dummy one", *s.addr, vrf))
+				break
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // checkListen refuses the first address of listen, of the service of the document kind/name in
 // the VRF vrf, that Network documents give only to links of other VRFs.
 func (d Model) checkListen(kind, name, service, vrf string, listen []netip.Addr) error {

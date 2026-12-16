@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/chalkos-dev/chalkos-router/pkg/frr"
 	"github.com/chalkos-dev/chalkos-router/pkg/frr/credentials"
 	"github.com/chalkos-dev/chalkos-router/pkg/vrrp/track"
 )
@@ -23,7 +26,9 @@ const filled = "/run/frr/frr.conf"
 // shutdown, as a router does before it reboots. While the file vrrpHold exists, which outlives the
 // reboot, each virtual router stays shut down. Each virtual router of the file vrrpTrack one of
 // whose links or routes k reports down runs at its lowered priority. An empty path names no file.
-func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k track.Kernel) error {
+// With held, each protocol line of a route-map whose source address held does not list in the
+// line's VRF goes, once fill has waited at most wait for it, as withSources does.
+func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k track.Kernel, held func() (map[string][]netip.Addr, error), wait time.Duration) error {
 	src := rendered
 	if _, err := os.Stat(rendered); errors.Is(err, fs.ErrNotExist) {
 		src = fallback
@@ -33,21 +38,55 @@ func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k tr
 		return err
 	}
 	text := string(data)
+	if held != nil {
+		text = withSources(text, held, wait, 250*time.Millisecond)
+	}
 	shutdown, err := exists(marker)
 	if err != nil {
 		return err
 	}
-	held, err := exists(vrrpHold)
+	hold, err := exists(vrrpHold)
 	if err != nil {
 		return err
 	}
-	if shutdown || held {
+	if shutdown || hold {
 		text = gracefulShutdown(text, shutdown)
 	}
 	if lowered := lowered(vrrpTrack, k); len(lowered) > 0 {
 		text = lowerPriorities(text, lowered)
 	}
 	return credentials.FillText(text, out, dir)
+}
+
+// withSources is text without the protocol lines of the route-maps whose source addresses held,
+// by VRF, does not list in the lines' VRFs, once it has waited at most wait, asking every interval,
+// for them: zebra installs no route whose source its VRF does not hold, and does not install it
+// again once the VRF does, while without the line it installs the routes from the address the
+// kernel picks, until a reload finds the source. At boot, frr.service starts once networkd runs,
+// not once it has configured the links. It logs the sources it leaves out, every one when held
+// fails.
+func withSources(text string, held func() (map[string][]netip.Addr, error), wait, interval time.Duration) string {
+	unsourced, missing := frr.WithoutMissingSources(text, nil)
+	if len(missing) == 0 {
+		return text
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		addrs, err := held()
+		if err != nil {
+			log.Printf("leaving out the route sources %v: %v", missing, err)
+			return unsourced
+		}
+		kept, missing := frr.WithoutMissingSources(text, addrs)
+		switch {
+		case len(missing) == 0:
+			return text
+		case !time.Now().Before(deadline):
+			log.Printf("leaving out the route sources %v, which their VRFs do not hold yet; a reload applies them once they do", missing)
+			return kept
+		}
+		time.Sleep(interval)
+	}
 }
 
 // exists reports whether the file at path exists; an empty path names none.

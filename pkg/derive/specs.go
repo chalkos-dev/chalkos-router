@@ -161,6 +161,12 @@ type BGPSpec struct {
 		IPv4 *LeakSpec `json:"ipv4"`
 		IPv6 *LeakSpec `json:"ipv6"`
 	} `json:"import"`
+	// RouteSource is the source address of the routes the instance installs, by family; nil
+	// leaves the kernel's choice.
+	RouteSource struct {
+		IPv4 *netip.Addr `json:"ipv4"`
+		IPv6 *netip.Addr `json:"ipv6"`
+	} `json:"routeSource"`
 }
 
 // LeakSpec is what a BGP instance imports of one family from other VRFs' instances.
