@@ -22,6 +22,9 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 		f := strings.Fields(line)
 		indented := strings.TrimLeft(line, " \t") != line
 		switch {
+		case indented && routeMap != "" && len(f) == 1 && f[0] == "exit":
+			routeMap = ""
+		case indented && routeMap != "" && strings.HasPrefix(f[0], "!"):
 		case indented && routeMap != "":
 			if len(f) == 3 && f[0] == "set" && f[1] == "src" {
 				if a, err := netip.ParseAddr(f[2]); err == nil {

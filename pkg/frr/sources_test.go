@@ -59,3 +59,13 @@ func TestWithoutMissingSourcesTabs(t *testing.T) {
 		t.Errorf("WithoutMissingSources = %q, %v, want %q and the source", got, missing, maps)
 	}
 }
+
+// An indented exit or comment in a route-map is structure, not a command: the route-map still only
+// sets its source.
+func TestWithoutMissingSourcesStructure(t *testing.T) {
+	const maps = "route-map src-default-ipv4 permit 10\n ! the router's own address\n set src 192.0.2.10\n exit\n"
+	got, missing := WithoutMissingSources(maps+"ip protocol bgp route-map src-default-ipv4\n", nil)
+	if got != maps || !slices.Equal(missing, []netip.Addr{netip.MustParseAddr("192.0.2.10")}) {
+		t.Errorf("WithoutMissingSources = %q, %v, want %q and the source", got, missing, maps)
+	}
+}
