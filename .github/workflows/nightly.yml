@@ -1,9 +1,8 @@
-# Runs CI on main each night, which builds nix flake check and runs govulncheck: the Go
-# vulnerability database changes without a push, so a new advisory against main's code shows the
-# next morning. It runs no end-to-end or VM check; pull requests run those by their labels. A
-# failing check opens or updates the issue labelled ci-failure. vulnix scans the release images'
-# packages for CVEs and opens an issue labelled security for a high-score match. Forks do not run
-# it.
+# Nightly and manual runs include every VM and end-to-end check, flake checks, the container
+# test and govulncheck. The ci-failure issue links to failed jobs. The vulnerability database
+# changes even without a push. A failing scan opens or updates the issue labelled ci-failure.
+# vulnix scans release images for CVEs and opens a security issue for high-score matches.
+# Forks skip the workflow.
 name: nightly
 
 on:

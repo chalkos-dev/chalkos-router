@@ -1,8 +1,6 @@
-# Runs nix flake check, which builds the image's tests, the Go tests and the lint, on every pull
-# request and every push to main, and the checks that boot VMs on a pull request whose labels name
-# them: the end-to-end checks of nix/e2e.nix, which e2e names all of and e2e:<check> one, such as
-# e2e:router-pair, and the VM checks of nix/checks, which vm names all of and vm:<check> one, such
-# as vm:dataplane, as .github/labels.yml defines them; adding a label runs the workflow again. Every
+# Flake checks run on every pull request and push to main. Nightly runs also boot every VM
+# and end-to-end test. Pull requests select those jobs by label, as .github/labels.yml lists.
+# Adding a label runs the workflow again. Every
 # run but a draft's also runs govulncheck, which reads the Go vulnerability database from the
 # network and so runs outside the flake's checks, and the release pull request runs release-pr.
 # The container test, which runs Docker outside the flake's checks too, runs on a push to main, in
@@ -50,9 +48,9 @@ jobs:
       - name: nix flake check
         run: nix flake check --print-build-logs --keep-going
 
-  # The end-to-end and VM checks the pull request's labels name, each in a job of its own.
+  # Reusable workflows see the caller's event, including manual nightly runs.
   e2e-checks:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -63,19 +61,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
-      - name: List the checks the labels name
+      - name: Select router checks
         id: list
         env:
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           all=$(nix eval --json .#legacyPackages.x86_64-linux \
-            --apply 'p: { e2e = builtins.attrNames p.e2e; vm = builtins.attrNames p.vmChecks; }')
-          # Each check by its attribute path: e2e.<check> for e2e and e2e:<check>, vmChecks.<check>
-          # for vm and vm:<check>.
-          checks=$(jq -c --argjson labels "$LABELS" '
-            def pick($group; $attr):
-              [.[$group][] as $n | select($labels | index([$group]) or index([$group + ":" + $n])) | "\($attr).\($n)"];
-            pick("e2e"; "e2e") + pick("vm"; "vmChecks")' <<<"$all")
+            --apply 'p: { e2e = builtins.attrNames p.e2e; vmChecks = builtins.attrNames p.vmChecks; }')
+          checks=$(jq -ce --arg event "$GITHUB_EVENT_NAME" --argjson labels "$LABELS" \
+            -f .github/scripts/router-checks.jq <<<"$all")
           echo "checks=$checks" >>"$GITHUB_OUTPUT"
           echo "$checks"
 
@@ -91,6 +85,7 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         check: ${{ fromJSON(needs.e2e-checks.outputs.checks) }}
     steps:
@@ -126,8 +121,8 @@ jobs:
 
   # The container test runs the image router-container in Docker, which the Nix sandbox cannot
   # reach, so it runs on the runner as the app container-test: the containerlab example's two
-  # routers and its client, unprivileged, with Docker networks for the example's links. Like an
-  # end-to-end check, it runs on a push to main, in the nightly run, and on a ready pull request
+  # routers and its client, unprivileged, with Docker networks for the example's links.
+  # It runs on a push to main, in the nightly run, and on a ready pull request
   # with the label e2e or e2e:container.
   container:
     if: >-
@@ -266,6 +261,7 @@ jobs:
           CHECK: ${{ needs.check.result }}
           E2E_CHECKS: ${{ needs.e2e-checks.result }}
           E2E: ${{ needs.e2e.result }}
+          MATRIX: ${{ needs.e2e-checks.outputs.checks }}
           GOVULNCHECK: ${{ needs.govulncheck.result }}
           CONTAINER: ${{ needs.container.result }}
           RELEASE_PR: ${{ needs.release-pr.result }}
@@ -274,10 +270,19 @@ jobs:
         run: |
           echo "checks: $CHECK, e2e: $E2E_CHECKS $E2E, govulncheck: $GOVULNCHECK, container: $CONTAINER, release pull request: $RELEASE_PR, title: $PR_TITLE, sign-offs: $DCO"
           passed() { [ "$1" = success ] || { [ "$EVENT" != pull_request ] && [ "$1" = skipped ]; }; }
-          # The e2e job skips when no label names a check, and release-pr on every pull request
-          # but the release's.
-          [ "$CHECK" = success ] && passed "$PR_TITLE" && passed "$DCO" && passed "$E2E_CHECKS" &&
-            { [ "$E2E" = success ] || [ "$E2E" = skipped ]; } &&
+          # Require every selected check, including the complete nightly matrix.
+          case "$EVENT" in
+            push)
+              [ "$E2E_CHECKS" = skipped ]
+              [ "$E2E" = skipped ] ;;
+            pull_request)
+              [ "$E2E_CHECKS" = success ]
+              if [ "$MATRIX" = '[]' ]; then [ "$E2E" = skipped ]; else [ "$E2E" = success ]; fi ;;
+            *)
+              [ "$E2E_CHECKS" = success ]
+              [ "$E2E" = success ] ;;
+          esac
+          [ "$CHECK" = success ] && passed "$PR_TITLE" && passed "$DCO" &&
             { [ "$GOVULNCHECK" = success ] || { [ "$DRAFT" = true ] && [ "$GOVULNCHECK" = skipped ]; }; } &&
             { [ "$CONTAINER" = success ] || { [ "$EVENT" = pull_request ] && [ "$CONTAINER" = skipped ]; }; } &&
             { [ "$RELEASE_PR" = success ] || [ "$RELEASE_PR" = skipped ]; }
@@ -285,19 +290,26 @@ jobs:
   # A failed check on a push to main or in the nightly run opens the issue labelled ci-failure, or
   # comments on the open one.
   report:
-    needs: [check, govulncheck, container]
-    if: always() && github.event_name != 'pull_request'
+    needs: result
+    if: always() && github.event_name != 'pull_request' && needs.result.result == 'failure'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       issues: write
     steps:
       - name: Open or update the issue
-        if: contains(needs.*.result, 'failure')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BODY: "The ${{ github.event_name }} run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} of ${{ github.sha }} failed."
         run: |
+          # A job timeout also appears here, even if its last step never ran.
+          jobs="repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          if failed=$(gh api --paginate "$jobs" --jq '.jobs[] |
+            select(.conclusion == "failure" or .conclusion == "timed_out") |
+            "- [\(.name)](\(.html_url))"'); then
+            BODY=$(printf '%s\n\n%s' "$BODY" "$failed")
+          fi
           number=$(gh issue list --label ci-failure --state open --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "$BODY"
