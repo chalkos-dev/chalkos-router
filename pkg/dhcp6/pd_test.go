@@ -1,9 +1,13 @@
 package dhcp6
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -125,5 +129,87 @@ func touch(t *testing.T, file, content string) {
 	t.Helper()
 	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A nonempty directory at a record path makes removal fail even when tests run as root.
+func blockRecord(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, filepath.Join(path, "busy"), "")
+}
+
+func TestPDRemoval(t *testing.T) {
+	for _, hook := range []string{"lease6_release", "lease6_decline", "lease6_expire"} {
+		t.Run(hook, func(t *testing.T) {
+			dir := t.TempDir()
+			vars := map[string]string{"QUERY6_IFACE_NAME": "cust0", "LEASE6_TYPE": "IA_PD", "LEASE6_ADDRESS": "2001:db8::", "LEASE6_PREFIX_LEN": "56"}
+			pdHook(t, dir, hook, vars)
+			blocked := filepath.Join(dir, "cust0_2001:db8::_56")
+			blockRecord(t, blocked)
+			other := filepath.Join(dir, "cust1_2001:db8::_56")
+			touch(t, other, "")
+			err := PD(dir, hook, func(key string) string { return vars[key] })
+			if !errors.Is(err, syscall.ENOTEMPTY) || !strings.Contains(err.Error(), blocked) || !strings.Contains(err.Error(), hook) {
+				t.Fatalf("removal error = %v", err)
+			}
+			_, err = os.Stat(other)
+			if hook == "lease6_expire" {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("expiry skipped the other link: %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("other link: %v", err)
+			}
+		})
+	}
+}
+
+func TestPDExpiryDirectoryError(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "records")
+	vars := map[string]string{"LEASE6_TYPE": "IA_PD", "LEASE6_ADDRESS": "2001:db8::", "LEASE6_PREFIX_LEN": "56"}
+	pdHook(t, dir, "lease6_expire", vars)
+	touch(t, dir, "")
+	err := PD(dir, "lease6_expire", func(key string) string { return vars[key] })
+	if !errors.Is(err, syscall.ENOTDIR) || !strings.Contains(err.Error(), dir) {
+		t.Fatalf("directory error = %v", err)
+	}
+}
+
+func TestPDCommitContinuesAfterFailures(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "records")
+	for _, path := range []string{dir, dir + ".new"} {
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	blocked := filepath.Join(dir, "cust0_2001:db8:1::_56")
+	removed := filepath.Join(dir, "cust0_2001:db8:2::_56")
+	failedWrite := filepath.Join(dir, "cust0_2001:db8:3::_56")
+	blockRecord(t, blocked)
+	touch(t, removed, "")
+	blockRecord(t, failedWrite)
+	vars := map[string]string{
+		"QUERY6_IFACE_NAME": "cust0", "QUERY6_REMOTE_ADDR": "fe80::1",
+		"DELETED_LEASES6_SIZE": "2", "LEASES6_SIZE": "2",
+	}
+	for i, lease := range []string{"DELETED_LEASES6_AT0_", "DELETED_LEASES6_AT1_", "LEASES6_AT0_", "LEASES6_AT1_"} {
+		vars[lease+"TYPE"] = "IA_PD"
+		vars[lease+"ADDRESS"] = fmt.Sprintf("2001:db8:%d::", i+1)
+		vars[lease+"PREFIX_LEN"] = "56"
+		vars[lease+"CLTT"] = "1800000000"
+		vars[lease+"VALID_LIFETIME"] = "600"
+	}
+	err := PD(dir, "leases6_committed", func(key string) string { return vars[key] })
+	if err == nil || !strings.Contains(err.Error(), blocked) || !strings.Contains(err.Error(), failedWrite) {
+		t.Fatalf("commit error = %v", err)
+	}
+	if _, err := os.Stat(removed); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("removal: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "cust0_2001:db8:4::_56")); err != nil || string(data) != "fe80::1 1800000600\n" {
+		t.Fatalf("new record = %q, %v", data, err)
 	}
 }

@@ -1,11 +1,13 @@
 package dhcp6
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 var (
@@ -40,6 +42,12 @@ func PD(dir, hook string, env func(string) string) error {
 		return filepath.Join(dir, link+"_"+address+"_"+length), true
 	}
 	isPD := func(v string) bool { return env(v) == "IA_PD" }
+	var failures []error
+	remove := func(path string) {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failures = append(failures, err)
+		}
+	}
 	switch hook {
 	case "leases6_committed":
 		for i := range count(env("DELETED_LEASES6_SIZE")) {
@@ -48,7 +56,7 @@ func PD(dir, hook string, env func(string) string) error {
 				continue
 			}
 			if f, ok := record(env(lease+"ADDRESS"), env(lease+"PREFIX_LEN")); ok {
-				removeRecord(f)
+				remove(f)
 			}
 		}
 		for i := range count(env("LEASES6_SIZE")) {
@@ -67,7 +75,7 @@ func PD(dir, hook string, env func(string) string) error {
 				continue
 			}
 			if err := writeRecord(dir, f, fmt.Sprintf("%s %d\n", via, from+lifetime)); err != nil {
-				return err
+				failures = append(failures, err)
 			}
 		}
 	case "lease6_release", "lease6_decline":
@@ -75,7 +83,7 @@ func PD(dir, hook string, env func(string) string) error {
 			return nil
 		}
 		if f, ok := record(env("LEASE6_ADDRESS"), env("LEASE6_PREFIX_LEN")); ok {
-			removeRecord(f)
+			remove(f)
 		}
 	case "lease6_expire":
 		// An expiry names no link: the prefix's record of any link goes.
@@ -83,10 +91,19 @@ func PD(dir, hook string, env func(string) string) error {
 		if !isPD("LEASE6_TYPE") || !pdAddress.MatchString(address) || !pdLength.MatchString(length) {
 			return nil
 		}
-		records, _ := filepath.Glob(filepath.Join(dir, "*_"+address+"_"+length))
-		for _, f := range records {
-			removeRecord(f)
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			failures = append(failures, err)
 		}
+		suffix := "_" + address + "_" + length
+		for _, entry := range entries {
+			if name, ok := strings.CutSuffix(entry.Name(), suffix); ok && pdLink.MatchString(name) {
+				remove(filepath.Join(dir, entry.Name()))
+			}
+		}
+	}
+	if err := errors.Join(failures...); err != nil {
+		return fmt.Errorf("%s: %w", hook, err)
 	}
 	return nil
 }
@@ -99,9 +116,6 @@ func count(v string) int {
 	}
 	return n
 }
-
-// removeRecord removes the record f, which may be gone already.
-func removeRecord(f string) { _ = os.Remove(f) }
 
 // writeRecord writes the record f whole in dir.new, a directory of its own on the same file system,
 // then renames it into place, so that chalkos-router dhcp6 routes never reads half a record and the

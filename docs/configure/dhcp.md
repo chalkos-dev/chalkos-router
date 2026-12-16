@@ -342,6 +342,13 @@ its unit's state, such as `active`; a relay whose unit is not active marks the b
 `chalkctl logs r1 --unit router-dhcp.service` the log of the unit that starts the servers and
 `chalkctl logs r1 --unit dnsmasq-relay@guest.service` a relay's.
 
+If a prefix stays routed after release, check the DHCPv6 server log for
+`chalkos-router-dhcp6-pd`. The hook reports the lease event, record path and
+filesystem error and continues processing other leases. A record that survives
+a failed removal can restore the route on the next reconciliation until the
+record expires. Compare the route with `dhcp-leases` and check storage and
+directory permissions on the affected node.
+
 The routes of delegated prefixes have the protocol `dhcp-pd`:
 
 ```sh

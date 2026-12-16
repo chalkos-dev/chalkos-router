@@ -273,6 +273,17 @@ pkgs.testers.runNixOSTest {
         machine.succeed("chalkos-router dhcp6 routes ${dir}")
         got(machine.succeed("ip -6 route show table 500 proto 65").strip(), "", "the routes after the release")
 
+    with subtest("Kea logs the record path when release cannot remove it"):
+        machine.succeed("systemd-run --unit cpe-retry -p NetworkNamespacePath=/run/netns/cpe dhcpcd -f /tmp/cpe.conf -B -6 eth0")
+        machine.wait_until_succeeds(f"test -f {record}", timeout=30)
+        machine.succeed(f"mv {record} /tmp/saved-pd-record && mkdir {record} && touch {record}/busy")
+        machine.succeed(ns("cpe", "dhcpcd -6 -k eth0"))
+        machine.wait_until_succeeds(
+            f"journalctl -u kea-dhcp6-access.service -o cat | grep -F 'chalkos-router-dhcp6-pd: lease6_release: remove {record}:'",
+            timeout=30,
+        )
+        machine.succeed(f"unlink {record}/busy && rmdir {record}")
+
     printer4 = "default\toffice\t192.0.2.10\t52:54:00:12:34:56\tprinter"
     guest4 = "guest\tguests\t198.51.100.10\t52:54:00:aa:bb:cc\t-"
     printer6 = "default\toffice6\t2001:db8:1::10\t52:54:00:12:34:56\tprinter"
