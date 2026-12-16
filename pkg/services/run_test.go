@@ -690,27 +690,28 @@ func TestServicesGateClosesWhileWaiting(t *testing.T) {
 	})
 }
 
-// FRRSourcesReady holds without a rendered config or route sources and once a link holds each
-// source, and asks to wait while one does not.
+// FRRSourcesReady holds without a rendered config or route sources and once the route-map's VRF
+// holds each source, and asks to wait while it does not, though another VRF holds the address.
 func TestFRRSourcesReady(t *testing.T) {
-	const conf = "route-map src-default-ipv6 permit 10\n set src 2001:db8::10\nexit\n"
+	const conf = "route-map src-tenant-ipv6 permit 10\n set src 2001:db8::10\nexit\nvrf tenant\n ipv6 protocol bgp route-map src-tenant-ipv6\nexit-vrf\n"
 	src := netip.MustParseAddr("2001:db8::10")
 	for name, c := range map[string]struct {
 		conf string
-		held []netip.Addr
+		held map[string][]netip.Addr
 		want error
 	}{
-		"no rendered config": {"", nil, nil},
-		"no route source":    {"router bgp 64512\nexit\n", nil, nil},
-		"missing":            {conf, []netip.Addr{netip.MustParseAddr("2001:db8::11")}, ErrNotReady},
-		"held":               {conf, []netip.Addr{src}, nil},
+		"no rendered config":  {"", nil, nil},
+		"no route source":     {"router bgp 64512\nexit\n", nil, nil},
+		"missing":             {conf, map[string][]netip.Addr{"tenant": {netip.MustParseAddr("2001:db8::11")}}, ErrNotReady},
+		"held by another VRF": {conf, map[string][]netip.Addr{"": {src}}, ErrNotReady},
+		"held by the VRF":     {conf, map[string][]netip.Addr{"tenant": {src}}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			if c.conf != "" {
 				touch(t, filepath.Join(dir, "frr.conf"), c.conf)
 			}
-			if err := FRRSourcesReady(dir, func() ([]netip.Addr, error) { return c.held, nil }); !errors.Is(err, c.want) {
+			if err := FRRSourcesReady(dir, func() (map[string][]netip.Addr, error) { return c.held, nil }); !errors.Is(err, c.want) {
 				t.Errorf("error %v, want %v", err, c.want)
 			}
 		})

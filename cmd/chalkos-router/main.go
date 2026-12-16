@@ -52,8 +52,8 @@
 // device the kernel adds down and applies each new device's keys of sysctl.d with SYSTEMDSYSCTL,
 // as udev does elsewhere; it tells systemd it is ready once it watches. resolver vrfs-ready exits
 // with 75 while a VRF of a resolver of RESOLVERDIR lacks the table its .netdev of NETWORKDDIR
-// gives. frr sources-ready exits with 75 while no link holds an address that FRRDIR's frr.conf
-// sets as the source of routes, or holds it tentatively. nat64 apply brings Jool's or TAYGA's
+// gives. frr sources-ready exits with 75 while a VRF does not hold, or holds tentatively, an
+// address that FRRDIR's frr.conf sets as the source of its routes. nat64 apply brings Jool's or TAYGA's
 // instances, their namespaces and links and the routes to them to the files of the output jool or
 // tayga in DIR, and removes them all with stop.
 // diag nat64-sessions prints a NAT64 instance's sessions.

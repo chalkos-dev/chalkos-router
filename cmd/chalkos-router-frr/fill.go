@@ -57,11 +57,11 @@ func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k tr
 }
 
 // waitSources waits at most wait, asking held every interval, until it lists each source address
-// the rendered config sets for routes. zebra installs no route whose source no link holds, and does
-// not install it again once a link does; at boot, frr.service starts once networkd runs, not once
-// it has configured the links. Past the wait, or when held fails, it logs the missing addresses and
-// FRR starts without them.
-func waitSources(rendered string, held func() ([]netip.Addr, error), wait, interval time.Duration) {
+// the rendered config sets for a VRF's routes in that VRF. zebra installs no route whose source
+// its VRF does not hold, and does not install it again once the VRF does; at boot, frr.service
+// starts once networkd runs, not once it has configured the links. Past the wait, or when held
+// fails, it logs the missing addresses and FRR starts without them.
+func waitSources(rendered string, held func() (map[string][]netip.Addr, error), wait, interval time.Duration) {
 	data, err := os.ReadFile(rendered)
 	if err != nil || len(frr.MissingSources(string(data), nil)) == 0 {
 		return
@@ -77,7 +77,7 @@ func waitSources(rendered string, held func() ([]netip.Addr, error), wait, inter
 		case len(missing) == 0:
 			return
 		case time.Now().After(deadline):
-			log.Printf("filling in FRR's config while no link holds the route sources %v; zebra installs the routes once they change", missing)
+			log.Printf("filling in FRR's config while their VRFs do not hold the route sources %v; zebra installs the routes once they change", missing)
 			return
 		}
 		time.Sleep(interval)

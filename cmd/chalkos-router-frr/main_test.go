@@ -165,33 +165,36 @@ func TestFillLowersPriorities(t *testing.T) {
 	}
 }
 
-// waitSources returns once a link holds each source address of the rendered config, and after
-// the wait without them, so FRR still starts; without a rendered config it waits for nothing.
+// waitSources returns once the default VRF holds the source address of the rendered config, and
+// once its wait has passed without, so FRR still starts; without a rendered config it waits for
+// nothing.
 func TestWaitSources(t *testing.T) {
 	rendered := filepath.Join(t.TempDir(), "frr.conf")
 	src := netip.MustParseAddr("192.0.2.10")
 	calls := 0
-	heldLater := func() ([]netip.Addr, error) {
+	heldLater := func() (map[string][]netip.Addr, error) {
 		calls++
 		if calls < 3 {
 			return nil, nil
 		}
-		return []netip.Addr{src}, nil
+		return map[string][]netip.Addr{"": {src}}, nil
 	}
 	waitSources(rendered, heldLater, time.Minute, time.Millisecond)
 	if calls != 0 {
 		t.Errorf("without a rendered config, waitSources asked the kernel %d times", calls)
 	}
-	if err := os.WriteFile(rendered, []byte("route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\n"), 0o600); err != nil {
+	conf := "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\nip protocol bgp route-map src-default-ipv4\n"
+	if err := os.WriteFile(rendered, []byte(conf), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	waitSources(rendered, heldLater, time.Minute, time.Millisecond)
 	if calls != 3 {
 		t.Errorf("waitSources asked the kernel %d times, want until it held the source, 3", calls)
 	}
-	start := time.Now()
-	waitSources(rendered, func() ([]netip.Addr, error) { return nil, nil }, 20*time.Millisecond, time.Millisecond)
-	if time.Since(start) > time.Second {
-		t.Errorf("waitSources waited %v past its wait", time.Since(start))
+	// Past the wait, it returns after one more answer rather than sleeping an interval.
+	calls = 0
+	waitSources(rendered, func() (map[string][]netip.Addr, error) { calls++; return nil, nil }, 0, time.Hour)
+	if calls != 1 {
+		t.Errorf("past its wait, waitSources asked the kernel %d times, want 1", calls)
 	}
 }

@@ -121,28 +121,45 @@ func IPv4Addrs(link string) ([]Addr, error) {
 }
 
 // HeldAddrs lists the addresses of the node's network namespace that the kernel takes as a
-// route's source.
-func HeldAddrs() ([]netip.Addr, error) {
+// route's source, by the VRF of their devices, "" for the default one.
+func HeldAddrs() (map[string][]netip.Addr, error) {
+	links, err := completeDump(netlink.LinkList)
+	if err != nil {
+		return nil, fmt.Errorf("list the node's network devices: %w", err)
+	}
 	addrs, err := completeDump(func() ([]netlink.Addr, error) { return netlink.AddrList(nil, netlink.FAMILY_ALL) })
 	if err != nil {
 		return nil, fmt.Errorf("list the node's addresses: %w", err)
 	}
-	return held(addrs), nil
+	return held(links, addrs)
 }
 
-// held are addrs but the tentative ones and those whose duplicate address detection failed,
-// which the kernel refuses as a route's source.
-func held(addrs []netlink.Addr) []netip.Addr {
-	var out []netip.Addr
+// held are addrs by the VRF of their devices among links, a VRF device's own for its addresses,
+// but the tentative ones and those whose duplicate address detection failed, which the kernel
+// refuses as a route's source.
+func held(links []netlink.Link, addrs []netlink.Addr) (map[string][]netip.Addr, error) {
+	devices, err := fromNetlink(links)
+	if err != nil {
+		return nil, err
+	}
+	vrfs := map[int]string{}
+	for i, d := range devices {
+		if d.Kind == "vrf" {
+			d.VRF = d.Name
+		}
+		vrfs[links[i].Attrs().Index] = d.VRF
+	}
+	out := map[string][]netip.Addr{}
 	for _, a := range addrs {
 		if a.Flags&(unix.IFA_F_TENTATIVE|unix.IFA_F_DADFAILED) != 0 {
 			continue
 		}
 		if ip, ok := netip.AddrFromSlice(a.IP); ok {
-			out = append(out, ip.Unmap())
+			vrf := vrfs[a.LinkIndex]
+			out[vrf] = append(out[vrf], ip.Unmap())
 		}
 	}
-	return out
+	return out, nil
 }
 
 // TableRoute is a route's table and destination.

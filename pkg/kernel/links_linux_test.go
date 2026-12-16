@@ -63,20 +63,30 @@ func TestCompleteDump(t *testing.T) {
 	}
 }
 
-// An address the kernel takes as a route's source is held; a tentative one or one whose duplicate
+// An address the kernel takes as a route's source is held, by the VRF of its device, "" for the
+// default one and a VRF device's own for its addresses; a tentative one or one whose duplicate
 // address detection failed is not, as the kernel refuses it.
 func TestHeld(t *testing.T) {
-	addr := func(s string, flags int) netlink.Addr {
+	addr := func(s string, link, flags int) netlink.Addr {
 		a := netip.MustParseAddr(s)
-		return netlink.Addr{IPNet: &net.IPNet{IP: a.AsSlice(), Mask: net.CIDRMask(a.BitLen(), a.BitLen())}, Flags: flags}
+		return netlink.Addr{IPNet: &net.IPNet{IP: a.AsSlice(), Mask: net.CIDRMask(a.BitLen(), a.BitLen())}, LinkIndex: link, Flags: flags}
 	}
-	got := held([]netlink.Addr{
-		addr("192.0.2.10", 0),
-		addr("2001:db8::10", unix.IFA_F_NODAD),
-		addr("2001:db8::11", unix.IFA_F_TENTATIVE),
-		addr("2001:db8::12", unix.IFA_F_DADFAILED|unix.IFA_F_TENTATIVE),
+	links := []netlink.Link{
+		&netlink.Device{LinkAttrs: netlink.LinkAttrs{Index: 1, Name: "lo"}},
+		&netlink.Vrf{LinkAttrs: netlink.LinkAttrs{Index: 5, Name: "tenant"}, Table: 100},
+		&netlink.Device{LinkAttrs: netlink.LinkAttrs{Index: 2, Name: "lan0", MasterIndex: 5}},
+	}
+	got, err := held(links, []netlink.Addr{
+		addr("192.0.2.10", 1, 0),
+		addr("2001:db8::10", 2, unix.IFA_F_NODAD),
+		addr("2001:db8::11", 2, unix.IFA_F_TENTATIVE),
+		addr("2001:db8::12", 2, unix.IFA_F_DADFAILED|unix.IFA_F_TENTATIVE),
+		addr("198.51.100.1", 5, 0),
 	})
-	want := []netip.Addr{netip.MustParseAddr("192.0.2.10"), netip.MustParseAddr("2001:db8::10")}
+	want := map[string][]netip.Addr{"": {netip.MustParseAddr("192.0.2.10")}, "tenant": {netip.MustParseAddr("2001:db8::10"), netip.MustParseAddr("198.51.100.1")}}
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("held = %v, want %v", got, want)
 	}

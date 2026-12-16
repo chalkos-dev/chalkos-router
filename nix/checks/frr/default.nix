@@ -588,7 +588,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("ip link delete src0")
         # The kernel refuses a tentative IPv6 address as a route's source, which veth0 holds until
         # duplicate address detection ends.
-        machine.succeed("mkdir -p /run/frr-test/v6 && printf 'route-map src-default-ipv6 permit 10\\n set src 2001:db8:1::100\\nexit\\n' >/run/frr-test/v6/frr.conf")
+        machine.succeed("mkdir -p /run/frr-test/v6 && printf 'route-map src-default-ipv6 permit 10\\n set src 2001:db8:1::100\\nexit\\nipv6 protocol bgp route-map src-default-ipv6\\n' >/run/frr-test/v6/frr.conf")
         if (status := machine.execute("ip -6 address add 2001:db8:1::100/64 dev veth0 && ${sourcesReady} /run/frr-test/v6")[0]) != 75:
             raise Exception(f"with a tentative source address, the probe exits with {status}")
         machine.wait_until_succeeds("${sourcesReady} /run/frr-test/v6", timeout=30)

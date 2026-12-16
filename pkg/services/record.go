@@ -73,10 +73,11 @@ func ResolverVRFsReady(resolverDir, networkdDir string, links func() ([]kernel.L
 	return nil
 }
 
-// FRRSourcesReady succeeds when held lists each source address that the frr.conf in frrDir sets
-// for routes, and fails with ErrNotReady while one is missing: zebra installs no route whose
-// source no link holds, and does not install it again once a link does.
-func FRRSourcesReady(frrDir string, held func() ([]netip.Addr, error)) error {
+// FRRSourcesReady succeeds when held, by VRF, lists each source address that the frr.conf in
+// frrDir sets for the routes of a VRF, in that VRF, and fails with ErrNotReady while one is
+// missing: zebra installs no route whose source its VRF does not hold, and does not install it
+// again once the VRF does.
+func FRRSourcesReady(frrDir string, held func() (map[string][]netip.Addr, error)) error {
 	data, err := os.ReadFile(filepath.Join(frrDir, frrrender.File))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil

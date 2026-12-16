@@ -31,8 +31,9 @@ in from the credential of that name in $CREDENTIALS_DIRECTORY; while the shutdow
 each BGP instance announces a graceful shutdown, and while it or the VRRP hold exists, each
 virtual router is shut down; each virtual router of the VRRP track file, which the frr output
 renders, runs at its track priority while one of its links or routes is down; it first waits up to
-15 seconds for a link to hold each address RENDERED sets as the source of routes. reload applies
-FILE to the running FRR through vtysh; -n prints the commands that would apply it and runs none.`
+15 seconds for each VRF to hold the addresses RENDERED sets as the source of its routes.
+reload applies FILE to the running FRR through vtysh; -n prints the commands that would apply it
+and runs none.`
 
 func main() {
 	log.SetFlags(0)
