@@ -11,7 +11,7 @@ import (
 // addresses, each once in the config's order. zebra installs no route whose source its VRF does
 // not hold, and does not install it again once the VRF does; without the line, it installs the
 // routes from the address the kernel picks. A route-map that does more than set the source, as a
-// filter does, keeps its line.
+// filter does, keeps its line, though its source counts as missing.
 func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, []netip.Addr) {
 	var b strings.Builder
 	sources := map[string]netip.Addr{}
@@ -20,7 +20,7 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 	vrf, routeMap := "", ""
 	for line := range strings.Lines(text) {
 		f := strings.Fields(line)
-		indented := strings.HasPrefix(line, " ")
+		indented := strings.TrimLeft(line, " \t") != line
 		switch {
 		case indented && routeMap != "":
 			if len(f) == 3 && f[0] == "set" && f[1] == "src" {
@@ -43,11 +43,13 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 			vrf = ""
 		// The renderer writes each route-map before the lines that apply it.
 		case len(f) == 5 && (f[0] == "ip" || f[0] == "ipv6") && f[1] == "protocol" && f[3] == "route-map":
-			if a, ok := sources[f[4]]; ok && !more[f[4]] && !slices.Contains(held[vrf], a) {
+			if a, ok := sources[f[4]]; ok && !slices.Contains(held[vrf], a) {
 				if !slices.Contains(missing, a) {
 					missing = append(missing, a)
 				}
-				continue
+				if !more[f[4]] {
+					continue
+				}
 			}
 		}
 		b.WriteString(line)

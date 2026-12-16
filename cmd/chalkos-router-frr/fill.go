@@ -81,7 +81,7 @@ func withSources(text string, held func() (map[string][]netip.Addr, error), wait
 			log.Printf("applying the route sources unchecked: %v", err)
 			return text
 		default:
-			log.Printf("leaving out the route sources %v, which their VRFs do not hold yet; a reload applies them once they do", missing)
+			log.Printf("the VRFs do not hold the route sources %v yet: leaving out the lines of their source-only route-maps, which a reload applies once they do", missing)
 			return kept
 		}
 		time.Sleep(interval)

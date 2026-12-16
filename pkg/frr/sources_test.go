@@ -36,15 +36,26 @@ func TestWithoutMissingSources(t *testing.T) {
 }
 
 // A protocol line stays while its route-map does more than set a source, as a flavor's filter
-// that also sets one: leaving it out would drop the filter too.
+// that also sets one: leaving it out would drop the filter too. Its source still counts as
+// missing, which the readiness probe waits for.
 func TestWithoutMissingSourcesKeepsFilters(t *testing.T) {
+	src := netip.MustParseAddr("192.0.2.10")
 	for name, maps := range map[string]string{
 		"a deny entry": "route-map source-ipv4 permit 10\n set src 192.0.2.10\nexit\nroute-map source-ipv4 deny 20\nexit\n",
 		"a match":      "route-map source-ipv4 permit 10\n match interface eth0\n set src 192.0.2.10\nexit\n",
 	} {
 		text := maps + "ip protocol bgp route-map source-ipv4\n"
-		if got, missing := WithoutMissingSources(text, nil); got != text || missing != nil {
-			t.Errorf("%s: WithoutMissingSources = %q, %v, want the config whole", name, got, missing)
+		if got, missing := WithoutMissingSources(text, nil); got != text || !slices.Equal(missing, []netip.Addr{src}) {
+			t.Errorf("%s: WithoutMissingSources = %q, %v, want the config whole and %v", name, got, missing, src)
 		}
+	}
+}
+
+// A route-map's commands indented with a tab, as FRR's parser takes them, count as with spaces.
+func TestWithoutMissingSourcesTabs(t *testing.T) {
+	const maps = "route-map src-default-ipv4 permit 10\n\tset src 192.0.2.10\nexit\n"
+	got, missing := WithoutMissingSources(maps+"ip protocol bgp route-map src-default-ipv4\n", nil)
+	if got != maps || !slices.Equal(missing, []netip.Addr{netip.MustParseAddr("192.0.2.10")}) {
+		t.Errorf("WithoutMissingSources = %q, %v, want %q and the source", got, missing, maps)
 	}
 }
