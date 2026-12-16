@@ -175,7 +175,7 @@ in
     };
     fallback = lib.mkOption {
       type = lib.types.path;
-      description = "frr.conf of a node without a rendered one, as in maintenance mode, which runs no BGP.";
+      description = "frr.conf of a node without a rendered one, as in maintenance mode, which runs no BGP. It holds only the commands chalkos-router-frr reload knows, as the rendered one does.";
     };
     shutdownMarker = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
