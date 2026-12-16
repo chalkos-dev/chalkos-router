@@ -244,10 +244,14 @@ and the router restores live routes after boot.
 
 The router reconciles up to 65,536 live delegations across all VRFs on record changes
 and once a minute. It compares prefixes in each routing table and skips routes whose
-next hop, link and expiry still match. Changes run in batches of up to 1,024. The command
+next hop, link and expiry still match. A slow route dump can trigger a conservative
+refresh. Each batch handles up to 1,024 prefixes. The command
 has 28 seconds within the service's 30-second timeout. If a link is down, the next pass
 retries missing routes. When the input is incomplete or exceeds the limit, the router
-skips stale route deletion and lets kernel expiry remove old routes.
+skips stale route deletion and lets kernel expiry remove old routes. If only a VRF
+device is missing, its unresolved prefixes stay protected while cleanup continues
+for other prefixes. With complete input the router withdraws a superseded next hop
+before installing its replacement, even if the new link is down.
 
 ## Relay requests to another server
 

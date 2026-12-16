@@ -146,6 +146,7 @@ func TestSyncReplacesMultipath(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
+		"route del 2001:db8:100::/56 table 254 proto 65",
 		"route replace 2001:db8:100::/56 via fe80::1 dev cust0 proto 65 table 254 expires 600",
 	}
 	if !slices.Equal(changes(r), want) {
@@ -234,7 +235,7 @@ func TestReconcileAtRecordLimit(t *testing.T) {
 		records[i].Via = netip.MustParseAddr("fe80::2")
 	}
 	sync()
-	if len(r.Cmds) != 64 || len(changes(r)) != MaxPDRecords {
+	if len(r.Cmds) != 64 || len(changes(r)) != 2*MaxPDRecords {
 		t.Fatalf("got %d commands for %d records", len(r.Cmds), MaxPDRecords)
 	}
 	for _, cmd := range r.Cmds {
@@ -248,7 +249,7 @@ func TestRouteLifetime(t *testing.T) {
 	start := time.Unix(1800000000, 0)
 	s := snapshot{start: start, end: start.Add(3 * time.Second)}
 	rt := PDRoute{Link: "lan0", Via: netip.MustParseAddr("fe80::1"), Ends: start.Add(600 * time.Second)}
-	for expires, want := range map[int64]bool{0: false, 300: false, 596: true, 600: true, 601: true, 900: false} {
+	for expires, want := range map[int64]bool{0: false, 300: false, 596: false, 599: true, 600: true, 601: true, 900: false} {
 		if got := s.matches(installed{Link: "lan0", Gateway: "fe80::1", Expires: expires}, rt); got != want {
 			t.Errorf("expires %d: match = %v", expires, got)
 		}
@@ -258,7 +259,7 @@ func TestRouteLifetime(t *testing.T) {
 func TestReconcileGuardrails(t *testing.T) {
 	now := time.Now()
 	rt := PDRoute{VRF: "missing", Link: "lan0", Prefix: netip.MustParsePrefix("2001:db8::/64"), Ends: now.Add(time.Hour)}
-	s := snapshot{now, now, []installed{{Destination: "2001:db8:1::/64"}}}
+	s := snapshot{now, now, []installed{{Destination: "2001:db8::/64"}}}
 	r := new(tooltest.Runner)
 	sync := func(ctx context.Context) error {
 		return reconcile(ctx, r, []PDRoute{rt}, s, map[string]uint32{"default": 254}, false, time.Now, io.Discard)
@@ -283,5 +284,60 @@ func TestReconcileGuardrails(t *testing.T) {
 	}
 	if len(r.Cmds) != 0 {
 		t.Fatalf("unexpected commands: %v", r.Cmds)
+	}
+}
+
+func TestRenewalDuringSlowDump(t *testing.T) {
+	start := time.Unix(1800000000, 0)
+	end := start.Add(10 * time.Second)
+	rt := PDRoute{VRF: "default", Link: "lan0", Prefix: netip.MustParsePrefix("2001:db8::/64"), Via: netip.MustParseAddr("fe80::1"), Ends: start.Add(16 * time.Second)}
+	s := snapshot{start, end, []installed{{Destination: rt.Prefix.String(), Gateway: "fe80::1", Link: "lan0", Expires: 8}}}
+	r := new(tooltest.Runner)
+	if err := reconcile(t.Context(), r, []PDRoute{rt}, s, map[string]uint32{"default": 254}, false, func() time.Time { return end }, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"route replace 2001:db8::/64 via fe80::1 dev lan0 proto 65 table 254 expires 6"}
+	if got := changes(r); !slices.Equal(got, want) {
+		t.Fatalf("renewal = %q, want %q", got, want)
+	}
+}
+
+func TestWithdrawSupersededRoute(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	rt := PDRoute{VRF: "access", Link: "lan0", Prefix: netip.MustParsePrefix("2001:db8::/64"), Via: netip.MustParseAddr("fe80::2"), Ends: now.Add(time.Hour)}
+	s := snapshot{now, now, []installed{{Destination: rt.Prefix.String(), Table: "500", Link: "lan0", Gateway: "fe80::1", Expires: 3600}}}
+	for _, partial := range []bool{false, true} {
+		r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "ip -6 -force -batch -", Err: errors.New("link down")}}}
+		if err := reconcile(t.Context(), r, []PDRoute{rt}, s, map[string]uint32{"access": 500}, partial, func() time.Time { return now }, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"route del 2001:db8::/64 table 500 proto 65", "route replace 2001:db8::/64 via fe80::2 dev lan0 proto 65 vrf access expires 3600"}
+		if partial {
+			want = want[1:]
+		}
+		if got := changes(r); !slices.Equal(got, want) {
+			t.Errorf("partial %t: commands = %q, want %q", partial, got, want)
+		}
+	}
+}
+
+func TestMissingVRFProtectsOnlyUnresolvedPrefixes(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	records := []PDRoute{
+		{VRF: "missing", Prefix: netip.MustParsePrefix("2001:db8:1::/64")},
+		{VRF: "missing", Prefix: netip.MustParsePrefix("2001:db8:2::/64")},
+	}
+	s := snapshot{now, now, []installed{
+		{Destination: "2001:db8:1::/64", Table: "500"},
+		{Destination: "2001:db8:2::/64", Table: "500"},
+		{Destination: "2001:db8:3::/64", Table: "501"},
+	}}
+	r := new(tooltest.Runner)
+	var log strings.Builder
+	if err := reconcile(t.Context(), r, records, s, map[string]uint32{"healthy": 501}, false, func() time.Time { return now }, &log); err != nil {
+		t.Fatal(err)
+	}
+	if got := changes(r); !slices.Equal(got, []string{"route del 2001:db8:3::/64 table 501 proto 65"}) || strings.Count(log.String(), "missing") != 1 {
+		t.Errorf("changes = %q, log = %q", got, log.String())
 	}
 }

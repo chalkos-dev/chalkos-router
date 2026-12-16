@@ -156,36 +156,43 @@ func (k installed) key() (routeKey, error) {
 	return routeKey{prefix, uint32(table)}, nil
 }
 
-// ip samples each lifetime during the dump and rounds down to seconds.
-// Allow one second for rounding when installing and reading the route.
+// A lifetime sampled at the beginning of a slow dump can already be
+// exhausted when the dump ends. Compare against the earliest sample time,
+// allowing one second for rounding, never the duration of the dump.
 func (s snapshot) matches(k installed, rt PDRoute) bool {
-	return k.Link == rt.Link && k.Gateway == rt.Via.String() && k.Expires > 0 &&
-		k.Expires >= int64(rt.Ends.Sub(s.end)/time.Second)-1 &&
-		k.Expires <= int64(rt.Ends.Sub(s.start)/time.Second)+1
+	remaining := int64(rt.Ends.Sub(s.start) / time.Second)
+	return k.Link == rt.Link && k.Gateway == rt.Via.String() &&
+		k.Expires > int64(s.end.Sub(s.start)/time.Second) &&
+		k.Expires >= remaining-1 && k.Expires <= remaining+1
 }
 
 func reconcile(ctx context.Context, run tool.Runner, recorded []PDRoute, current snapshot, tables map[string]uint32, partial bool, now func() time.Time, stderr io.Writer) error {
 	desired := make(map[routeKey]*PDRoute, len(recorded))
 	missing := map[string]bool{}
+	unresolved := map[netip.Prefix]bool{}
 	for i := range recorded {
 		rt := &recorded[i]
 		table, ok := tables[rt.VRF]
 		if !ok {
+			unresolved[rt.Prefix] = true
 			if missing[rt.VRF] {
 				continue
 			}
 			missing[rt.VRF] = true
-			fmt.Fprintf(stderr, "cannot resolve routing table for %s; removing no route\n", rt.VRF)
-			partial = true
+			fmt.Fprintf(stderr, "cannot resolve routing table for %s; preserving its prefixes\n", rt.VRF)
 			continue
 		}
 		// ip batch commands are line-oriented. Never interpolate unchecked record text.
+		if !services.ShortName.MatchString(rt.VRF) {
+			return fmt.Errorf("invalid delegation VRF %q", rt.VRF)
+		}
 		if !derive.InterfaceName.MatchString(rt.Link) || strings.Contains(rt.Link, "*") {
 			return fmt.Errorf("invalid delegation link %q", rt.Link)
 		}
 		desired[routeKey{rt.Prefix, table}] = rt
 	}
 	var changes []routeChange
+	superseded := map[routeKey]bool{}
 	for _, k := range current.routes {
 		key, err := k.key()
 		if err != nil {
@@ -193,12 +200,19 @@ func reconcile(ctx context.Context, run tool.Runner, recorded []PDRoute, current
 		}
 		rt, ok := desired[key]
 		if !ok {
-			if !partial {
+			if !partial && !unresolved[key.prefix] {
 				changes = append(changes, routeChange{key: key})
 			}
 			continue
 		}
-		if rt != nil && current.matches(k, *rt) {
+		if rt == nil {
+			continue
+		}
+		if !partial && !unresolved[key.prefix] && (k.Link != rt.Link || k.Gateway != rt.Via.String()) {
+			// Withdraw the previous delegation even if the new link is down.
+			superseded[key] = true
+		}
+		if current.matches(k, *rt) {
 			desired[key] = nil
 		}
 	}
@@ -206,15 +220,16 @@ func reconcile(ctx context.Context, run tool.Runner, recorded []PDRoute, current
 		rt := &recorded[i]
 		key := routeKey{rt.Prefix, tables[rt.VRF]}
 		if desired[key] == rt {
-			changes = append(changes, routeChange{key: key, replace: rt})
+			changes = append(changes, routeChange{key: key, replace: rt, withdraw: superseded[key]})
 		}
 	}
 	return applyChanges(ctx, run, changes, now, stderr)
 }
 
 type routeChange struct {
-	key     routeKey
-	replace *PDRoute // nil deletes a stale route
+	key      routeKey
+	replace  *PDRoute // nil deletes a stale route
+	withdraw bool     // remove a superseded next hop before replacing it
 }
 
 // Bound each batch so a slow pass recomputes lease time for later
@@ -227,12 +242,21 @@ func applyChanges(ctx context.Context, run tool.Runner, changes []routeChange, n
 		var batch bytes.Buffer
 		for _, change := range chunk {
 			rt := change.replace
-			if rt == nil {
+			if rt == nil || change.withdraw {
 				fmt.Fprintf(&batch, "route del %s table %d proto %d\n", change.key.prefix, change.key.table, PDProtocol)
+			}
+			if rt == nil {
 				continue
 			}
 			if left := rt.Ends.Sub(now()); left > 0 {
-				fmt.Fprintf(&batch, "route replace %s via %s dev %s proto %d table %d expires %d\n", rt.Prefix, rt.Via, rt.Link, PDProtocol, change.key.table, max(left/time.Second, 1))
+				fmt.Fprintf(&batch, "route replace %s via %s dev %s proto %d", rt.Prefix, rt.Via, rt.Link, PDProtocol)
+				// Resolve a named VRF at write time. It may have been recreated since the dump.
+				if rt.VRF != derive.DefaultVRF {
+					fmt.Fprintf(&batch, " vrf %s", rt.VRF)
+				} else {
+					fmt.Fprintf(&batch, " table %d", unix.RT_TABLE_MAIN)
+				}
+				fmt.Fprintf(&batch, " expires %d\n", max(left/time.Second, 1))
 			}
 		}
 		if batch.Len() == 0 {
