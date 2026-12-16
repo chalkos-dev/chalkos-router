@@ -43,6 +43,8 @@ func TestWithoutMissingSourcesKeepsFilters(t *testing.T) {
 	for name, maps := range map[string]string{
 		"a deny entry": "route-map source-ipv4 permit 10\n set src 192.0.2.10\nexit\nroute-map source-ipv4 deny 20\nexit\n",
 		"a match":      "route-map source-ipv4 permit 10\n match interface eth0\n set src 192.0.2.10\nexit\n",
+		// A repeated header changes the entry's action, which Parse keeps in one context.
+		"a repeated header": "route-map source-ipv4 permit 10\n set src 192.0.2.10\nexit\nroute-map source-ipv4 deny 10\nexit\n",
 	} {
 		text := maps + "ip protocol bgp route-map source-ipv4\n"
 		if got, missing := WithoutMissingSources(text, nil); got != text || !slices.Equal(missing, []netip.Addr{src}) {

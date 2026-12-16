@@ -20,13 +20,19 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 	}
 	sources := map[string]netip.Addr{}
 	more := map[string]bool{}
+	// Parse keeps an entry's first header, but a later one of the same sequence number changes its
+	// action.
+	for line := range strings.Lines(text) {
+		if f := strings.Fields(line); len(f) == 4 && f[0] == "route-map" && f[2] != "permit" {
+			more[f[1]] = true
+		}
+	}
 	for _, ctx := range c.Contexts {
 		if ctx.kind != routeMap {
 			continue
 		}
-		key := strings.Fields(ctx.Keys[0])
-		name := key[1]
-		more[name] = more[name] || key[2] != "permit" || len(ctx.Lines) == 0
+		name := strings.Fields(ctx.Keys[0])[1]
+		more[name] = more[name] || len(ctx.Lines) == 0
 		for _, l := range ctx.Lines {
 			a, ok := setSource(l.Text)
 			if ok {
