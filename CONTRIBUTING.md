@@ -23,6 +23,7 @@ nix build .#router-kvm          # the router image for KVM; .#router-metal for m
 nix flake check                 # the image's tests, the Go tests, the lint and the strict docs build
 nix develop -c go test ./...    # the Go tests alone
 nix build .#vmChecks.dataplane  # forwarding, VRFs, VRRP's devices, NAT64, WireGuard, the status hook; needs KVM
+nix build .#vmChecks.dhcp       # DHCP servers, prefix delegation and relays; needs KVM
 nix build .#vmChecks.frr        # FRR's units: fills, reloads and restarts; needs KVM
 nix build .#e2e.router-pair     # the end-to-end test, two VMs; needs KVM
 nix build .#docs                # the documentation site
@@ -76,9 +77,21 @@ against the Go vulnerability database and fails when the code calls a function w
 vulnerability. Run it the same way before you push a dependency change. The release pull request
 also runs `release-pr`, as [Releases](#releases) describes.
 
-A push to `main` runs `nix flake check` and govulncheck, and the nightly run does the same each
-night, since the vulnerability database changes without a push. A failure opens the issue labelled
-`ci-failure`, or comments on the open one. The nightly run also scans the release images' packages
+Pushes to `main` and nightly runs include `nix flake check`, govulncheck and the container
+test. The nightly workflow runs at 02:41 UTC and can also be started manually. Both variants
+discover every check in `legacyPackages.x86_64-linux.vmChecks` and `.e2e`. Up to two matrix
+jobs run at a time, each with a 120-minute timeout. A failure leaves the other jobs running.
+
+| Check | Coverage |
+| --- | --- |
+| `vmChecks.dataplane` | Forwarding, firewall, VRFs, VRRP, NAT64 and WireGuard |
+| `vmChecks.dhcp` | DHCP servers, prefix delegation, routes and relays |
+| `vmChecks.frr` | BGP and OSPF convergence and route recovery after reload |
+| `e2e.router-pair` | Two router images boot, forward traffic and roll back a trial |
+
+The matrix check in `nix flake check` verifies selection without booting VMs. It requires both
+groups to be nonempty. A failed push or nightly run opens or updates the `ci-failure` issue
+with links to failed jobs. The nightly run also scans the release images' packages
 with vulnix and opens an issue labelled `security` for a CVE with a CVSS v3 score of 7 or more.
 Matches that do not apply go in `.github/vulnix-whitelist.toml` with their reason, or in chalkos's
 whitelist when the package comes from chalkos.

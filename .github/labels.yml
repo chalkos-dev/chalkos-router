@@ -38,6 +38,9 @@
 - name: "vm:dataplane"
   color: "1d76db"
   description: Runs the VM check dataplane, the firewall, VRFs, NAT64, WireGuard and the status hook on one VM
+- name: "vm:dhcp"
+  color: "1d76db"
+  description: Runs the DHCP server, prefix delegation and relay VM check
 - name: ci-failure
   color: "b60205"
   description: CI failed on main or in the nightly run

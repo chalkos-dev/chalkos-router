@@ -5,6 +5,7 @@
   chalkos-router,
   outPath,
   orchestration,
+  routerChecks,
 }:
 let
   # A hook table or descriptor as the goldens hold it: store paths, which change with every build,
@@ -45,6 +46,44 @@ in
     installPhase = "touch $out";
     doCheck = false;
   };
+
+  # Exercise the selector against the real exports without building the VMs.
+  ci-matrix =
+    let
+      e2e = builtins.attrNames routerChecks.e2e;
+      vmChecks = builtins.attrNames routerChecks.vmChecks;
+      expected = map (name: "e2e.${name}") e2e ++ map (name: "vmChecks.${name}") vmChecks;
+    in
+    pkgs.runCommand "chalkos-router-ci-matrix"
+      {
+        nativeBuildInputs = [
+          pkgs.jq
+          pkgs.actionlint
+          pkgs.shellcheck
+        ];
+        exports = builtins.toJSON { inherit e2e vmChecks; };
+        expected = builtins.toJSON expected;
+      }
+      ''
+        cd ${outPath}
+        actionlint -shellcheck shellcheck .github/workflows/{ci,nightly}.yml
+        selectChecks() {
+          jq -ce --arg event "$1" --argjson labels "$2" -f .github/scripts/router-checks.jq
+        }
+        test "$(selectChecks schedule null <<<"$exports")" = "$expected"
+        test "$(selectChecks workflow_dispatch null <<<"$exports")" = "$expected"
+        test "$(selectChecks pull_request '["vm","e2e","vm:dhcp"]' <<<"$exports")" = "$expected"
+        test "$(selectChecks pull_request '["e2e:container"]' <<<"$exports")" = '[]'
+        test "$(selectChecks pull_request '[]' <<<"$exports")" = '[]'
+        test "$(selectChecks pull_request '["vm:dhcp","e2e:router-pair"]' <<<"$exports")" = '["e2e.router-pair","vmChecks.dhcp"]'
+        for group in vmChecks e2e; do
+          if jq --arg group "$group" '.[$group] = []' <<<"$exports" | selectChecks schedule null; then
+            echo "accepted an empty $group" >&2
+            exit 1
+          fi
+        done
+        touch "$out"
+      '';
 
   lint =
     pkgs.runCommand "chalkos-router-lint"

@@ -114,6 +114,7 @@
         }
         // import ./nix/checks {
           inherit pkgs chalkos-router;
+          routerChecks = self.legacyPackages.${system};
           inherit (self) outPath;
           orchestration = self.nixosConfigurations.router-kvm.config.system.build.chalkosOrchestration;
         }
