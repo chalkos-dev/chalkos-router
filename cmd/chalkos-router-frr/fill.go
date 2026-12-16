@@ -63,25 +63,24 @@ func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k tr
 // for them: zebra installs no route whose source its VRF does not hold, and does not install it
 // again once the VRF does, while without the line it installs the routes from the address the
 // kernel picks, until a reload finds the source. At boot, frr.service starts once networkd runs,
-// not once it has configured the links. It logs the sources it leaves out, every one when held
-// fails.
+// not once it has configured the links. It logs the sources it leaves out. While held fails, it
+// asks again; past the wait it keeps text whole, as a fill without the check would.
 func withSources(text string, held func() (map[string][]netip.Addr, error), wait, interval time.Duration) string {
-	unsourced, missing := frr.WithoutMissingSources(text, nil)
-	if len(missing) == 0 {
+	if _, missing := frr.WithoutMissingSources(text, nil); len(missing) == 0 {
 		return text
 	}
 	deadline := time.Now().Add(wait)
 	for {
 		addrs, err := held()
-		if err != nil {
-			log.Printf("leaving out the route sources %v: %v", missing, err)
-			return unsourced
-		}
 		kept, missing := frr.WithoutMissingSources(text, addrs)
 		switch {
-		case len(missing) == 0:
+		case err == nil && len(missing) == 0:
 			return text
-		case !time.Now().Before(deadline):
+		case time.Now().Before(deadline):
+		case err != nil:
+			log.Printf("applying the route sources unchecked: %v", err)
+			return text
+		default:
 			log.Printf("leaving out the route sources %v, which their VRFs do not hold yet; a reload applies them once they do", missing)
 			return kept
 		}
