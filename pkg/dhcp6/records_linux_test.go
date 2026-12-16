@@ -71,7 +71,7 @@ func TestReadPDRecords(t *testing.T) {
 		".new.abc":                     "fe80::1\n",
 	}
 	writeRecords(t, dir, records)
-	routes, err := ReadPDRecords(dir, pdPools, now)
+	routes, err := ReadPDRecords(t.Context(), dir, pdPools, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestReadPDRecords(t *testing.T) {
 	if left, _ := os.ReadDir(dir); len(left) != len(records) {
 		t.Errorf("%d files left of %d", len(left), len(records))
 	}
-	if routes, err := ReadPDRecords(filepath.Join(dir, "missing"), pdPools, now); routes != nil || err != nil {
+	if routes, err := ReadPDRecords(t.Context(), filepath.Join(dir, "missing"), pdPools, now); routes != nil || err != nil {
 		t.Errorf("a missing directory = %v, %v", routes, err)
 	}
 }
@@ -112,7 +112,7 @@ func TestReadPDRecordsOfOtherFiles(t *testing.T) {
 	var routes []PDRoute
 	var err error
 	go func() {
-		routes, err = ReadPDRecords(dir, pdPools, now)
+		routes, err = ReadPDRecords(t.Context(), dir, pdPools, now)
 		close(done)
 	}()
 	select {
@@ -134,13 +134,13 @@ func TestReadPDRecordsOfOtherDirectories(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
-	if routes, err := ReadPDRecords(link, pdPools, now); routes != nil || err == nil {
+	if routes, err := ReadPDRecords(t.Context(), link, pdPools, now); routes != nil || err == nil {
 		t.Errorf("a linked directory = %v, %v", routes, err)
 	}
 	if err := os.Chmod(real, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	if routes, err := ReadPDRecords(real, pdPools, now); routes != nil || err == nil || !strings.Contains(err.Error(), "only its owner writes") {
+	if routes, err := ReadPDRecords(t.Context(), real, pdPools, now); routes != nil || err == nil || !strings.Contains(err.Error(), "only its owner writes") {
 		t.Errorf("a directory every user writes = %v, %v", routes, err)
 	}
 }
@@ -163,10 +163,10 @@ func TestReadPDRecordsLimit(t *testing.T) {
 		writeRecords(t, dir, records)
 		return dir
 	}
-	if routes, err := readPDRecords(write(3, 5), pools, now, 3); err != nil || len(routes) != 3 {
+	if routes, err := readPDRecords(t.Context(), write(3, 5), pools, now, 3); err != nil || len(routes) != 3 {
 		t.Errorf("3 records of 3 and 5 ended: %d routes, %v", len(routes), err)
 	}
-	if routes, err := readPDRecords(write(4, 0), pools, now, 3); !errors.Is(err, ErrTooManyPDRecords) || len(routes) != 3 {
+	if routes, err := readPDRecords(t.Context(), write(4, 0), pools, now, 3); !errors.Is(err, ErrTooManyPDRecords) || len(routes) != 3 {
 		t.Errorf("4 records of 3: %d routes, %v", len(routes), err)
 	}
 }
@@ -181,7 +181,7 @@ func TestReadPDRecordsValid(t *testing.T) {
 		"cust0_2001:db8:100:100::_56": "fe80::1 " + strconv.FormatInt(now.Unix()+300, 10) + "\n",
 	})
 	pools := []PDPool{{VRF: "access", Link: "cust0", Range: netip.MustParsePrefix("2001:db8:100::/40"), Length: 56, Valid: 10 * time.Minute}}
-	routes, err := ReadPDRecords(dir, pools, now)
+	routes, err := ReadPDRecords(t.Context(), dir, pools, now)
 	if err != nil || len(routes) != 2 || !routes[0].Ends.Equal(now.Add(10*time.Minute)) || !routes[1].Ends.Equal(now.Add(5*time.Minute)) {
 		t.Errorf("routes = %v, %v", routes, err)
 	}
@@ -204,7 +204,7 @@ func TestReadPDRecordsUnread(t *testing.T) {
 	if err := os.Chmod(filepath.Join(dir, "cust0_2001:db8:100:100::_56"), 0); err != nil {
 		t.Fatal(err)
 	}
-	if routes, err := ReadPDRecords(dir, pdPools, now); !errors.Is(err, ErrUnreadPDRecords) || !errors.Is(err, unix.EACCES) || len(routes) != 1 || routes[0].Via != netip.MustParseAddr("fe80::1") {
+	if routes, err := ReadPDRecords(t.Context(), dir, pdPools, now); !errors.Is(err, ErrUnreadPDRecords) || !errors.Is(err, unix.EACCES) || len(routes) != 1 || routes[0].Via != netip.MustParseAddr("fe80::1") {
 		t.Errorf("an unread record: routes = %v, %v", routes, err)
 	}
 	if err := os.Remove(filepath.Join(dir, "cust0_2001:db8:100:100::_56")); err != nil {
@@ -216,7 +216,7 @@ func TestReadPDRecordsUnread(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "cust0_2001:db8:100:200::_56"), 0); err != nil {
 		t.Fatal(err)
 	}
-	routes, err := ReadPDRecords(dir, pdPools, now)
+	routes, err := ReadPDRecords(t.Context(), dir, pdPools, now)
 	if err != nil || len(routes) != 1 || routes[0].Via != netip.MustParseAddr("fe80::1") {
 		t.Errorf("an unread FIFO and directory: routes = %v, %v", routes, err)
 	}

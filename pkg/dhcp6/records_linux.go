@@ -2,6 +2,7 @@ package dhcp6
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -26,12 +27,12 @@ var ErrUnreadPDRecords = errors.New("unread records of delegated prefixes")
 // returns ErrTooManyPDRecords with the routes so far; ended records count toward no limit. A
 // record it cannot read it skips, and returns the other routes with ErrUnreadPDRecords. A missing
 // dir holds no records.
-func ReadPDRecords(dir string, pools []PDPool, now time.Time) ([]PDRoute, error) {
-	return readPDRecords(dir, pools, now, MaxPDRecords)
+func ReadPDRecords(ctx context.Context, dir string, pools []PDPool, now time.Time) ([]PDRoute, error) {
+	return readPDRecords(ctx, dir, pools, now, MaxPDRecords)
 }
 
 // readPDRecords is ReadPDRecords with the limit as a parameter, for tests.
-func readPDRecords(dir string, pools []PDPool, now time.Time, limit int) ([]PDRoute, error) {
+func readPDRecords(ctx context.Context, dir string, pools []PDPool, now time.Time, limit int) ([]PDRoute, error) {
 	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if errors.Is(err, unix.ENOENT) {
 		return nil, nil
@@ -52,6 +53,9 @@ func readPDRecords(dir string, pools []PDPool, now time.Time, limit int) ([]PDRo
 	var unread []error
 	live := 0
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		entries, err := d.ReadDir(256)
 		for _, e := range entries {
 			name := e.Name()

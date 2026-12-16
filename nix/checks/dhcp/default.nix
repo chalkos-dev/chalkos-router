@@ -105,6 +105,31 @@ let
       };
     }
   );
+  scaleConfig = pkgs.writeTextDir "kea-dhcp6.json" (
+    builtins.toJSON {
+      Dhcp6.subnet6 = [
+        {
+          interface = "pd0";
+          pd-pools = [
+            {
+              prefix = "2001:db8:abcd::";
+              prefix-len = 48;
+              delegated-len = 64;
+            }
+          ];
+        }
+      ];
+    }
+  );
+  scaleRecords = pkgs.writeText "pd-records.py" ''
+    import sys
+    import time
+
+    record = f"{sys.argv[1]} {int(time.time()) + 3600}"
+    for i in range(65536):
+        with open(f"${records}/pd0_2001:db8:abcd:{i:x}::_64", "w") as f:
+            f.write(record)
+  '';
   relayConfigs = "${tests}/dhcp-relay/dhcp-relay";
   # The DHCPv6 servers' hook path, as their units set it.
   hookPath = "-E KEA_HOOK_SCRIPTS_PATH=${pdHook}/bin";
@@ -123,6 +148,7 @@ pkgs.testers.runNixOSTest {
     # No network of the test driver's, whose eth1 would hold an address of the dhcp6 example's
     # 2001:db8:1::/64.
     virtualisation.vlans = [ ];
+    virtualisation.memorySize = 1536;
     # Last, a DHCPv4 server of the VRF gated runs as router-dhcp runs it, through chalkos-router
     # services, with a gate that names the device of a virtual router: kea-dhcp4@ stands in for
     # the image's server, router-dhcp and router-dhcp6-routes for its units, and router-vrrp-roles
@@ -234,7 +260,13 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"test -e {record}", timeout=30)
         cpe = machine.succeed(ns("cpe", "ip -6 -o addr show dev eth0 scope link | awk '{print $4}' | cut -d/ -f1")).strip()
         got(machine.succeed(f"cut -d' ' -f1 {record}").strip(), cpe, "the record's next hop")
-        machine.succeed("chalkos-router dhcp6 routes ${dir}")
+        machine.succeed(
+            "ip -6 route replace 2001:db8:100::/56 dev lo table 501 proto 65",
+            "ip -6 route replace 2001:db8:100::/56 dev lo table 502 proto static",
+            "chalkos-router dhcp6 routes ${dir}",
+            "ip -6 route show table 502 proto static | grep -q '^2001:db8:100::/56 '",
+        )
+        got(machine.succeed("ip -6 route show table all proto 65 | grep -c '^2001:db8:100::/56 '").strip(), "1", "routes across VRFs")
         machine.succeed(f"ip -6 route show table 500 proto 65 | grep -q '^2001:db8:100::/56 via {cpe} dev cust0 '")
         machine.succeed(ns("cpe", "dhcpcd -6 -k eth0"))
         machine.wait_until_succeeds(f"test ! -e {record}", timeout=30)
@@ -337,8 +369,8 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the firewall without the relays' openings relays nothing"):
         machine.succeed("nft -f ${tests}/none/router-nftables/ruleset.nft")
-        got = relayed()
-        assert got == ("", "", ""), f"the clients took {got} through a firewall without the relays' openings"
+        leases = relayed()
+        assert leases == ("", "", ""), f"the clients took {leases} through a firewall without the relays' openings"
 
     # vrrpd holds a backup's devices down and lets a master's up, as ip link set protodown does
     # here: router-dhcp runs the gated server only while vrrp4-9 is up, and router-vrrp-roles has
@@ -359,5 +391,20 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("systemctl is-active kea-dhcp4@gated.service", timeout=30)
         machine.succeed("ip link set vrrp4-9 protodown on")
         machine.wait_until_fails("systemctl is-active kea-dhcp4@gated.service", timeout=30)
+
+    with subtest("the full delegation range fits the route service timeout"):
+        machine.succeed(
+            "ip netns add scale",
+            ns("scale", "ip link add pd0 type dummy"),
+            ns("scale", "ip link set pd0 up"),
+            ns("scale", "ip -6 addr add fe80::1/64 dev pd0 nodad"),
+            "mount -t tmpfs -o mode=0755 tmpfs ${records}",
+        )
+        for phase, gateway in [("populate", "fe80::2"), ("unchanged", "fe80::2"), ("churn", "fe80::3")]:
+            if phase != "unchanged":
+                machine.succeed(f"${pkgs.python3}/bin/python ${scaleRecords} {gateway}")
+            machine.succeed(ns("scale", "timeout 30s chalkos-router dhcp6 routes ${scaleConfig}"))
+            count = machine.succeed(ns("scale", f"ip -6 route show proto 65 | grep -c 'via {gateway} dev pd0 '"))
+            got(count.strip(), "65536", phase)
   '';
 }
