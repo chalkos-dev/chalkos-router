@@ -7,9 +7,9 @@
 # down and holds down until it ends, as the VRRP hold alone does, and its show vrrp json is the status tests' recording. Then
 # FRR runs a BGP session with a password to a peer in a network namespace: after bgpd is killed, and
 # after zebra is killed, which stops its clients, systemd starts the daemons again, they load
-# their config again and the session, its route and a static route come back; once a link holds the
-# address, which the frr effect's probe and the fill wait for, a reload sets the route's source
-# address through zebra's route-map of BGP's routes and takes it back. Last, FRR forms
+# their config again and the session, its route and a static route come back; a reload sets the
+# route's source address through zebra's route-map of BGP's routes once a link holds it, which
+# the frr effect's probe and a start wait for, and takes it back. Last, FRR forms
 # OSPFv2 and OSPFv3 adjacencies with keys to the peer and installs the routes it learns, announces
 # its kernel's routes and a default route, keeps them at the highest cost while the hold of a reboot
 # lasts, and forms the adjacencies in a VRF.
@@ -419,11 +419,21 @@ pkgs.testers.runNixOSTest {
         machine.succeed("printf example-password >/run/chalkos/credentials/frr/bgp.password")
         machine.succeed("printf example-key >/run/chalkos/credentials/frr/ospf.core")
 
+    # Links of the default VRF and of tenant hold the route sources of router-source, which the fill
+    # applies only then.
+    machine.succeed(
+        "ip link add srcd type dummy && ip address add 192.0.2.10/32 dev srcd && ip address add 2001:db8::10/128 dev srcd && ip link set srcd up",
+        "ip link add tenant type vrf table 100 && ip link set tenant up",
+        "ip link add srct type dummy && ip link set srct master tenant && ip address add 198.51.100.10/32 dev srct && ip link set srct up",
+    )
     fresh = {}
     for name in goldens:
         with subtest(f"FRR runs {name}"):
             start(name)
             fresh[name] = machine.succeed("${running}")
+    for line in ["ip protocol bgp route-map src-default-ipv4", "ipv6 protocol bgp route-map src-default-ipv6", "vrf tenant > ip protocol bgp route-map src-tenant-ipv4"]:
+        if line not in fresh["router-source"].splitlines():
+            raise Exception(f"FRR runs router-source without {line!r}:\n{fresh['router-source']}")
 
     for a, b in [${
       lib.concatMapStrings (t: ''("${lib.elemAt t 0}", "${lib.elemAt t 1}"), '') transitions
@@ -444,6 +454,7 @@ pkgs.testers.runNixOSTest {
                 raise Exception(f"{a} reloaded to {b} differs from {b} loaded fresh:\n{diff}")
             if p := plan():
                 raise Exception(f"after the reload to {b}, the reload plans:\n{p}")
+    machine.succeed("ip link delete srct && ip link delete tenant && ip link delete srcd")
 
     # lan0, a dummy link, has the devices of the virtual router 1, as router-networkd creates them,
     # held down as the image's udev rule leaves them: alone on its link, the router becomes master
@@ -567,8 +578,9 @@ pkgs.testers.runNixOSTest {
             raise Exception(f"after zebra's restart, FRR runs:\n{got}")
 
     # zebra installs no route whose source no link holds, so the frr effect's probe waits for the
-    # address, and the fill of a reload does too; then a reload adds the route-map of BGP's routes,
-    # which zebra installs again with its source, and a reload without it takes it back. Before the
+    # address, a reload without it leaves out the route-map's protocol line and keeps the route, and
+    # a start waits for it; with the address, a reload adds the route-map of BGP's routes, which
+    # zebra installs again with its source, and a reload without it takes it back. Before the
     # reloads, the route leaves from veth0's address.
     with subtest("BGP's routes take the source address of their route-map"):
         machine.succeed("ip link add src0 type dummy && ip link set src0 up")
@@ -577,12 +589,19 @@ pkgs.testers.runNixOSTest {
         machine.succeed("install -m 644 ${sourced} ${rendered}")
         if (status := machine.execute("${sourcesReady} ${dirOf rendered}")[0]) != 75:
             raise Exception(f"without the source address, the probe exits with {status}")
-        machine.succeed("systemctl reload --no-block frr && sleep 2 && ip address add 192.0.2.100/32 dev src0")
+        machine.succeed("systemctl reload frr")
+        machine.fail("vtysh -c 'show running-config' | grep -q 'protocol bgp route-map'")
+        machine.succeed("ip route get 198.51.100.1 | grep -q 'src 192.0.2.1 '")
+        machine.succeed("ip address add 192.0.2.100/32 dev src0")
         machine.succeed("${sourcesReady} ${dirOf rendered}")
+        machine.succeed("systemctl reload frr")
         machine.wait_until_succeeds("ip route get 198.51.100.1 | grep -q 'src 192.0.2.100 '", timeout=30)
-        machine.wait_until_succeeds("test \"$(systemctl is-active frr)\" = active", timeout=30)
         if p := plan():
             raise Exception(f"after the reload to the route source, the reload plans:\n{p}")
+        machine.succeed("ip address delete 192.0.2.100/32 dev src0")
+        machine.succeed("systemctl restart --no-block frr && sleep 2 && ip address add 192.0.2.100/32 dev src0")
+        machine.wait_until_succeeds("ip route get 198.51.100.1 | grep -q 'src 192.0.2.100 '", timeout=60)
+        machine.wait_until_succeeds("test \"$(systemctl is-active frr)\" = active", timeout=30)
         machine.succeed("install -m 644 ${unsourced} ${rendered} && systemctl reload frr")
         machine.wait_until_succeeds("ip route get 198.51.100.1 | grep -q 'src 192.0.2.1 '", timeout=30)
         machine.succeed("ip link delete src0")

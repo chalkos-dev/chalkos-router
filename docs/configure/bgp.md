@@ -477,8 +477,10 @@ instance's VRF, which the kernel refuses as a route's source, and an IPv6 source
 that imports IPv6 routes, as the kernel takes no source of the instance's VRF for a route whose
 next hop lies in another VRF. zebra installs no route from an address no link holds yet, so a
 delivery reloads FRR only once a link holds each source, and fails after 15 seconds while one
-does not, such as a dummy without its `NetDev`; at boot, FRR waits for them as long and then
-starts without them. `route-get` shows the source of a route BGP learned:
+does not, such as a dummy without its `NetDev`. FRR applies a source only while a link of its VRF
+holds the address, for which it waits as long at boot: without it, the routes leave from the
+address of their link until a reload finds it. `route-get` shows the source of a route BGP
+learned:
 
 ```sh
 chalkctl node diag r1 route-get address=198.51.100.1

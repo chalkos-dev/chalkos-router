@@ -16,9 +16,6 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/vrrp/track"
 )
 
-// sourceWait is how long fill waits at most for the route sources of the rendered config.
-const sourceWait = 15 * time.Second
-
 // filled is the config frr.service fills in, which /etc/frr/frr.conf links to and the daemons
 // load.
 const filled = "/run/frr/frr.conf"
@@ -29,7 +26,9 @@ const filled = "/run/frr/frr.conf"
 // shutdown, as a router does before it reboots. While the file vrrpHold exists, which outlives the
 // reboot, each virtual router stays shut down. Each virtual router of the file vrrpTrack one of
 // whose links or routes k reports down runs at its lowered priority. An empty path names no file.
-func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k track.Kernel) error {
+// With held, each protocol line of a route-map whose source address held does not list in the
+// line's VRF goes, once fill has waited at most wait for it, as withSources does.
+func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k track.Kernel, held func() (map[string][]netip.Addr, error), wait time.Duration) error {
 	src := rendered
 	if _, err := os.Stat(rendered); errors.Is(err, fs.ErrNotExist) {
 		src = fallback
@@ -39,15 +38,18 @@ func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k tr
 		return err
 	}
 	text := string(data)
+	if held != nil {
+		text = withSources(text, held, wait, 250*time.Millisecond)
+	}
 	shutdown, err := exists(marker)
 	if err != nil {
 		return err
 	}
-	held, err := exists(vrrpHold)
+	hold, err := exists(vrrpHold)
 	if err != nil {
 		return err
 	}
-	if shutdown || held {
+	if shutdown || hold {
 		text = gracefulShutdown(text, shutdown)
 	}
 	if lowered := lowered(vrrpTrack, k); len(lowered) > 0 {
@@ -56,29 +58,32 @@ func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k tr
 	return credentials.FillText(text, out, dir)
 }
 
-// waitSources waits at most wait, asking held every interval, until it lists each source address
-// the rendered config sets for a VRF's routes in that VRF. zebra installs no route whose source
-// its VRF does not hold, and does not install it again once the VRF does; at boot, frr.service
-// starts once networkd runs, not once it has configured the links. Past the wait, or when held
-// fails, it logs the missing addresses and FRR starts without them.
-func waitSources(rendered string, held func() (map[string][]netip.Addr, error), wait, interval time.Duration) {
-	data, err := os.ReadFile(rendered)
-	if err != nil || len(frr.MissingSources(string(data), nil)) == 0 {
-		return
+// withSources is text without the protocol lines of the route-maps whose source addresses held,
+// by VRF, does not list in the lines' VRFs, once it has waited at most wait, asking every interval,
+// for them: zebra installs no route whose source its VRF does not hold, and does not install it
+// again once the VRF does, while without the line it installs the routes from the address the
+// kernel picks, until a reload finds the source. At boot, frr.service starts once networkd runs,
+// not once it has configured the links. It logs the sources it leaves out, every one when held
+// fails.
+func withSources(text string, held func() (map[string][]netip.Addr, error), wait, interval time.Duration) string {
+	unsourced, missing := frr.WithoutMissingSources(text, nil)
+	if len(missing) == 0 {
+		return text
 	}
 	deadline := time.Now().Add(wait)
 	for {
 		addrs, err := held()
-		missing := frr.MissingSources(string(data), addrs)
+		if err != nil {
+			log.Printf("leaving out the route sources %v: %v", missing, err)
+			return unsourced
+		}
+		kept, missing := frr.WithoutMissingSources(text, addrs)
 		switch {
-		case err != nil:
-			log.Printf("filling in FRR's config without checking its route sources: %v", err)
-			return
 		case len(missing) == 0:
-			return
-		case time.Now().After(deadline):
-			log.Printf("filling in FRR's config while their VRFs do not hold the route sources %v; zebra installs the routes once they change", missing)
-			return
+			return text
+		case !time.Now().Before(deadline):
+			log.Printf("leaving out the route sources %v, which their VRFs do not hold yet; a reload applies them once they do", missing)
+			return kept
 		}
 		time.Sleep(interval)
 	}

@@ -34,28 +34,34 @@ let
   # group's password line and OSPF interface's key line replaced by the unit's credential of that
   # name; one elsewhere stays. FRR takes 1 to 80 printable characters without white space, and 1 to
   # 16 for a key; another, or a missing credential, fails the unit and leaves the file as it was.
-  fill = lib.concatStringsSep " " (
-    [
-      "${lib.getExe chalkos-router-frr}"
-      "fill"
-    ]
-    ++ lib.optionals (cfg.shutdownMarker != null) [
-      "-shutdown-marker"
-      cfg.shutdownMarker
-    ]
-    ++ lib.optionals (cfg.vrrpHold != null) [
-      "-vrrp-hold"
-      cfg.vrrpHold
-    ]
-    ++ lib.optionals (cfg.vrrpTrack != null) [
-      "-vrrp-track"
-      cfg.vrrpTrack
-    ]
-    ++ [
-      cfg.rendered
-      "${cfg.fallback}"
-    ]
-  );
+  # The route-map that sets the source of a VRF's routes applies only while the VRF holds the
+  # address, for which a start waits 15 seconds at most and a reload not at all.
+  fill =
+    sourceWait:
+    lib.concatStringsSep " " (
+      [
+        "${lib.getExe chalkos-router-frr}"
+        "fill"
+        "-source-wait"
+        sourceWait
+      ]
+      ++ lib.optionals (cfg.shutdownMarker != null) [
+        "-shutdown-marker"
+        cfg.shutdownMarker
+      ]
+      ++ lib.optionals (cfg.vrrpHold != null) [
+        "-vrrp-hold"
+        cfg.vrrpHold
+      ]
+      ++ lib.optionals (cfg.vrrpTrack != null) [
+        "-vrrp-track"
+        cfg.vrrpTrack
+      ]
+      ++ [
+        cfg.rendered
+        "${cfg.fallback}"
+      ]
+    );
   # chalkd writes frr.service's credentials once the node has config; in maintenance mode, which
   # loads none, the node runs no FRR. The image may name a marker besides, which its output writes
   # when the node runs BGP.
@@ -284,14 +290,14 @@ in
             ];
             Type = "oneshot";
             RemainAfterExit = true;
-            ExecStart = fill;
+            ExecStart = fill "15s";
             # A reload loads the credentials again, so a rotated password reaches FRR without a
             # restart. chalkos-router-frr reload logs the commands it runs, without the passwords,
             # to the journal; a config it cannot apply fails the reload, and a restart loads it
             # whole.
             RefreshOnReload = "credentials";
             ExecReload = [
-              fill
+              (fill "0s")
               "${lib.getExe chalkos-router-frr} reload -vtysh ${frr}/bin/vtysh /run/frr/frr.conf"
             ];
           };

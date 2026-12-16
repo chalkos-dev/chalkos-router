@@ -85,14 +85,14 @@ func FRRSourcesReady(frrDir string, held func() (map[string][]netip.Addr, error)
 	if err != nil {
 		return err
 	}
-	if len(frr.MissingSources(string(data), nil)) == 0 {
+	if _, missing := frr.WithoutMissingSources(string(data), nil); len(missing) == 0 {
 		return nil
 	}
 	addrs, err := held()
 	if err != nil {
 		return err
 	}
-	if len(frr.MissingSources(string(data), addrs)) > 0 {
+	if _, missing := frr.WithoutMissingSources(string(data), addrs); len(missing) > 0 {
 		return ErrNotReady
 	}
 	return nil
