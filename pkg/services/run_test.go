@@ -721,3 +721,13 @@ func TestFRRSourcesReady(t *testing.T) {
 		})
 	}
 }
+
+// A config the reload's parser does not read fails the probe rather than passing it or asking to
+// wait: its sources cannot be checked.
+func TestFRRSourcesReadyUnparsed(t *testing.T) {
+	dir := t.TempDir()
+	touch(t, filepath.Join(dir, "frr.conf"), "route-map m permit 10\n set src 192.0.2.10\nexit\nip protocol bgp route-map m\nrouter rip\nexit\n")
+	if err := FRRSourcesReady(dir, func() (map[string][]netip.Addr, error) { return nil, nil }); err == nil || errors.Is(err, ErrNotReady) {
+		t.Errorf("error %v, want one that fails the probe", err)
+	}
+}

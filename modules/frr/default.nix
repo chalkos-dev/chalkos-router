@@ -171,11 +171,11 @@ in
     };
     rendered = lib.mkOption {
       type = lib.types.str;
-      description = "Path of the rendered frr.conf, an output's file, whose password lines of peer groups peer-<name> and key lines of OSPF interfaces hold the placeholders @secret_<secret>.<key>@ that frr.service fills in.";
+      description = "Path of the rendered frr.conf, an output's file, whose password lines of peer groups peer-<name> and key lines of OSPF interfaces hold the placeholders @secret_<secret>.<key>@ that frr.service fills in. It holds only the commands chalkos-router-frr reload knows: a reload refuses any other, and the fill then neither waits for the route sources nor leaves out those its VRFs do not hold.";
     };
     fallback = lib.mkOption {
       type = lib.types.path;
-      description = "frr.conf of a node without a rendered one, as in maintenance mode, which runs no BGP.";
+      description = "frr.conf of a node without a rendered one, as in maintenance mode, which runs no BGP. It holds only the commands chalkos-router-frr reload knows, as the rendered one does.";
     };
     shutdownMarker = lib.mkOption {
       type = lib.types.nullOr lib.types.str;

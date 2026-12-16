@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // fill fills the rendered config in, and the fallback while there is no rendered one, as on a node
@@ -172,37 +174,53 @@ func TestFillLowersPriorities(t *testing.T) {
 }
 
 // withSources keeps the config whole once the VRFs hold its sources, also when they come during
-// the wait, and leaves out the protocol line of a source still missing past the wait, or when the
-// kernel cannot be asked, so zebra installs the routes; without sources it asks nothing.
+// the wait, and leaves out the protocol line of a source still missing when the wait ends; a
+// kernel it cannot ask until then leaves the config whole, as it would without the check.
+// Without sources it asks nothing.
 func TestWithSources(t *testing.T) {
 	const (
-		maps = "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\n"
-		conf = maps + "ip protocol bgp route-map src-default-ipv4\n"
+		maps   = "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\n"
+		conf   = maps + "ip protocol bgp route-map src-default-ipv4\n"
+		unread = conf + "router rip\nexit\n"
+		wait   = 15 * time.Second
+		step   = 250 * time.Millisecond
 	)
 	src := netip.MustParseAddr("192.0.2.10")
-	calls := 0
-	heldAfter := func(n int) func() (map[string][]netip.Addr, error) {
-		calls = 0
-		return func() (map[string][]netip.Addr, error) {
-			calls++
-			if calls < n {
-				return nil, nil
-			}
-			return map[string][]netip.Addr{"": {src}}, nil
-		}
-	}
-	if got := withSources("router bgp 65001\nexit\n", heldAfter(1), time.Minute, time.Millisecond); got != "router bgp 65001\nexit\n" || calls != 0 {
-		t.Errorf("without sources: %q after %d answers", got, calls)
-	}
-	if got := withSources(conf, heldAfter(3), time.Minute, time.Millisecond); got != conf || calls != 3 {
-		t.Errorf("a source that comes during the wait: %q after %d answers, want the config whole after 3", got, calls)
-	}
-	// Past its wait, it answers after one more answer rather than sleeping an interval.
-	if got := withSources(conf, heldAfter(2), 0, time.Hour); got != maps || calls != 1 {
-		t.Errorf("a missing source past the wait: %q after %d answers, want %q after 1", got, calls, maps)
-	}
-	failing := func() (map[string][]netip.Addr, error) { return nil, errors.New("netlink: operation not permitted") }
-	if got := withSources(conf, failing, time.Minute, time.Millisecond); got != maps {
-		t.Errorf("a kernel it cannot ask: %q, want %q", got, maps)
+	unreadable := errors.New("netlink: operation not permitted")
+	for name, c := range map[string]struct {
+		text      string
+		heldAfter int
+		err       error
+		wait      time.Duration
+		want      string
+		calls     int
+		elapsed   time.Duration
+	}{
+		"no sources":              {"router bgp 65001\nexit\n", 1, nil, wait, "router bgp 65001\nexit\n", 0, 0},
+		"held at once":            {conf, 1, nil, wait, conf, 1, 0},
+		"held during the wait":    {conf, 3, nil, wait, conf, 3, 2 * step},
+		"missing past the wait":   {conf, 0, nil, wait, maps, 61, wait},
+		"missing without a wait":  {conf, 0, nil, 0, maps, 1, 0},
+		"a kernel it cannot ask":  {conf, 0, unreadable, wait, conf, 61, wait},
+		"unasked without a wait":  {conf, 0, unreadable, 0, conf, 1, 0},
+		"a config it cannot read": {unread, 1, nil, wait, unread, 0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				calls := 0
+				held := func() (map[string][]netip.Addr, error) {
+					calls++
+					if c.heldAfter > 0 && calls >= c.heldAfter {
+						return map[string][]netip.Addr{"": {src}}, nil
+					}
+					return nil, c.err
+				}
+				start := time.Now()
+				got := withSources(c.text, held, c.wait, step)
+				if got != c.want || calls != c.calls || time.Since(start) != c.elapsed {
+					t.Errorf("withSources = %q after %d answers and %v, want %q after %d and %v", got, calls, time.Since(start), c.want, c.calls, c.elapsed)
+				}
+			})
+		})
 	}
 }
