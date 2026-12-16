@@ -136,7 +136,7 @@ func HeldAddrs() (map[string][]netip.Addr, error) {
 
 // held are addrs by the VRF of their devices among links, a VRF device's own for its addresses,
 // but the tentative ones and those whose duplicate address detection failed, which the kernel
-// refuses as a route's source.
+// refuses as a route's source, and those of a device the links lack, which a later call finds.
 func held(links []netlink.Link, addrs []netlink.Addr) (map[string][]netip.Addr, error) {
 	devices, err := fromNetlink(links)
 	if err != nil {
@@ -154,8 +154,8 @@ func held(links []netlink.Link, addrs []netlink.Addr) (map[string][]netip.Addr, 
 		if a.Flags&(unix.IFA_F_TENTATIVE|unix.IFA_F_DADFAILED) != 0 {
 			continue
 		}
-		if ip, ok := netip.AddrFromSlice(a.IP); ok {
-			vrf := vrfs[a.LinkIndex]
+		vrf, known := vrfs[a.LinkIndex]
+		if ip, ok := netip.AddrFromSlice(a.IP); ok && known {
 			out[vrf] = append(out[vrf], ip.Unmap())
 		}
 	}

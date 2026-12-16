@@ -690,28 +690,32 @@ func TestServicesGateClosesWhileWaiting(t *testing.T) {
 	})
 }
 
-// FRRSourcesReady holds without a rendered config or route sources and once the route-map's VRF
-// holds each source, and asks to wait while it does not, though another VRF holds the address.
+// FRRSourcesReady holds without a rendered config or route sources, without asking the kernel,
+// and once the route-map's VRF holds each source, and asks to wait while it does not, though
+// another VRF holds the address. A kernel it cannot ask fails it only when there are sources.
 func TestFRRSourcesReady(t *testing.T) {
 	const conf = "route-map src-tenant-ipv6 permit 10\n set src 2001:db8::10\nexit\nvrf tenant\n ipv6 protocol bgp route-map src-tenant-ipv6\nexit-vrf\n"
 	src := netip.MustParseAddr("2001:db8::10")
+	unreadable := errors.New("netlink: operation not permitted")
 	for name, c := range map[string]struct {
-		conf string
-		held map[string][]netip.Addr
-		want error
+		conf    string
+		held    map[string][]netip.Addr
+		heldErr error
+		want    error
 	}{
-		"no rendered config":  {"", nil, nil},
-		"no route source":     {"router bgp 64512\nexit\n", nil, nil},
-		"missing":             {conf, map[string][]netip.Addr{"tenant": {netip.MustParseAddr("2001:db8::11")}}, ErrNotReady},
-		"held by another VRF": {conf, map[string][]netip.Addr{"": {src}}, ErrNotReady},
-		"held by the VRF":     {conf, map[string][]netip.Addr{"tenant": {src}}, nil},
+		"no rendered config":     {"", nil, unreadable, nil},
+		"no route source":        {"router bgp 64512\nexit\n", nil, unreadable, nil},
+		"missing":                {conf, map[string][]netip.Addr{"tenant": {netip.MustParseAddr("2001:db8::11")}}, nil, ErrNotReady},
+		"held by another VRF":    {conf, map[string][]netip.Addr{"": {src}}, nil, ErrNotReady},
+		"held by the VRF":        {conf, map[string][]netip.Addr{"tenant": {src}}, nil, nil},
+		"a kernel it cannot ask": {conf, nil, unreadable, unreadable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			if c.conf != "" {
 				touch(t, filepath.Join(dir, "frr.conf"), c.conf)
 			}
-			if err := FRRSourcesReady(dir, func() (map[string][]netip.Addr, error) { return c.held, nil }); !errors.Is(err, c.want) {
+			if err := FRRSourcesReady(dir, func() (map[string][]netip.Addr, error) { return c.held, c.heldErr }); !errors.Is(err, c.want) {
 				t.Errorf("error %v, want %v", err, c.want)
 			}
 		})

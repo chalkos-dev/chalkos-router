@@ -64,8 +64,8 @@ func TestCompleteDump(t *testing.T) {
 }
 
 // An address the kernel takes as a route's source is held, by the VRF of its device, "" for the
-// default one and a VRF device's own for its addresses; a tentative one or one whose duplicate
-// address detection failed is not, as the kernel refuses it.
+// default one and a VRF device's own for its addresses; a tentative one, one whose duplicate
+// address detection failed and one of a device the links lack are not.
 func TestHeld(t *testing.T) {
 	addr := func(s string, link, flags int) netlink.Addr {
 		a := netip.MustParseAddr(s)
@@ -82,6 +82,8 @@ func TestHeld(t *testing.T) {
 		addr("2001:db8::11", 2, unix.IFA_F_TENTATIVE),
 		addr("2001:db8::12", 2, unix.IFA_F_DADFAILED|unix.IFA_F_TENTATIVE),
 		addr("198.51.100.1", 5, 0),
+		// A device after the link dump, which a later call finds.
+		addr("203.0.113.1", 9, 0),
 	})
 	want := map[string][]netip.Addr{"": {netip.MustParseAddr("192.0.2.10")}, "tenant": {netip.MustParseAddr("2001:db8::10"), netip.MustParseAddr("198.51.100.1")}}
 	if err != nil {
