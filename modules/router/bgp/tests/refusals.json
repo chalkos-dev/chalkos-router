@@ -2253,6 +2253,169 @@
           "message": "BGPPeer hosts names a conditional with a listen range; bgpd miscounts the advertise-maps of the sessions it accepts, and removing one can stop its checks of the others. Give the conditional to a peer of address, interface or interfaces"
         }
       ]
+    },
+    "route-source-of-the-other-family": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGP",
+          "metadata": {
+            "name": "bgp"
+          },
+          "spec": {
+            "asn": 64512,
+            "routerID": "192.0.2.1",
+            "routeSource": {
+              "ipv4": "2001:db8::1"
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "BGP",
+          "name": "bgp",
+          "path": "spec.routeSource.ipv4",
+          "message": "the address 2001:db8::1 is no IPv4 unicast address"
+        }
+      ]
+    },
+    "route-source-of-a-loopback-address": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGP",
+          "metadata": {
+            "name": "bgp"
+          },
+          "spec": {
+            "asn": 64512,
+            "routerID": "192.0.2.1",
+            "routeSource": {
+              "ipv6": "::1"
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "BGP",
+          "name": "bgp",
+          "path": "spec.routeSource.ipv6",
+          "message": "the address ::1 is no IPv6 unicast address"
+        }
+      ]
+    },
+    "route-source-of-no-network": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGP",
+          "metadata": {
+            "name": "bgp"
+          },
+          "spec": {
+            "asn": 64512,
+            "routerID": "192.0.2.1",
+            "routeSource": {
+              "ipv4": "192.0.2.10"
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "BGP",
+          "name": "bgp",
+          "path": "spec.routeSource.ipv4",
+          "message": "no Network document gives the address 192.0.2.10 to a link of VRF default, and the kernel installs no route whose source its VRF does not hold; give it to a link of the VRF, such as a dummy one"
+        }
+      ]
+    },
+    "ipv6-route-source-with-an-ipv6-import": {
+      "documents": [
+        {
+          "apiVersion": "networkd.chalkos.dev/v1alpha1",
+          "kind": "Network",
+          "metadata": {
+            "name": "20-eth2"
+          },
+          "spec": {
+            "match": {
+              "name": "eth2"
+            }
+          }
+        },
+        {
+          "apiVersion": "networkd.chalkos.dev/v1alpha1",
+          "kind": "Network",
+          "metadata": {
+            "name": "30-src0"
+          },
+          "spec": {
+            "match": {
+              "name": "src0"
+            },
+            "network": {
+              "address": [
+                "2001:db8::10/128"
+              ]
+            }
+          }
+        },
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "VRF",
+          "metadata": {
+            "name": "tenant"
+          },
+          "spec": {
+            "table": 100,
+            "interfaces": [
+              "eth2"
+            ]
+          }
+        },
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGP",
+          "metadata": {
+            "name": "tenant"
+          },
+          "spec": {
+            "vrf": "tenant",
+            "asn": 64512,
+            "routerID": "192.0.2.1"
+          }
+        },
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGP",
+          "metadata": {
+            "name": "bgp"
+          },
+          "spec": {
+            "asn": 64512,
+            "routerID": "192.0.2.1",
+            "routeSource": {
+              "ipv6": "2001:db8::10"
+            },
+            "import": {
+              "ipv6": {
+                "vrfs": [
+                  "tenant"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "BGP",
+          "message": "BGP bgp sets routeSource.ipv6 and imports IPv6 routes, whose next hops lie in other VRFs, where the kernel takes no source address of the instance's VRF; leave out one of them"
+        }
+      ]
     }
   }
 }

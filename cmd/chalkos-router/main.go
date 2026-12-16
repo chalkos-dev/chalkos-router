@@ -17,6 +17,7 @@
 //	chalkos-router vrrp track CONFIG
 //	chalkos-router links watch SYSTEMDSYSCTL
 //	chalkos-router resolver vrfs-ready RESOLVERDIR NETWORKDDIR
+//	chalkos-router frr sources-ready FRRDIR
 //	chalkos-router render jool
 //	chalkos-router render tayga
 //	chalkos-router nat64 apply jool|tayga DIR [stop]
@@ -51,9 +52,10 @@
 // device the kernel adds down and applies each new device's keys of sysctl.d with SYSTEMDSYSCTL,
 // as udev does elsewhere; it tells systemd it is ready once it watches. resolver vrfs-ready exits
 // with 75 while a VRF of a resolver of RESOLVERDIR lacks the table its .netdev of NETWORKDDIR
-// gives. nat64 apply brings Jool's or TAYGA's instances, their
-// namespaces and links and the routes to them to the files of the output jool or tayga in DIR, and
-// removes them all with stop.
+// gives. frr sources-ready exits with 75 while no link holds an address that FRRDIR's frr.conf
+// sets as the source of routes, or holds it tentatively. nat64 apply brings Jool's or TAYGA's
+// instances, their namespaces and links and the routes to them to the files of the output jool or
+// tayga in DIR, and removes them all with stop.
 // diag nat64-sessions prints a NAT64 instance's sessions.
 //
 // render kea renders Kea's configs, whose DHCPv6 servers run PDHOOK for each delegated prefix, and
@@ -126,6 +128,7 @@ const usage = `usage:
   chalkos-router vrrp track CONFIG
   chalkos-router links watch SYSTEMDSYSCTL
   chalkos-router resolver vrfs-ready RESOLVERDIR NETWORKDDIR
+  chalkos-router frr sources-ready FRRDIR
   chalkos-router render jool
   chalkos-router render tayga
   chalkos-router nat64 apply jool|tayga DIR [stop]
@@ -333,6 +336,8 @@ func run(args []string) error {
 		return services.RecordDevice(netDir, args[2], args[3], os.Getenv("RUNTIME_DIRECTORY"))
 	case len(args) == 4 && args[0] == "resolver" && args[1] == "vrfs-ready":
 		return services.ResolverVRFsReady(args[2], args[3], kernel.Links)
+	case len(args) == 3 && args[0] == "frr" && args[1] == "sources-ready":
+		return services.FRRSourcesReady(args[2], kernel.HeldAddrs)
 	case (len(args) == 4 || len(args) == 5 && args[4] == "stop") && args[0] == "nat64" && args[1] == "apply" && (args[2] == "jool" || args[2] == "tayga"):
 		h := &nat64.Host{Run: tool.ExecRunner{}, Dir: args[3], NetnsDir: "/run/netns", Links: kernel.Links, IPv4Addrs: kernel.IPv4Addrs, ProtocolRoutes: kernel.ProtocolRoutes,
 			Tayga: args[2] == "tayga", RunDir: os.Getenv("RUNTIME_DIRECTORY")}

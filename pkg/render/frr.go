@@ -43,6 +43,9 @@ const (
 	// cm-<peer>-<family> of a peer family's conditional: its routes and its condition.
 	advertisePrefix = "am-"
 	conditionPrefix = "cm-"
+	// sourcePrefix names the route-map src-<vrf>-<family> that sets the source of an instance's
+	// routes.
+	sourcePrefix = "src-"
 	// trackedList is the large-community list that matches trackedCommunity.
 	trackedList = "router-tracked"
 )
@@ -133,6 +136,7 @@ func frrConfig(m derive.Model, node string) (string, error) {
 	c.prefixLists(&b)
 	c.communityLists(&b)
 	c.routeMaps(&b)
+	c.sources(&b)
 	for _, in := range c.instances {
 		c.router(&b, in)
 	}
@@ -194,6 +198,14 @@ func (in *instance) leak(family derive.Family) *derive.LeakSpec {
 		return in.spec.Import.IPv4
 	}
 	return in.spec.Import.IPv6
+}
+
+// source is the source address of the instance's routes of the family, nil for the kernel's choice.
+func (in *instance) source(family derive.Family) *netip.Addr {
+	if family == derive.IPv4 {
+		return in.spec.RouteSource.IPv4
+	}
+	return in.spec.RouteSource.IPv6
 }
 
 // profile is the BFD profile of the instance's timers: bfdProfile for the default VRF's, and
@@ -276,6 +288,9 @@ func newFRR(m derive.Model) (*frr, error) {
 			return nil, render.Within("RoutingPolicy "+p.Name, err)
 		}
 	}
+	if err := m.CheckRouteSources(); err != nil {
+		return nil, err
+	}
 	for _, in := range c.instances {
 		if err := c.checkNetworks(in); err != nil {
 			return nil, err
@@ -335,6 +350,12 @@ func newInstance(g derive.Named[derive.BGPSpec], vrfs []derive.Named[derive.VRFS
 	}
 	if !b.RouterID.Is4() {
 		return nil, render.InternalErrorf("%s: routerID %s is no IPv4 address", what, b.RouterID)
+	}
+	if a := b.RouteSource.IPv4; a != nil && !a.Is4() {
+		return nil, render.InternalErrorf("%s: routeSource.ipv4 %s is no IPv4 address", what, a)
+	}
+	if a := b.RouteSource.IPv6; a != nil && !a.Is6() {
+		return nil, render.InternalErrorf("%s: routeSource.ipv6 %s is no IPv6 address", what, a)
 	}
 	return in, nil
 }
@@ -727,6 +748,33 @@ func (c *frr) routeMaps(b *strings.Builder) {
 	conditional := c.conditionalMaps(b)
 	if len(c.policies) > 0 || c.needsAcceptAll() || tracking || conditional {
 		b.WriteString("!\n")
+	}
+}
+
+// sources renders the route-map of each instance's routeSource and the lines by which zebra applies
+// it to BGP's routes of the family in the instance's VRF: at the top level for the default VRF,
+// under vrf <name> for another.
+func (c *frr) sources(b *strings.Builder) {
+	for _, in := range c.instances {
+		indent := ""
+		if in.vrf != derive.DefaultVRF {
+			indent = " "
+		}
+		var protocols strings.Builder
+		for _, fam := range families {
+			if a := in.source(fam); a != nil {
+				name := sourcePrefix + in.vrf + "-" + string(fam)
+				fmt.Fprintf(b, "route-map %s permit 10\n set src %s\nexit\n", name, a)
+				fmt.Fprintf(&protocols, "%s%s protocol bgp route-map %s\n", indent, ipWord(fam), name)
+			}
+		}
+		switch {
+		case protocols.Len() == 0:
+		case in.vrf == derive.DefaultVRF:
+			b.WriteString(protocols.String() + "!\n")
+		default:
+			fmt.Fprintf(b, "vrf %s\n%sexit-vrf\n!\n", in.vrf, protocols.String())
+		}
 	}
 }
 

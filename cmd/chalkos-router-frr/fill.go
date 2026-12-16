@@ -5,13 +5,19 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/chalkos-dev/chalkos-router/pkg/frr"
 	"github.com/chalkos-dev/chalkos-router/pkg/frr/credentials"
 	"github.com/chalkos-dev/chalkos-router/pkg/vrrp/track"
 )
+
+// sourceWait is how long fill waits at most for the route sources of the rendered config.
+const sourceWait = 15 * time.Second
 
 // filled is the config frr.service fills in, which /etc/frr/frr.conf links to and the daemons
 // load.
@@ -48,6 +54,34 @@ func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k tr
 		text = lowerPriorities(text, lowered)
 	}
 	return credentials.FillText(text, out, dir)
+}
+
+// waitSources waits at most wait, asking held every interval, until it lists each source address
+// the rendered config sets for routes. zebra installs no route whose source no link holds, and does
+// not install it again once a link does; at boot, frr.service starts once networkd runs, not once
+// it has configured the links. Past the wait, or when held fails, it logs the missing addresses and
+// FRR starts without them.
+func waitSources(rendered string, held func() ([]netip.Addr, error), wait, interval time.Duration) {
+	data, err := os.ReadFile(rendered)
+	if err != nil || len(frr.MissingSources(string(data), nil)) == 0 {
+		return
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		addrs, err := held()
+		missing := frr.MissingSources(string(data), addrs)
+		switch {
+		case err != nil:
+			log.Printf("filling in FRR's config without checking its route sources: %v", err)
+			return
+		case len(missing) == 0:
+			return
+		case time.Now().After(deadline):
+			log.Printf("filling in FRR's config while no link holds the route sources %v; zebra installs the routes once they change", missing)
+			return
+		}
+		time.Sleep(interval)
+	}
 }
 
 // exists reports whether the file at path exists; an empty path names none.

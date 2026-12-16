@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/netip"
 	"os"
 	"path"
 	"path/filepath"
@@ -687,4 +688,31 @@ func TestServicesGateClosesWhileWaiting(t *testing.T) {
 		}
 		f.notCalled(t, "start --no-block "+Kea4.Unit("late"))
 	})
+}
+
+// FRRSourcesReady holds without a rendered config or route sources and once a link holds each
+// source, and asks to wait while one does not.
+func TestFRRSourcesReady(t *testing.T) {
+	const conf = "route-map src-default-ipv6 permit 10\n set src 2001:db8::10\nexit\n"
+	src := netip.MustParseAddr("2001:db8::10")
+	for name, c := range map[string]struct {
+		conf string
+		held []netip.Addr
+		want error
+	}{
+		"no rendered config": {"", nil, nil},
+		"no route source":    {"router bgp 64512\nexit\n", nil, nil},
+		"missing":            {conf, []netip.Addr{netip.MustParseAddr("2001:db8::11")}, ErrNotReady},
+		"held":               {conf, []netip.Addr{src}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if c.conf != "" {
+				touch(t, filepath.Join(dir, "frr.conf"), c.conf)
+			}
+			if err := FRRSourcesReady(dir, func() ([]netip.Addr, error) { return c.held, nil }); !errors.Is(err, c.want) {
+				t.Errorf("error %v, want %v", err, c.want)
+			}
+		})
+	}
 }

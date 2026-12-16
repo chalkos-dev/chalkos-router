@@ -166,6 +166,37 @@ func TestFRRConditional(t *testing.T) {
 	}
 }
 
+// routeSource sets the source of the routes BGP installs through the route-map
+// src-<vrf>-<family>, which zebra applies to BGP's routes of the family: at the top level for the
+// default VRF, under vrf <name> for another. A family without an address renders none.
+func TestFRRRouteSource(t *testing.T) {
+	got, err := renderFRR(t, map[string]map[string]string{
+		"BGP": {
+			"bgp":    `{"asn": 64512, "routerID": "192.0.2.1", "routeSource": {"ipv4": "192.0.2.10", "ipv6": "2001:db8::10"}}`,
+			"tenant": `{"vrf": "tenant", "asn": 64512, "routerID": "192.0.2.1", "routeSource": {"ipv4": "198.51.100.10"}}`,
+		},
+		"VRF": {"tenant": `{"table": 100, "interfaces": ["src1"]}`},
+		"Network": {
+			"10-src0": `{"match": {"name": "src0"}, "network": {"address": ["192.0.2.10/32", "2001:db8::10/128"]}}`,
+			"20-src1": `{"match": {"name": "src1"}, "network": {"address": ["198.51.100.10/32"]}}`,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\n" +
+		"route-map src-default-ipv6 permit 10\n set src 2001:db8::10\nexit\n" +
+		"ip protocol bgp route-map src-default-ipv4\nipv6 protocol bgp route-map src-default-ipv6\n!\n" +
+		"route-map src-tenant-ipv4 permit 10\n set src 198.51.100.10\nexit\n" +
+		"vrf tenant\n ip protocol bgp route-map src-tenant-ipv4\nexit-vrf\n!\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("frr.conf lacks %q:\n%s", want, got)
+	}
+	if strings.Contains(got, "src-tenant-ipv6") {
+		t.Errorf("frr.conf sets an IPv6 source in VRF tenant:\n%s", got)
+	}
+}
+
 // A prepend repeats the instance's AS number as often as it says.
 func TestFRRPrepend(t *testing.T) {
 	got, err := renderFRR(t, map[string]map[string]string{
@@ -234,6 +265,16 @@ func TestFRRRefusals(t *testing.T) {
 			`internal error: BGP bgp: network 192.0.2.0/24: the input holds no RoutingPolicy`},
 		"a tracked list that adds a command": {peerOf(`{"interface": "eth1", "remoteAS": "external", "families": {"ipv6": {"defaultOriginate": true, "defaultOriginateWhen": "v6\n neighbor 192.0.2.9 remote-as 64999"}}}`),
 			"internal error: BGPPeer a: families.ipv6: defaultOriginateWhen: the input holds no PrefixList"},
+		// The kernel installs no route whose source the route's VRF does not hold.
+		"a route source no Network gives": {map[string]map[string]string{"BGP": {"bgp": `{"asn": 64512, "routerID": "192.0.2.1", "routeSource": {"ipv6": "2001:db8::10"}}`}},
+			"BGP/bgp: spec.routeSource.ipv6: no Network document gives the address 2001:db8::10 to a link of VRF default"},
+		"a route source of another VRF's Network": {map[string]map[string]string{
+			"BGP":     {"bgp": `{"asn": 64512, "routerID": "192.0.2.1", "routeSource": {"ipv4": "198.51.100.10"}}`},
+			"VRF":     {"tenant": `{"table": 100, "interfaces": ["src1"]}`},
+			"Network": {"20-src1": `{"match": {"name": "src1"}, "network": {"address": ["198.51.100.10/32"]}}`},
+		}, "BGP/bgp: spec.routeSource.ipv4: no Network document gives the address 198.51.100.10 to a link of VRF default"},
+		"an IPv6 route source of the ipv4 field": {map[string]map[string]string{"BGP": {"bgp": `{"asn": 64512, "routerID": "192.0.2.1", "routeSource": {"ipv4": "2001:db8::10"}}`}},
+			"internal error: BGP bgp: routeSource.ipv4 2001:db8::10 is no IPv4 address"},
 		// A prepend's count sizes a list: below one it would panic, and a large one would take the
 		// memory.
 		"a prepend of 11":     {policy(`{"then": {"action": "accept", "prepend": 11}}`), "internal error: RoutingPolicy p: term 1: prepend 11 lies outside 1 to 10"},

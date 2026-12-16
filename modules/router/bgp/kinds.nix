@@ -27,6 +27,7 @@ let
     delivered
     vrfRef
     policyOfFamily
+    unicast
     ;
 
   policyRef = ref "RoutingPolicy";
@@ -73,6 +74,26 @@ let
   nextHopFits =
     s:
     ''(${s}.families.ipv4 == null || ${s}.extendedNextHop || (${s}.address == null || ip(${s}.address).family() == "ipv4") && (${s}.listen == null || cidr(${s}.listen.range).ip(0).family() == "ipv4"))'';
+  # The source address of the routes of the family f an instance installs.
+  routeSource =
+    f: example:
+    let
+      name = "IPv" + lib.removePrefix "ipv" f;
+    in
+    chalkosLib.mkOption {
+      type = types.nullOr address;
+      default = null;
+      inherit example;
+      description = "Source address of the ${name} routes the instance installs, from which the router's own connections along them leave: an address a `Network` document gives a link of the instance's VRF, such as a dummy one. null leaves the kernel's choice, the address of the route's link.";
+      rules = [
+        {
+          description = "A route source is a unicast address of its family.";
+          rule = ''self == null || ip(self).family() == "${f}" && ${unicast "self"}'';
+          messageExpression = ''"the address " + self + " is no ${name} unicast address"'';
+        }
+      ];
+    };
+
   # What a BGP instance imports of one family from other VRFs' instances.
   leak = types.submodule {
     options = {
@@ -234,7 +255,7 @@ in
 {
   BGP = group // {
     multiple = true;
-    description = "A BGP instance of the router in one VRF: its AS number and router ID, how many equal paths it installs, its BFD timers, the networks it announces and the routes it imports from other VRFs.";
+    description = "A BGP instance of the router in one VRF: its AS number and router ID, how many equal paths it installs, its BFD timers, the networks it announces, the routes it imports from other VRFs and the source address of the routes it installs.";
     rules = [
       {
         description = "A BGP instance does not import its own VRF.";
@@ -250,6 +271,11 @@ in
         description = "A BGP instance of a VRF other than the default one announces no default route among its networks.";
         rule = "documents.all(n, ${noDefaultNetwork "documents[n].spec"})";
         messageExpression = ''documents.filter(n, !${noDefaultNetwork "documents[n].spec"}).map(n, "BGP " + n + " announces the network " + documents[n].spec.networks.filter(w, cidr(w.prefix).prefix() == 0)[0].prefix + " in VRF " + documents[n].spec.vrf).join(", ") + ", which would always be announced, as a VRF's table ends in an unreachable default route; use a peer family's defaultOriginate"'';
+      }
+      {
+        description = "A BGP instance that imports IPv6 routes sets no IPv6 route source, which the kernel refuses for a route whose next hop lies in another VRF.";
+        rule = ''documents.all(n, documents[n].spec.routeSource.ipv6 == null || documents[n].spec["import"].ipv6 == null)'';
+        messageExpression = ''documents.filter(n, documents[n].spec.routeSource.ipv6 != null && documents[n].spec["import"].ipv6 != null).map(n, "BGP " + n).join(", ") + " sets routeSource.ipv6 and imports IPv6 routes, whose next hops lie in other VRFs, where the kernel takes no source address of the instance's VRF; leave out one of them"'';
       }
     ];
     spec = {
@@ -379,6 +405,10 @@ in
             messageExpression = ''"the " + (self.ipv4 == null || self.ipv4.policy == null || ${policyOfFamily "self.ipv4.policy" ''"ipv4"''} ? "ipv6" : "ipv4") + " import's RoutingPolicy matches PrefixLists of another family"'';
           }
         ];
+      };
+      routeSource = {
+        ipv4 = routeSource "ipv4" "192.0.2.1";
+        ipv6 = routeSource "ipv6" "2001:db8::1";
       };
     };
   };

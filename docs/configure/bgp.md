@@ -440,6 +440,50 @@ family, a list the config lacks, a `conditional` with both `when` and `unless`, 
 chalkctl: r1: the config is refused: BGPPeer/fabric: spec.families.ipv6.conditional: the conditional names when and unless, or neither; give when to send the routes while a route of its list exists, or unless to send them while none does
 ```
 
+## Send the router's own traffic from its own address
+
+The kernel gives a connection the router opens itself, such as the resolver's queries, chrony's
+or a WireGuard handshake, the address of the link its route leaves by. An upstream that routes
+back only an address on a dummy link, not the transfer network of the session, never answers
+them. `routeSource` sets the source of the routes BGP installs, per family:
+
+```yaml
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: NetDev
+metadata: {name: 30-lo0}
+spec:
+  netDev: {kind: dummy, name: lo0}
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 30-lo0}
+spec:
+  match: {name: lo0}
+  network: {address: [192.0.2.1/32, "2001:db8:ffff::1/128"]}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: BGP
+metadata: {name: bgp}
+spec:
+  asn: 64512
+  routerID: 192.0.2.1
+  routeSource: {ipv4: 192.0.2.1, ipv6: "2001:db8:ffff::1"}
+```
+
+Forwarded traffic keeps its addresses, and the routes of links and other protocols keep the
+kernel's choice. A `masquerade` `NATRule` out of the same link rewrites the router's own
+connections to the link's address as well; its `match.source` keeps them out. The rules refuse an address that no `Network` document gives a link of the
+instance's VRF, which the kernel refuses as a route's source, and an IPv6 source on an instance
+that imports IPv6 routes, as the kernel takes no source of the instance's VRF for a route whose
+next hop lies in another VRF. zebra installs no route from an address no link holds yet, so a
+delivery reloads FRR only once a link holds each source, and fails after 15 seconds while one
+does not, such as a dummy without its `NetDev`; at boot, FRR waits for them as long and then
+starts without them. `route-get` shows the source of a route BGP learned:
+
+```sh
+chalkctl node diag r1 route-get address=198.51.100.1
+```
+
 ## Take a peer out of service
 
 `shutdown: true` keeps the peer's sessions down while the document stays, as for an upstream under

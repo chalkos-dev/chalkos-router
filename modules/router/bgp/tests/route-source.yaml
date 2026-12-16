@@ -1,0 +1,63 @@
+# Route sources on dummy links: both families in the default VRF, IPv4 in a VRF that imports
+# IPv4 routes.
+apiVersion: router.chalkos.dev/v1alpha1
+kind: Router
+metadata: {name: router}
+spec:
+  management: {interfaces: [eth0]}
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-eth0}
+spec:
+  match: {name: eth0}
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: NetDev
+metadata: {name: 20-src0}
+spec:
+  netDev: {kind: dummy, name: src0}
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: NetDev
+metadata: {name: 30-src1}
+spec:
+  netDev: {kind: dummy, name: src1}
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 20-src0}
+spec:
+  match: {name: src0}
+  network: {address: [192.0.2.10/32, "2001:db8::10/128"]}
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 30-src1}
+spec:
+  match: {name: src1}
+  network: {address: [198.51.100.10/32]}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: VRF
+metadata: {name: tenant}
+spec: {table: 100, interfaces: [src1]}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: BGP
+metadata: {name: bgp}
+spec:
+  asn: 64512
+  routerID: 192.0.2.1
+  routeSource: {ipv4: 192.0.2.10, ipv6: "2001:db8::10"}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: BGP
+metadata: {name: tenant}
+spec:
+  vrf: tenant
+  asn: 64512
+  routerID: 192.0.2.1
+  routeSource: {ipv4: 198.51.100.10}
+  import:
+    ipv4: {vrfs: [default]}

@@ -30,7 +30,8 @@ RENDERED is missing, with each peer group's password placeholder @secret_<secret
 in from the credential of that name in $CREDENTIALS_DIRECTORY; while the shutdown marker exists,
 each BGP instance announces a graceful shutdown, and while it or the VRRP hold exists, each
 virtual router is shut down; each virtual router of the VRRP track file, which the frr output
-renders, runs at its track priority while one of its links or routes is down. reload applies
+renders, runs at its track priority while one of its links or routes is down; it first waits up to
+15 seconds for a link to hold each address RENDERED sets as the source of routes. reload applies
 FILE to the running FRR through vtysh; -n prints the commands that would apply it and runs none.`
 
 func main() {
@@ -62,6 +63,7 @@ func run(args []string, stdout io.Writer) error {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 2 {
 			return errUsage
 		}
+		waitSources(fs.Arg(0), kernel.HeldAddrs, sourceWait, 250*time.Millisecond)
 		return fill(fs.Arg(0), fs.Arg(1), filled, os.Getenv("CREDENTIALS_DIRECTORY"), *marker, *vrrpHold, *vrrpTrack, kernel.View{})
 	case "reload":
 		fs := flag.NewFlagSet("reload", flag.ContinueOnError)

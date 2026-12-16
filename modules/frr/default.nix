@@ -277,8 +277,11 @@ in
           serviceConfig = hardened // {
             CapabilityBoundingSet = [ "CAP_DAC_OVERRIDE" ];
             ReadWritePaths = [ "/run/frr" ];
-            # The fill asks the kernel for the tracked links and routes.
-            RestrictAddressFamilies = [ "AF_UNIX" ] ++ lib.optional (cfg.vrrpTrack != null) "AF_NETLINK";
+            # The fill asks the kernel for the links' addresses, and the tracked links and routes.
+            RestrictAddressFamilies = [
+              "AF_UNIX"
+              "AF_NETLINK"
+            ];
             Type = "oneshot";
             RemainAfterExit = true;
             ExecStart = fill;

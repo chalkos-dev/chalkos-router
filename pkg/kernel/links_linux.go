@@ -120,6 +120,31 @@ func IPv4Addrs(link string) ([]Addr, error) {
 	return out, nil
 }
 
+// HeldAddrs lists the addresses of the node's network namespace that the kernel takes as a
+// route's source.
+func HeldAddrs() ([]netip.Addr, error) {
+	addrs, err := completeDump(func() ([]netlink.Addr, error) { return netlink.AddrList(nil, netlink.FAMILY_ALL) })
+	if err != nil {
+		return nil, fmt.Errorf("list the node's addresses: %w", err)
+	}
+	return held(addrs), nil
+}
+
+// held are addrs but the tentative ones and those whose duplicate address detection failed,
+// which the kernel refuses as a route's source.
+func held(addrs []netlink.Addr) []netip.Addr {
+	var out []netip.Addr
+	for _, a := range addrs {
+		if a.Flags&(unix.IFA_F_TENTATIVE|unix.IFA_F_DADFAILED) != 0 {
+			continue
+		}
+		if ip, ok := netip.AddrFromSlice(a.IP); ok {
+			out = append(out, ip.Unmap())
+		}
+	}
+	return out
+}
+
 // TableRoute is a route's table and destination.
 type TableRoute struct {
 	Table       uint32

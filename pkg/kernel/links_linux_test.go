@@ -2,10 +2,13 @@ package kernel
 
 import (
 	"errors"
+	"net"
+	"net/netip"
 	"reflect"
 	"testing"
 
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 )
 
 // A device's VRF is its master's name while the master is a VRF device; a device without a master
@@ -57,5 +60,24 @@ func TestCompleteDump(t *testing.T) {
 	calls := 0
 	if _, err := completeDump(func() ([]string, error) { calls++; return nil, failed }); !errors.Is(err, failed) || calls != 1 {
 		t.Errorf("completeDump of a failing dump = %v after %d calls", err, calls)
+	}
+}
+
+// An address the kernel takes as a route's source is held; a tentative one or one whose duplicate
+// address detection failed is not, as the kernel refuses it.
+func TestHeld(t *testing.T) {
+	addr := func(s string, flags int) netlink.Addr {
+		a := netip.MustParseAddr(s)
+		return netlink.Addr{IPNet: &net.IPNet{IP: a.AsSlice(), Mask: net.CIDRMask(a.BitLen(), a.BitLen())}, Flags: flags}
+	}
+	got := held([]netlink.Addr{
+		addr("192.0.2.10", 0),
+		addr("2001:db8::10", unix.IFA_F_NODAD),
+		addr("2001:db8::11", unix.IFA_F_TENTATIVE),
+		addr("2001:db8::12", unix.IFA_F_DADFAILED|unix.IFA_F_TENTATIVE),
+	})
+	want := []netip.Addr{netip.MustParseAddr("192.0.2.10"), netip.MustParseAddr("2001:db8::10")}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("held = %v, want %v", got, want)
 	}
 }
