@@ -11,55 +11,84 @@ import (
 // addresses, each once in the config's order. zebra installs no route whose source its VRF does
 // not hold, and does not install it again once the VRF does; without the line, it installs the
 // routes from the address the kernel picks. A route-map that does more than set the source, as a
-// filter does, keeps its line, though its source counts as missing.
+// filter does, keeps its line, though its source counts as missing. It reads the config as Parse
+// does; a config Parse refuses, which the reload could not apply either, stays whole.
 func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, []netip.Addr) {
-	var b strings.Builder
+	c, err := Parse(text)
+	if err != nil {
+		return text, nil
+	}
 	sources := map[string]netip.Addr{}
 	more := map[string]bool{}
-	var missing []netip.Addr
-	vrf, routeMap := "", ""
-	for line := range strings.Lines(text) {
-		f := strings.Fields(line)
-		// Blank lines and comments leave the context as they find it, as Parse reads them.
-		if len(f) == 0 || strings.HasPrefix(f[0], "!") {
-			b.WriteString(line)
+	for _, ctx := range c.Contexts {
+		if ctx.kind != routeMap {
 			continue
 		}
-		indented := strings.TrimLeft(line, " \t") != line
-		switch {
-		case indented && routeMap != "" && len(f) == 1 && f[0] == "exit":
-			routeMap = ""
-		case indented && routeMap != "":
-			if len(f) == 3 && f[0] == "set" && f[1] == "src" {
-				if a, err := netip.ParseAddr(f[2]); err == nil {
-					sources[routeMap] = a
-					break
-				}
+		key := strings.Fields(ctx.Keys[0])
+		name := key[1]
+		more[name] = more[name] || key[2] != "permit" || len(ctx.Lines) == 0
+		for _, l := range ctx.Lines {
+			a, ok := setSource(l.Text)
+			if ok {
+				sources[name] = a
 			}
-			more[routeMap] = true
-		case len(f) == 4 && f[0] == "route-map":
-			routeMap = f[1]
-			more[routeMap] = more[routeMap] || f[2] != "permit"
-		case !indented:
-			routeMap = ""
+			more[name] = more[name] || !ok
 		}
-		switch {
+	}
+	var missing []netip.Addr
+	left := map[string]bool{}
+	for _, ctx := range c.Contexts {
+		in := ""
+		switch ctx.kind {
+		case root:
+		case vrf:
+			in = strings.Fields(ctx.Keys[0])[1]
+		default:
+			continue
+		}
+		for _, l := range ctx.Lines {
+			f := strings.Fields(l.Text)
+			if len(f) != 5 || f[1] != "protocol" {
+				continue
+			}
+			a, ok := sources[f[4]]
+			if !ok || slices.Contains(held[in], a) {
+				continue
+			}
+			if !slices.Contains(missing, a) {
+				missing = append(missing, a)
+			}
+			if !more[f[4]] {
+				left[in+"\n"+l.Text] = true
+			}
+		}
+	}
+	if len(left) == 0 {
+		return text, missing
+	}
+	var b strings.Builder
+	in := ""
+	for line := range strings.Lines(text) {
+		cmd := strings.Join(strings.Fields(line), " ")
+		switch f := strings.Fields(cmd); {
 		case len(f) == 2 && f[0] == "vrf":
-			vrf = f[1]
-		case len(f) == 1 && f[0] == "exit-vrf":
-			vrf = ""
-		// The renderer writes each route-map before the lines that apply it.
-		case len(f) == 5 && (f[0] == "ip" || f[0] == "ipv6") && f[1] == "protocol" && f[3] == "route-map":
-			if a, ok := sources[f[4]]; ok && !slices.Contains(held[vrf], a) {
-				if !slices.Contains(missing, a) {
-					missing = append(missing, a)
-				}
-				if !more[f[4]] {
-					continue
-				}
-			}
+			in = f[1]
+		case cmd == vrf.exit || cmd == "end":
+			in = ""
 		}
-		b.WriteString(line)
+		if !left[in+"\n"+cmd] {
+			b.WriteString(line)
+		}
 	}
 	return b.String(), missing
+}
+
+// setSource is the address of a route-map's set src command.
+func setSource(cmd string) (netip.Addr, bool) {
+	f := strings.Fields(cmd)
+	if len(f) != 3 || f[0] != "set" || f[1] != "src" {
+		return netip.Addr{}, false
+	}
+	a, err := netip.ParseAddr(f[2])
+	return a, err == nil
 }

@@ -75,6 +75,25 @@ func TestWithoutMissingSourcesStructure(t *testing.T) {
 	}
 }
 
+// A route-map's commands count by the context the reload's parser reads, not by their indentation:
+// a match at column zero still filters, so the line stays while the source counts as missing.
+func TestWithoutMissingSourcesUnindented(t *testing.T) {
+	const maps = "route-map source-ipv4 permit 10\n set src 192.0.2.10\nmatch interface eth0\nexit\n"
+	text := maps + "ip protocol bgp route-map source-ipv4\n"
+	if got, missing := WithoutMissingSources(text, nil); got != text || !slices.Equal(missing, []netip.Addr{netip.MustParseAddr("192.0.2.10")}) {
+		t.Errorf("WithoutMissingSources = %q, %v, want the config whole and the source", got, missing)
+	}
+}
+
+// A config the reload's parser does not read stays whole, as without the check: the reload could
+// not apply it either.
+func TestWithoutMissingSourcesUnparsed(t *testing.T) {
+	const text = "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\nip protocol bgp route-map src-default-ipv4\nrouter rip\nexit\n"
+	if got, missing := WithoutMissingSources(text, nil); got != text || missing != nil {
+		t.Errorf("WithoutMissingSources = %q, %v, want the config whole and nothing missing", got, missing)
+	}
+}
+
 // WithoutMissingSources reads any flavor's or fallback's config without panicking, and leaves out
 // lines alone.
 func FuzzWithoutMissingSources(f *testing.F) {
