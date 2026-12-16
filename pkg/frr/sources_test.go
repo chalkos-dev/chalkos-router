@@ -60,12 +60,30 @@ func TestWithoutMissingSourcesTabs(t *testing.T) {
 	}
 }
 
-// An indented exit or comment in a route-map is structure, not a command: the route-map still only
-// sets its source.
+// Blank lines, comments and an indented exit are structure, not commands, as the reload's parser
+// reads them: inside a route-map they neither end it nor make it do more than set its source.
 func TestWithoutMissingSourcesStructure(t *testing.T) {
-	const maps = "route-map src-default-ipv4 permit 10\n ! the router's own address\n set src 192.0.2.10\n exit\n"
-	got, missing := WithoutMissingSources(maps+"ip protocol bgp route-map src-default-ipv4\n", nil)
-	if got != maps || !slices.Equal(missing, []netip.Addr{netip.MustParseAddr("192.0.2.10")}) {
-		t.Errorf("WithoutMissingSources = %q, %v, want %q and the source", got, missing, maps)
+	for name, maps := range map[string]string{
+		"an indented comment and exit": "route-map src-default-ipv4 permit 10\n ! the router's own address\n set src 192.0.2.10\n exit\n",
+		"a whitespace-only line":       "route-map src-default-ipv4 permit 10\n \t \n set src 192.0.2.10\nexit\n",
+		"a comment and a blank line":   "route-map src-default-ipv4 permit 10\n!\n\n set src 192.0.2.10\nexit\n",
+	} {
+		got, missing := WithoutMissingSources(maps+"ip protocol bgp route-map src-default-ipv4\n", nil)
+		if got != maps || !slices.Equal(missing, []netip.Addr{netip.MustParseAddr("192.0.2.10")}) {
+			t.Errorf("%s: WithoutMissingSources = %q, %v, want %q and the source", name, got, missing, maps)
+		}
 	}
+}
+
+// WithoutMissingSources reads any flavor's or fallback's config without panicking, and leaves out
+// lines alone.
+func FuzzWithoutMissingSources(f *testing.F) {
+	f.Add("route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\nip protocol bgp route-map src-default-ipv4\n")
+	f.Add("route-map m permit 10\n \t \n!\n set src 2001:db8::1\n exit\nvrf t\n ipv6 protocol bgp route-map m\nexit-vrf\n")
+	f.Fuzz(func(t *testing.T, text string) {
+		got, _ := WithoutMissingSources(text, nil)
+		if len(got) > len(text) {
+			t.Errorf("WithoutMissingSources(%q) = %q, longer than the config", text, got)
+		}
+	})
 }

@@ -20,11 +20,15 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 	vrf, routeMap := "", ""
 	for line := range strings.Lines(text) {
 		f := strings.Fields(line)
+		// Blank lines and comments leave the context as they find it, as Parse reads them.
+		if len(f) == 0 || strings.HasPrefix(f[0], "!") {
+			b.WriteString(line)
+			continue
+		}
 		indented := strings.TrimLeft(line, " \t") != line
 		switch {
 		case indented && routeMap != "" && len(f) == 1 && f[0] == "exit":
 			routeMap = ""
-		case indented && routeMap != "" && strings.HasPrefix(f[0], "!"):
 		case indented && routeMap != "":
 			if len(f) == 3 && f[0] == "set" && f[1] == "src" {
 				if a, err := netip.ParseAddr(f[2]); err == nil {
