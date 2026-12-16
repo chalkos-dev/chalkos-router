@@ -34,12 +34,17 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 		}
 		name := strings.Fields(ctx.Keys[0])[1]
 		more[name] = more[name] || len(ctx.Lines) == 0
+		// An entry's last set src replaces the ones before it.
+		var last netip.Addr
 		for _, l := range ctx.Lines {
 			a, ok := setSource(l.Text)
 			if ok {
-				sources[name] = append(sources[name], a)
+				last = a
 			}
 			more[name] = more[name] || !ok
+		}
+		if last.IsValid() {
+			sources[name] = append(sources[name], last)
 		}
 	}
 	var missing []netip.Addr

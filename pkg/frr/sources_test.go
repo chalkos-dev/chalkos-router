@@ -97,6 +97,16 @@ func TestWithoutMissingSourcesEachSource(t *testing.T) {
 	}
 }
 
+// Within an entry the last set src counts, which replaces the ones before it.
+func TestWithoutMissingSourcesReplaced(t *testing.T) {
+	const text = "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\n" +
+		"route-map src-default-ipv4 permit 10\n set src 192.0.2.11\nexit\nip protocol bgp route-map src-default-ipv4\n"
+	held := map[string][]netip.Addr{"": {netip.MustParseAddr("192.0.2.11")}}
+	if got, missing, _ := WithoutMissingSources(text, held); got != text || missing != nil {
+		t.Errorf("WithoutMissingSources = %q, %v, want the config whole and nothing missing", got, missing)
+	}
+}
+
 // A config the reload's parser does not read stays whole, as without the check, and its sources
 // cannot be checked: the reload could not apply it either.
 func TestWithoutMissingSourcesUnparsed(t *testing.T) {
