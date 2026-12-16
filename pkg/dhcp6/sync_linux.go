@@ -1,21 +1,26 @@
 package dhcp6
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/chalkos-dev/chalkos-router/pkg/derive"
 	"github.com/chalkos-dev/chalkos-router/pkg/kernel"
 	"github.com/chalkos-dev/chalkos-router/pkg/services"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
+	"golang.org/x/sys/unix"
 )
 
 // configVRFs are the VRFs whose DHCPv6 servers' configs keaDir holds, in the order of their
@@ -37,12 +42,12 @@ func configVRFs(keaDir string) ([]string, error) {
 
 // Sync routes each prefix Kea's hook recorded as delegated in recordDir, on a link a config of the
 // output kea in keaDir delegates on, to the client that asked for it in the link's VRF until its
-// lease ends, and removes the other dhcp-pd routes, which routes lists. The hook removes the
+// lease ends, and removes the other dhcp-pd routes, which ip lists. The hook removes the
 // records; ended ones route nothing. With more records than it reads, a record it cannot read or
 // a config gone during the run it removes no route, and without the output kea, as in maintenance
-// mode, it changes nothing: the kernel drops the routes as their leases end. A route ip fails to
-// change is named on stderr and left to the next run, so a link down at boot fails no run.
-func Sync(ctx context.Context, run tool.Runner, routes func(kernel.Filter, int) ([]*kernel.KernelRoute, error), keaDir, recordDir string, now time.Time, stderr io.Writer) error {
+// mode, it changes nothing: the kernel drops the routes as their leases end. A batch ip fails to
+// apply is reported on stderr and left to the next run, so a link down at boot fails no run.
+func Sync(ctx context.Context, run tool.Runner, links func() ([]kernel.Link, error), keaDir, recordDir string, now func() time.Time, stderr io.Writer) error {
 	vrfs, err := configVRFs(keaDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -70,7 +75,7 @@ func Sync(ctx context.Context, run tool.Runner, routes func(kernel.Filter, int) 
 		}
 		pools = append(pools, p...)
 	}
-	recorded, err := ReadPDRecords(recordDir, pools, now)
+	recorded, err := ReadPDRecords(ctx, recordDir, pools, now())
 	switch {
 	case errors.Is(err, ErrTooManyPDRecords):
 		fmt.Fprintf(stderr, "%v; routing the first %d and removing no route\n", err, MaxPDRecords)
@@ -81,39 +86,165 @@ func Sync(ctx context.Context, run tool.Runner, routes func(kernel.Filter, int) 
 	case err != nil:
 		return err
 	}
-	// Only IPv6 routes are of delegated prefixes, in the table of any VRF.
-	pd, err := kernel.NewFilter("::/0", "dhcp-pd", "all")
+	devices, err := links()
 	if err != nil {
 		return err
 	}
-	routed, err := routes(pd, 0)
-	if err != nil {
-		return err
-	}
-	for _, k := range routed {
-		// A route of several next hops is of no delegated prefix.
-		kept := partial
-		for _, rt := range recorded {
-			kept = kept || (len(k.NextHops) == 1 && rt.Prefix.String() == k.Destination &&
-				rt.Via.String() == k.NextHops[0].Gateway && rt.Link == k.NextHops[0].Interface)
+	tables := map[string]uint32{derive.DefaultVRF: unix.RT_TABLE_MAIN}
+	for _, d := range devices {
+		if d.Kind == "vrf" && d.Table != 0 && d.Name != derive.DefaultVRF {
+			tables[d.Name] = d.Table
 		}
-		if kept {
+	}
+	// ip's JSON includes remaining lifetimes, which netlink.Route omits.
+	start := now()
+	data, err := tool.Run(ctx, run, "ip", "-j", "-N", "-6", "route", "show", "table", "all", "proto", strconv.Itoa(PDProtocol))
+	if err != nil {
+		return err
+	}
+	end := now()
+	var routed []installed
+	if err := json.Unmarshal(data, &routed); err != nil {
+		return fmt.Errorf("list delegated routes: %w", err)
+	}
+	if routed == nil {
+		return errors.New("missing delegated route list")
+	}
+	return reconcile(ctx, run, recorded, snapshot{start, end, routed}, tables, partial, now, stderr)
+}
+
+// ip -N prints table numbers as strings and omits the main table.
+type installed struct {
+	Destination string      `json:"dst"`
+	Table       json.Number `json:"table,omitempty"`
+	Gateway     string      `json:"gateway"`
+	Link        string      `json:"dev"`
+	Expires     int64       `json:"expires"`
+}
+
+type routeKey struct {
+	prefix netip.Prefix
+	table  uint32
+}
+
+type snapshot struct {
+	start, end time.Time
+	routes     []installed
+}
+
+func (k installed) key() (routeKey, error) {
+	table := uint64(unix.RT_TABLE_MAIN)
+	if k.Table != "" {
+		id, err := strconv.ParseUint(k.Table.String(), 10, 32)
+		if err != nil || id == 0 {
+			return routeKey{}, fmt.Errorf("invalid route table %q", k.Table)
+		}
+		table = id
+	}
+	// ip prints host routes without /128 and ::/0 as default.
+	var prefix netip.Prefix
+	if k.Destination == "default" {
+		prefix = netip.MustParsePrefix("::/0")
+	} else if host, err := netip.ParseAddr(k.Destination); err == nil && host.Zone() == "" {
+		prefix = netip.PrefixFrom(host, 128)
+	} else {
+		prefix, _ = netip.ParsePrefix(k.Destination)
+	}
+	if !prefix.IsValid() || !prefix.Addr().Is6() || prefix != prefix.Masked() {
+		return routeKey{}, fmt.Errorf("invalid delegated route %q", k.Destination)
+	}
+	return routeKey{prefix, uint32(table)}, nil
+}
+
+// ip samples each lifetime during the dump and rounds down to seconds.
+// Allow one second for rounding when installing and reading the route.
+func (s snapshot) matches(k installed, rt PDRoute) bool {
+	return k.Link == rt.Link && k.Gateway == rt.Via.String() && k.Expires > 0 &&
+		k.Expires >= int64(rt.Ends.Sub(s.end)/time.Second)-1 &&
+		k.Expires <= int64(rt.Ends.Sub(s.start)/time.Second)+1
+}
+
+func reconcile(ctx context.Context, run tool.Runner, recorded []PDRoute, current snapshot, tables map[string]uint32, partial bool, now func() time.Time, stderr io.Writer) error {
+	desired := make(map[routeKey]*PDRoute, len(recorded))
+	missing := map[string]bool{}
+	for i := range recorded {
+		rt := &recorded[i]
+		table, ok := tables[rt.VRF]
+		if !ok {
+			if missing[rt.VRF] {
+				continue
+			}
+			missing[rt.VRF] = true
+			fmt.Fprintf(stderr, "cannot resolve routing table for %s; removing no route\n", rt.VRF)
+			partial = true
 			continue
 		}
-		if _, err := tool.Run(ctx, run, "ip", "-6", "route", "del", k.Destination, "table", strconv.FormatUint(uint64(k.Table), 10), "proto", strconv.Itoa(PDProtocol)); err != nil {
-			fmt.Fprintf(stderr, "remove the route of %s: %v\n", k.Destination, err)
+		// ip batch commands are line-oriented. Never interpolate unchecked record text.
+		if !derive.InterfaceName.MatchString(rt.Link) || strings.Contains(rt.Link, "*") {
+			return fmt.Errorf("invalid delegation link %q", rt.Link)
+		}
+		desired[routeKey{rt.Prefix, table}] = rt
+	}
+	var changes []routeChange
+	for _, k := range current.routes {
+		key, err := k.key()
+		if err != nil {
+			return err
+		}
+		rt, ok := desired[key]
+		if !ok {
+			if !partial {
+				changes = append(changes, routeChange{key: key})
+			}
+			continue
+		}
+		if rt != nil && current.matches(k, *rt) {
+			desired[key] = nil
 		}
 	}
-	for _, rt := range recorded {
-		args := []string{"-6", "route", "replace", rt.Prefix.String(), "via", rt.Via.String(), "dev", rt.Link, "proto", strconv.Itoa(PDProtocol)}
-		if rt.VRF != derive.DefaultVRF {
-			args = append(args, "vrf", rt.VRF)
-		}
-		// The kernel removes the route when the lease ends, should no renewal come.
-		args = append(args, "expires", strconv.FormatInt(int64(max(rt.Ends.Sub(now)/time.Second, 1)), 10))
-		if _, err := tool.Run(ctx, run, "ip", args...); err != nil {
-			fmt.Fprintf(stderr, "route %s to %s on %s: %v\n", rt.Prefix, rt.Via, rt.Link, err)
+	for i := range recorded {
+		rt := &recorded[i]
+		key := routeKey{rt.Prefix, tables[rt.VRF]}
+		if desired[key] == rt {
+			changes = append(changes, routeChange{key: key, replace: rt})
 		}
 	}
-	return nil
+	return applyChanges(ctx, run, changes, now, stderr)
+}
+
+type routeChange struct {
+	key     routeKey
+	replace *PDRoute // nil deletes a stale route
+}
+
+// Bound each batch so a slow pass recomputes lease time for later
+// prefixes. -force continues past a down link or a vanished route.
+func applyChanges(ctx context.Context, run tool.Runner, changes []routeChange, now func() time.Time, stderr io.Writer) error {
+	for chunk := range slices.Chunk(changes, 1024) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var batch bytes.Buffer
+		for _, change := range chunk {
+			rt := change.replace
+			if rt == nil {
+				fmt.Fprintf(&batch, "route del %s table %d proto %d\n", change.key.prefix, change.key.table, PDProtocol)
+				continue
+			}
+			if left := rt.Ends.Sub(now()); left > 0 {
+				fmt.Fprintf(&batch, "route replace %s via %s dev %s proto %d table %d expires %d\n", rt.Prefix, rt.Via, rt.Link, PDProtocol, change.key.table, max(left/time.Second, 1))
+			}
+		}
+		if batch.Len() == 0 {
+			continue
+		}
+		_, err := run.Exec(ctx, tool.Cmd{Name: "ip", Args: []string{"-6", "-force", "-batch", "-"}, Stdin: batch.Bytes(), Quiet: true})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "update delegated routes %s through %s: %v\n", chunk[0].key.prefix, chunk[len(chunk)-1].key.prefix, err)
+		}
+	}
+	return ctx.Err()
 }

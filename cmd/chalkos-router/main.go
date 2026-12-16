@@ -386,7 +386,9 @@ func run(args []string) error {
 		}
 		return render.KeaCheck(args[2], args[3], out)
 	case len(args) == 3 && args[0] == "dhcp6" && args[1] == "routes":
-		return dhcp6.Sync(context.Background(), tool.ExecRunner{}, kernel.KernelRoutes, args[2], dhcp6.PDRecordDir, time.Now(), os.Stderr)
+		ctx, cancel := context.WithTimeout(context.Background(), 28*time.Second)
+		defer cancel()
+		return dhcp6.Sync(ctx, tool.ExecRunner{}, kernel.Links, args[2], dhcp6.PDRecordDir, time.Now, os.Stderr)
 	case len(args) >= 2 && args[0] == "diag" && args[1] == "dhcp-leases":
 		return leases(args[2:])
 	}

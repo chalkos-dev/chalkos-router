@@ -240,7 +240,14 @@ router's own addresses, no destination of a `Network`'s routes and no NAT64's pr
 
 The router routes each delegated prefix to the link-local address of the router that asked for
 it, in the link's VRF, until its lease ends. A release or the end of the lease removes the route,
-and the routes survive the router's boot.
+and the router restores live routes after boot.
+
+The router reconciles up to 65,536 live delegations across all VRFs on record changes
+and once a minute. It compares prefixes in each routing table and skips routes whose
+next hop, link and expiry still match. Changes run in batches of up to 1,024. The command
+has 28 seconds within the service's 30-second timeout. If a link is down, the next pass
+retries missing routes. When the input is incomplete or exceeds the limit, the router
+skips stale route deletion and lets kernel expiry remove old routes.
 
 ## Relay requests to another server
 
