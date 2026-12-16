@@ -34,3 +34,17 @@ func TestWithoutMissingSources(t *testing.T) {
 		}
 	}
 }
+
+// A protocol line stays while its route-map does more than set a source, as a flavor's filter
+// that also sets one: leaving it out would drop the filter too.
+func TestWithoutMissingSourcesKeepsFilters(t *testing.T) {
+	for name, maps := range map[string]string{
+		"a deny entry": "route-map source-ipv4 permit 10\n set src 192.0.2.10\nexit\nroute-map source-ipv4 deny 20\nexit\n",
+		"a match":      "route-map source-ipv4 permit 10\n match interface eth0\n set src 192.0.2.10\nexit\n",
+	} {
+		text := maps + "ip protocol bgp route-map source-ipv4\n"
+		if got, missing := WithoutMissingSources(text, nil); got != text || missing != nil {
+			t.Errorf("%s: WithoutMissingSources = %q, %v, want the config whole", name, got, missing)
+		}
+	}
+}
