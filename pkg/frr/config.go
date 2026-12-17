@@ -100,6 +100,7 @@ var (
 		r(`neighbor (?P<n>\S+) peer-group`).defining(definesGroup),
 		r(`neighbor (?P<n>\S+) (interface )?peer-group (?P<g>\S+)`).defining(definesMember),
 		r(`neighbor (?P<n>\S+) remote-as \S+`).slotted("neighbor $n remote-as"),
+		r(`neighbor (?P<n>\S+) local-as \d+ no-prepend replace-as`).slotted("neighbor $n local-as"),
 		r(`neighbor (?P<n>\S+) description .+`).slotted("neighbor $n description"),
 		r(`neighbor (?P<n>\S+) password \S+`).slotted("neighbor $n password"),
 		r(`neighbor (?P<n>\S+) bfd`),

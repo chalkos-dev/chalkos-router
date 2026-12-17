@@ -9,7 +9,8 @@
 # after zebra is killed, which stops its clients, systemd starts the daemons again, they load
 # their config again and the session, its route and a static route come back; a reload sets the
 # route's source address through zebra's route-map of BGP's routes once a link holds it, which
-# the frr effect's probe and a start wait for, and takes it back. Last, FRR forms
+# the frr effect's probe and a start wait for, and takes it back. A router of another AS shows
+# the peer the AS it expects, which alone appears in the paths between the two. Last, FRR forms
 # OSPFv2 and OSPFv3 adjacencies with keys to the peer and installs the routes it learns, announces
 # its kernel's routes and a default route, keeps them at the highest cost while the hold of a reboot
 # lasts, and forms the adjacencies in a VRF.
@@ -87,6 +88,22 @@ let
       exit
       ip protocol bgp route-map src-default-ipv4
     ''
+  );
+  # The session with the peer from a router of AS 65003, which shows the peer the AS 65001 the
+  # peer expects, and announces veth0's prefix.
+  shown = pkgs.writeText "shown.conf" (
+    builtins.replaceStrings
+      [
+        "router bgp 65001\n"
+        " neighbor peer-fabric remote-as 65002\n"
+        "  neighbor peer-fabric activate\n"
+      ]
+      [
+        "router bgp 65003\n"
+        " neighbor peer-fabric remote-as 65002\n neighbor peer-fabric local-as 65001 no-prepend replace-as\n"
+        "  network 192.0.2.0/24\n  neighbor peer-fabric activate\n"
+      ]
+      routed
   );
   # The peer, a zebra and bgpd of its own in a network namespace, announces a prefix.
   peer = pkgs.writeText "peer.conf" ''
@@ -191,6 +208,9 @@ let
     router-edge-renamed = pkgs.runCommand "edge-renamed.conf" { } ''
       sed 's/rp-nat64\b/rp-nat64-v2/' ${edge} >$out
     '';
+    # The transit peer shown another AS, and then a third, which the reload changes in place.
+    router-edge-local-as = localAS 64511;
+    router-edge-local-as-changed = localAS 64510;
     # A community-list of three entries, which FRR keys by value; the same list without its
     # first, whose entries shift down one sequence number; and the list reordered.
     router-edge-list = communities [
@@ -208,6 +228,13 @@ let
       "65001:667"
     ];
   };
+  # The edge golden with the transit peer shown the AS number as.
+  localAS =
+    as:
+    pkgs.runCommand "edge-local-as.conf" { } ''
+      sed '/^ neighbor peer-transit remote-as 65001$/a\ neighbor peer-transit local-as ${toString as} no-prepend replace-as' ${edge} >$out
+      grep -q 'local-as ${toString as}' $out
+    '';
   # The edge golden with the community-list cl-blackhole of these communities.
   communities =
     values:
@@ -221,7 +248,8 @@ let
     '';
   # Pairs of goldens, the first FRR starts on and the second it reloads to: peers, peer groups,
   # route-map entries, lists, address families, interfaces, BFD profiles and VRF instances that
-  # come and go, a renamed route-map and a community-list's entries that shift or reorder.
+  # come and go, a renamed route-map, a community-list's entries that shift or reorder, and a peer
+  # group's local-as that comes, changes and goes.
   transitions = [
     [
       "router-none"
@@ -258,6 +286,18 @@ let
     [
       "router-edge-list-shifted"
       "router-edge-list"
+    ]
+    [
+      "router-edge"
+      "router-edge-local-as"
+    ]
+    [
+      "router-edge-local-as"
+      "router-edge-local-as-changed"
+    ]
+    [
+      "router-edge-local-as-changed"
+      "router-edge"
     ]
     [
       "router-edge"
@@ -612,6 +652,18 @@ pkgs.testers.runNixOSTest {
             raise Exception(f"with a tentative source address, the probe exits with {status}")
         machine.wait_until_succeeds("${sourcesReady} /run/frr-test/v6", timeout=30)
         machine.succeed("ip -6 address delete 2001:db8:1::100/64 dev veth0 && rm -r /run/frr-test/v6")
+
+    # The peer expects AS 65001 and refuses an open from the router's own, 65003, which appears in
+    # no AS path between the two.
+    with subtest("a peer shown another AS runs the session and sees that AS alone"):
+        machine.succeed("install -m 644 ${shown} ${rendered} && systemctl restart frr")
+        peer = "ip netns exec peer vtysh --vty_socket /run/peer"
+        try:
+            machine.wait_until_succeeds(f"{peer} -c 'show bgp ipv4 unicast 192.0.2.0/24 json' | jq -e '.paths[0].aspath.string == \"65001\"'", timeout=60)
+            machine.wait_until_succeeds("vtysh -c 'show bgp ipv4 unicast 198.51.100.0/24 json' | jq -e '.paths[0].aspath.string == \"65002\"'", timeout=30)
+        except Exception:
+            print(machine.execute(f"vtysh -c 'show running-config'; vtysh -c 'show bgp neighbors'; vtysh -c 'show bgp ipv4 unicast'; {peer} -c 'show bgp ipv4 unicast'")[1])
+            raise
 
     with subtest("FRR forms OSPF adjacencies with keys and learns the peer's routes"):
         machine.succeed(

@@ -67,6 +67,13 @@ let
     s: ''(${s}.vrf == "default" || ${s}.networks.all(w, cidr(w.prefix).prefix() > 0))'';
   # The VRFs the config's BGP documents serve.
   served = "cel.bind(bgps, ${delivered "BGP"}, bgps.map(n, bgps[n].spec.vrf))";
+  # Whether no BGP document of bgps gives the VRF of the BGPPeer spec s the AS number a.
+  notInstanceAS = s: a: "bgps.all(b, bgps[b].spec.vrf != ${s}.vrf || bgps[b].spec.asn != ${a})";
+  # The BGPPeers whose spec s holds a localAS and fails the condition ok, in the phrase
+  # "BGPPeer <name> has localAS <n> with remoteAS <as>".
+  localASFails =
+    ok:
+    ''documents.filter(n, cel.bind(s, documents[n].spec, s.localAS != null && !(${ok}))).map(n, "BGPPeer " + n + " has localAS " + string(documents[n].spec.localAS) + " with remoteAS " + string(documents[n].spec.remoteAS)).join(", ")'';
   # Whether the BGPPeer spec s carries its IPv4 routes with next hops its session can: a peer at an
   # IPv6 address or with an IPv6 listen range that exchanges IPv4 routes sends them with IPv6 next
   # hops, which the session carries with extended next hops alone. FRR negotiates them on a link's
@@ -428,6 +435,21 @@ in
         messageExpression = ''cel.bind(have, ${served}, documents.filter(n, !(documents[n].spec.vrf in have)).map(n, "BGPPeer " + n + " runs in the VRF " + documents[n].spec.vrf).join(", ") + ": a peer's VRF needs a BGP document, which gives the router its AS number there")'';
       }
       {
+        description = "A BGPPeer's localAS differs from the AS number of its VRF's BGP document.";
+        rule = "cel.bind(bgps, ${delivered "BGP"}, documents.all(n, cel.bind(s, documents[n].spec, s.localAS == null || ${notInstanceAS "s" "s.localAS"})))";
+        messageExpression = ''cel.bind(bgps, ${delivered "BGP"}, ${localASFails (notInstanceAS "s" "s.localAS")} + ": localAS is the AS number of its VRF's BGP document, which FRR refuses as a local-as; drop localAS, or give the AS the neighbour expects")'';
+      }
+      {
+        description = "A BGPPeer with localAS has a remoteAS other than internal and localAS.";
+        rule = ''documents.all(n, cel.bind(s, documents[n].spec, s.localAS == null || s.remoteAS != "internal" && s.remoteAS != s.localAS))'';
+        messageExpression = ''${localASFails ''s.remoteAS != "internal" && s.remoteAS != s.localAS''} + ": FRR would run iBGP with a neighbour in AS localAS, and localAS is for external neighbours; drop localAS, or give the neighbour's external AS"'';
+      }
+      {
+        description = "A BGPPeer with localAS has a remoteAS other than the AS number of its VRF's BGP document.";
+        rule = "cel.bind(bgps, ${delivered "BGP"}, documents.all(n, cel.bind(s, documents[n].spec, s.localAS == null || ${notInstanceAS "s" "s.remoteAS"})))";
+        messageExpression = ''cel.bind(bgps, ${delivered "BGP"}, ${localASFails (notInstanceAS "s" "s.remoteAS")} + ": remoteAS is the AS number of its VRF's BGP document, for which FRR would run iBGP and leave ebgp-multihop on the peer's group once localAS goes; localAS is for external neighbours: drop localAS, or give the neighbour's external AS")'';
+      }
+      {
         description = "A BGPPeer at an IPv6 address or with an IPv6 listen range that exchanges IPv4 routes has extendedNextHop.";
         rule = "documents.all(n, ${nextHopFits "documents[n].spec"})";
         messageExpression = ''documents.filter(n, !${nextHopFits "documents[n].spec"}).map(n, "BGPPeer " + n + " exchanges IPv4 routes " + (documents[n].spec.address != null ? "at the IPv6 address " + documents[n].spec.address : "from the IPv6 listen range " + documents[n].spec.listen.range)).join(", ") + " without extendedNextHop: true; the routes' next hops are IPv6 addresses, which a session carries with extendedNextHop alone"'';
@@ -510,6 +532,12 @@ in
         type = peerAS;
         example = "external";
         description = "AS of the neighbour: a number, `external` for any AS but the router's, or `internal` for the router's own.";
+      };
+      localAS = mkOption {
+        type = types.nullOr positive32;
+        default = null;
+        example = 64511;
+        description = "AS number the router shows an external neighbour in place of its BGP document's `asn`, which then appears in no AS path between the two, in either direction; null shows `asn`. It differs from `asn`, and `remoteAS` is neither `internal`, `asn` nor this number. An export policy's prepend repeats it to this neighbour.";
       };
       password = chalkosLib.mkOption {
         type = types.nullOr secretRef;

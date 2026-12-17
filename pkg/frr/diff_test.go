@@ -516,6 +516,42 @@ func TestDiffVRFProtocol(t *testing.T) {
 	}
 }
 
+// A peer group's local-as changes in place and goes with its whole line.
+func TestPlanLocalAS(t *testing.T) {
+	const host = "hostname r1\n"
+	with := func(as string) string {
+		return edit(t, " neighbor peer-a remote-as 65001", " neighbor peer-a remote-as 65001\n neighbor peer-a local-as "+as+" no-prepend replace-as")
+	}
+	for _, tc := range []struct{ name, running, target, want string }{{
+		name:    "added",
+		running: base,
+		target:  with("64511"),
+		want:    host + "router bgp 64512\n neighbor peer-a local-as 64511 no-prepend replace-as\nexit\n",
+	}, {
+		name:    "changed",
+		running: with("64511"),
+		target:  with("64510"),
+		want:    host + "router bgp 64512\n neighbor peer-a local-as 64510 no-prepend replace-as\nexit\n",
+	}, {
+		name:    "removed",
+		running: with("64511"),
+		target:  base,
+		want:    "router bgp 64512\n no neighbor peer-a local-as 64511 no-prepend replace-as\nexit\n" + host,
+	}} {
+		t.Run(tc.name, func(t *testing.T) {
+			running, target := mustParse(t, tc.running), mustParse(t, tc.target)
+			p := Diff(running, target)
+			if got := p.Script(); got != tc.want {
+				t.Errorf("got\n%s\nwant\n%s", got, tc.want)
+			}
+			simulate(t, running, p)
+			if again := Diff(running, target); !again.Empty() {
+				t.Errorf("a second plan follows:\n%s", again)
+			}
+		})
+	}
+}
+
 // An advertise-map of either condition comes as a command of its own, changes in place, whichever
 // maps and condition it names, and goes with its whole line.
 func TestPlanAdvertiseMap(t *testing.T) {

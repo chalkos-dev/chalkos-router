@@ -207,7 +207,8 @@ so the BGP kinds' rules leave these checks to it.
 
 A route-map's `set as-path prepend` repeats an AS number, and one route-map serves every instance
 that names its policy. The renderer prepends the AS number of the instances that use the policy,
-and refuses a policy with `prepend` that instances of two AS numbers use.
+or a peer's `localAS` for its export policy, and refuses a policy with `prepend` whose uses have
+two AS numbers.
 
 FRR keeps its default instance while another VRF's runs, so a reload cannot remove it. A rule
 therefore refuses a delivery that drops the default VRF's `BGP` document and keeps another VRF's

@@ -74,6 +74,7 @@ The config follows these rules:
 | --- | --- |
 | `BGP` | `router bgp <asn>`, or `router bgp <asn> vrf <name>` for a document with `vrf`, with `frr defaults traditional` and every count and timer of the document written out, so FRR's defaults decide nothing the document sets. Both address families list the document's networks of the family and its `maximum-paths`. |
 | `BGPPeer` | A peer group `peer-<name>` in the block of its VRF's instance, and a neighbour in it for the peer's address, its interface or each link its `interfaces` match, or a `bgp listen range` line that puts each neighbour of its `listen` range in the group. |
+| A peer's `localAS` | `neighbor peer-<name> local-as <localAS> no-prepend replace-as`. |
 | A peer's family | `activate`, and a route-map in each direction: the family's policy, or `accept-all` without one. FRR's `ebgp-requires-policy` then always holds. |
 | A peer's family with `defaultOriginateWhen` | `default-originate route-map do-<list>`, and in its instance's address family `redistribute kernel` and `redistribute connected` through `track-<vrf>-<family>`. |
 | A `BGP` family's `routeSource` | `route-map src-<vrf>-<family>` with `set src <address>`, which zebra applies to BGP's routes of the family through `ip protocol bgp route-map` or `ipv6 protocol bgp route-map`, under `vrf <name>` for a document with `vrf`. |
@@ -275,7 +276,7 @@ FRR gives its objects or on bgpd itself:
 
 - an `asPath` that bgpd cannot compile;
 - an interface named like a peer's group;
-- a policy with `prepend` that instances of two AS numbers use.
+- a policy with `prepend` whose uses have two AS numbers, an instance's or a peer's `localAS`.
 
 A value that would add a command to the config, such as a line break in a description, cannot
 pass the schemas. Should a document bypass them, the renderer fails with

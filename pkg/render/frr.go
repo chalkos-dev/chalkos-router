@@ -426,10 +426,10 @@ func leakMap(vrf string, family derive.Family) string {
 }
 
 // prepends finds the AS number each RoutingPolicy's prepend repeats: that of the BGP instances
-// whose networks, peers or imports use the policy. A route-map serves every instance, so a policy
-// with a prepend that instances of two AS numbers use is refused; one that no instance uses
-// repeats the first instance's. Without a BGP instance, as when OSPF alone uses the policies, a
-// route-map prepends nothing.
+// whose networks, peers or imports use the policy, or a peer's localAS for its export, which that
+// neighbour alone sees. A route-map serves every use, so a policy with a prepend that uses of two
+// AS numbers share is refused; one that no instance uses repeats the first instance's. Without a
+// BGP instance, as when OSPF alone uses the policies, a route-map prepends nothing.
 func (c *frr) prepends() error {
 	uses := map[string]map[uint32]bool{}
 	use := func(policy *string, asn uint32) {
@@ -452,10 +452,14 @@ func (c *frr) prepends() error {
 			}
 		}
 		for _, p := range in.peers {
+			shown := asn
+			if p.Spec.LocalAS != nil {
+				shown = *p.Spec.LocalAS
+			}
 			for _, f := range []*derive.PeerFamily{p.Spec.Families.IPv4, p.Spec.Families.IPv6} {
 				if f != nil {
 					use(f.Import, asn)
-					use(f.Export, asn)
+					use(f.Export, shown)
 				}
 			}
 		}
@@ -479,7 +483,7 @@ func (c *frr) prepends() error {
 		case 1:
 			c.prependAS[p.Name] = asns[0]
 		default:
-			return refusals.Errorf("RoutingPolicy", p.Name, fmt.Sprintf("spec.terms[%d].then.prepend", first), "RoutingPolicy %s prepends the AS number, and BGP instances of AS %d and %d use it; give each AS a policy of its own", p.Name, asns[0], asns[1])
+			return refusals.Errorf("RoutingPolicy", p.Name, fmt.Sprintf("spec.terms[%d].then.prepend", first), "RoutingPolicy %s prepends the router's AS number, which is %d for some of its uses and %d for others; give each AS a policy of its own", p.Name, asns[0], asns[1])
 		}
 	}
 	return nil
@@ -906,6 +910,9 @@ func (c *frr) router(b *strings.Builder, in *instance) {
 		group := frrrender.PeerGroup(p.Name)
 		s := p.Spec
 		fmt.Fprintf(b, " neighbor %s peer-group\n neighbor %s remote-as %s\n", group, group, s.RemoteAS)
+		if s.LocalAS != nil {
+			fmt.Fprintf(b, " neighbor %s local-as %d no-prepend replace-as\n", group, *s.LocalAS)
+		}
 		if s.Description != nil {
 			fmt.Fprintf(b, " neighbor %s description %s\n", group, *s.Description)
 		}
