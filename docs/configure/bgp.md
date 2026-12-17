@@ -167,10 +167,12 @@ spec:
     ipv4: {import: from-transit, export: to-transit}
 ```
 
-The neighbour sees the router as AS 64511 alone. The instance's `asn` appears in no AS path
-between the two: the routes the router sends start with 64511, and the routes it takes from the
-neighbour do not get 64511 prepended, so the fabric peers find them behind `asn` alone. A
-`prepend` in the peer's export policy repeats 64511, and one in its import policy repeats `asn`.
+The neighbour sees the router as AS 64511. The routes the router sends it start with 64511 in
+place of `asn`, and the routes it takes from the neighbour do not get 64511 prepended, so the
+fabric peers find them behind `asn` alone. A `prepend` in the peer's export policy repeats 64511,
+and one in its import policy repeats `asn`. A prepend that another policy made before keeps `asn`
+in the path the neighbour sees, such as that of a network's policy or of another peer's import
+policy.
 
 `localAS` is for an external neighbour. The rules refuse a `localAS` equal to `asn`, which FRR
 refuses. They also refuse a peer with `localAS` whose `remoteAS` is `internal`, `localAS` or

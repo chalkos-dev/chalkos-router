@@ -537,7 +537,7 @@ in
         type = types.nullOr positive32;
         default = null;
         example = 64511;
-        description = "AS number the router shows an external neighbour in place of its BGP document's `asn`, which then appears in no AS path between the two, in either direction; null shows `asn`. It differs from `asn`, and `remoteAS` is neither `internal`, `asn` nor this number. An export policy's prepend repeats it to this neighbour.";
+        description = "AS number the router shows an external neighbour in place of its BGP document's `asn`: the session opens with it, the routes the router sends get it in front instead of `asn`, and those it takes get neither; null shows `asn`. A prepend of the peer's export policy repeats it, while one that another policy made before, such as a network's or another peer's import policy, keeps `asn` in the path. It differs from `asn`, and `remoteAS` is neither `internal`, `asn` nor this number.";
       };
       password = chalkosLib.mkOption {
         type = types.nullOr secretRef;
