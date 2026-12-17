@@ -1,0 +1,23 @@
+# Peers shown another AS than the instance's: one of a number, one of any external AS.
+apiVersion: router.chalkos.dev/v1alpha1
+kind: BGP
+metadata: {name: bgp}
+spec: {asn: 64512, routerID: 192.0.2.1}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: BGPPeer
+metadata: {name: transit}
+spec:
+  address: 198.51.100.1
+  remoteAS: 64496
+  localAS: 64511
+  families: {ipv4: {}}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: BGPPeer
+metadata: {name: fabric}
+spec:
+  interface: eth1
+  remoteAS: external
+  localAS: 64510
+  families: {ipv6: {}}

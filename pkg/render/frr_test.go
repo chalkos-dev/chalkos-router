@@ -211,6 +211,42 @@ func TestFRRPrepend(t *testing.T) {
 	}
 }
 
+// localAS shows the neighbour another AS than the instance's, and an export policy's prepend
+// repeats it to that neighbour, while an import policy's repeats the instance's.
+func TestFRRLocalAS(t *testing.T) {
+	policy := `{"terms": [{"then": {"action": "accept", "prepend": 2}}], "default": "reject"}`
+	byKind := map[string]map[string]string{
+		"BGP": {"bgp": bgpSpec("")},
+		"BGPPeer": {
+			"transit": `{"address": "198.51.100.1", "remoteAS": 64496, "localAS": 64511, "families": {"ipv4": {"import": "in", "export": "out"}}}`,
+			"fabric":  `{"interface": "eth1", "remoteAS": "external", "families": {"ipv6": {"export": "fabric"}}}`,
+		},
+		"RoutingPolicy": {"in": policy, "out": policy, "fabric": policy},
+	}
+	got, err := renderFRR(t, byKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		" neighbor peer-transit peer-group\n neighbor peer-transit remote-as 64496\n neighbor peer-transit local-as 64511 no-prepend replace-as\n",
+		"route-map rp-out permit 10\n set as-path prepend 64511 64511\n",
+		"route-map rp-in permit 10\n set as-path prepend 64512 64512\n",
+		"route-map rp-fabric permit 10\n set as-path prepend 64512 64512\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("frr.conf lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "peer-fabric local-as") {
+		t.Errorf("frr.conf gives the peer without localAS a local-as:\n%s", got)
+	}
+	byKind["BGPPeer"]["fabric"] = `{"interface": "eth1", "remoteAS": "external", "families": {"ipv6": {"export": "out"}}}`
+	const want = "RoutingPolicy/out: spec.terms[0].then.prepend: RoutingPolicy out prepends the router's AS number, which is 64511 for some of its uses and 64512 for others; give each AS a policy of its own"
+	if _, err := renderFRR(t, byKind); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}
+
 // The renderer refuses what FRR's config alone sees, and guards with an internal error values FRR
 // would read as further commands or arguments of the config.
 func TestFRRRefusals(t *testing.T) {

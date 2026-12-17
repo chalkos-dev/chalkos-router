@@ -2416,6 +2416,106 @@
           "message": "BGP bgp sets routeSource.ipv6 and imports IPv6 routes, whose next hops lie in other VRFs, where the kernel takes no source address of the instance's VRF; leave out one of them"
         }
       ]
+    },
+    "local-as-of-the-instance": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGPPeer",
+          "metadata": {
+            "name": "transit"
+          },
+          "spec": {
+            "address": "198.51.100.1",
+            "remoteAS": 64496,
+            "localAS": 64512,
+            "families": {
+              "ipv4": {}
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "BGPPeer",
+          "message": "BGPPeer transit has localAS 64512 with remoteAS 64496: localAS is the AS number of its VRF's BGP document, which FRR refuses as a local-as; drop localAS, or give the AS the neighbour expects"
+        }
+      ]
+    },
+    "local-as-of-the-peer": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGPPeer",
+          "metadata": {
+            "name": "transit"
+          },
+          "spec": {
+            "address": "198.51.100.1",
+            "remoteAS": 64511,
+            "localAS": 64511,
+            "families": {
+              "ipv4": {}
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "BGPPeer",
+          "message": "BGPPeer transit has localAS 64511 with remoteAS 64511: FRR would run iBGP with a neighbour in AS localAS, and localAS is for external neighbours; drop localAS, or give the neighbour's external AS"
+        }
+      ]
+    },
+    "local-as-with-a-peer-of-the-instance": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGPPeer",
+          "metadata": {
+            "name": "transit"
+          },
+          "spec": {
+            "address": "198.51.100.1",
+            "remoteAS": 64512,
+            "localAS": 64511,
+            "families": {
+              "ipv4": {}
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "BGPPeer",
+          "message": "BGPPeer transit has localAS 64511 with remoteAS 64512: remoteAS is the AS number of its VRF's BGP document, for which FRR would run iBGP and leave ebgp-multihop on the peer's group once localAS goes; localAS is for external neighbours: drop localAS, or give the neighbour's external AS"
+        }
+      ]
+    },
+    "local-as-with-an-internal-peer": {
+      "documents": [
+        {
+          "apiVersion": "router.chalkos.dev/v1alpha1",
+          "kind": "BGPPeer",
+          "metadata": {
+            "name": "transit"
+          },
+          "spec": {
+            "address": "198.51.100.1",
+            "remoteAS": "internal",
+            "localAS": 64511,
+            "families": {
+              "ipv4": {}
+            }
+          }
+        }
+      ],
+      "refusals": [
+        {
+          "kind": "BGPPeer",
+          "message": "BGPPeer transit has localAS 64511 with remoteAS internal: FRR would run iBGP with a neighbour in AS localAS, and localAS is for external neighbours; drop localAS, or give the neighbour's external AS"
+        }
+      ]
     }
   }
 }

@@ -186,6 +186,7 @@ type PeerSpec struct {
 	// Listen is nil unless the peer accepts the neighbours of a prefix.
 	Listen          *PeerListen `json:"listen"`
 	RemoteAS        PeerAS      `json:"remoteAS"`
+	LocalAS         *uint32     `json:"localAS"`
 	Password        *SecretRef  `json:"password"`
 	BFD             bool        `json:"bfd"`
 	ExtendedNextHop bool        `json:"extendedNextHop"`

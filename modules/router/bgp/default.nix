@@ -80,6 +80,10 @@ in
         config = ./tests/route-source.yaml;
         node = "r1";
       };
+      bgp-local-as = {
+        config = ./tests/local-as.yaml;
+        node = "r1";
+      };
       bgp-asn-changed = {
         before = ./tests/base.yaml;
         config = ./tests/asn-changed.yaml;

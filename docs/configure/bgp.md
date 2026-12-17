@@ -150,6 +150,34 @@ neighbour its IPv4 address. A link-local address is refused too, as a neighbour 
 `extendedNextHop: true`. The renderer of the output `frr` refuses a session that two peers name,
 as [Fix a refused delivery](#fix-a-refused-delivery) describes.
 
+## Show a peer another AS
+
+An upstream may expect the router under another AS than the one its fabric peers know. `localAS`
+shows that one neighbour another AS number, and the instance's `asn` holds for every other peer:
+
+```yaml
+apiVersion: router.chalkos.dev/v1alpha1
+kind: BGPPeer
+metadata: {name: transit}
+spec:
+  address: 203.0.113.254
+  remoteAS: 65001
+  localAS: 64511
+  families:
+    ipv4: {import: from-transit, export: to-transit}
+```
+
+The neighbour sees the router as AS 64511. The routes the router sends it start with 64511 in
+place of `asn`, and the routes it takes from the neighbour do not get 64511 prepended, so the
+fabric peers find them behind `asn` alone. A `prepend` in the peer's export policy repeats 64511,
+and one in its import policy repeats `asn`. A prepend that another policy made before keeps `asn`
+in the path the neighbour sees, such as that of a network's policy or of another peer's import
+policy.
+
+`localAS` is for an external neighbour. The rules refuse a `localAS` equal to `asn`, which FRR
+refuses. They also refuse a peer with `localAS` whose `remoteAS` is `internal`, `localAS` or
+`asn`, with which FRR would run iBGP.
+
 ## Accept every neighbour of a prefix
 
 A router that serves many hosts on one LAN, such as servers that announce their own addresses,
@@ -622,7 +650,7 @@ how bgpd compiles an AS path:
 | --- | --- |
 | `BGPPeer/fabric: metadata.name: BGPPeer x names peer-fabric, the peer group of BGPPeer fabric; rename the document or the interface` | Rename the `BGPPeer` or the interface. |
 | `RoutingPolicy/from-transit: spec.terms[1].match.asPath: asPath "^*1" is no regular expression bgpd compiles: the * at 2 repeats nothing` | Write the expression so that each repetition follows what it repeats. |
-| `RoutingPolicy/p: spec.terms[0].then.prepend: RoutingPolicy p prepends the AS number, and BGP instances of AS 64512 and 64513 use it; give each AS a policy of its own` | Give each AS a policy of its own. |
+| `RoutingPolicy/p: spec.terms[0].then.prepend: RoutingPolicy p prepends the router's AS number, which is 64512 for some of its uses and 64513 for others; give each AS a policy of its own` | Give each AS a policy of its own. |
 
 [Separate routing with VRFs](vrfs.md#fix-a-refused-delivery) lists the refusals about the links
 of a peer's VRF.
