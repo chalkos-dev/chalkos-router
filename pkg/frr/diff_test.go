@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-// goldens are the frr.conf files of testdata, by name: the router renderer's goldens of the
-// examples none, leaf, edge and vrf, of a tracked default route and of the image test
-// bgp-route-source, as FRR's own test fixtures.
+// goldens returns the frr.conf files in testdata by name. They are the router renderer's golden
+// files for the examples none, leaf, edge and vrf, for a tracked default route and for the image
+// test bgp-route-source, and FRR's own test fixtures.
 func goldens(t *testing.T) map[string]string {
 	t.Helper()
 	paths, err := filepath.Glob("testdata/*.conf")
@@ -39,8 +39,9 @@ func mustParse(t *testing.T, text string) *Config {
 	return c
 }
 
-// canonical is a config as sets: each context's key path with its lines sorted, and the contexts
-// FRR shows without lines. Empty interfaces, VRFs and the bfd node are as good as none.
+// canonical returns a config as sets: each context's key path with its lines sorted, and the
+// contexts that FRR shows without lines. It leaves out empty interfaces, VRFs and the bfd node,
+// because they have no effect.
 func canonical(c *Config) []string {
 	var out []string
 	for _, ctx := range c.Contexts {
@@ -58,11 +59,11 @@ func canonical(c *Config) []string {
 	return out
 }
 
-// simulate runs the plan on c as FRR would: no deletes a command, a context, or a neighbour with
-// its config; a command replaces the one of its slot; a community-list or as-path access-list
-// refuses a value it holds and deletes an entry by value. It is a regression model that shares
-// the implementation's rules, so it cannot catch a rule that misdescribes FRR; the frr-reload
-// check, which reloads a real FRR, is the oracle for those.
+// simulate runs the plan on c like FRR would. A no command deletes a command, a context, or a
+// neighbour with its config. A command replaces the one with the same slot. A community-list or
+// as-path access-list refuses a value it already has and deletes an entry by its value. simulate
+// uses the implementation's own rules, so it cannot detect a rule that describes FRR wrongly. The
+// frr-reload check does that by reloading a real FRR.
 func simulate(t *testing.T, c *Config, p Plan) {
 	t.Helper()
 	find := func(keys []string) *Context {
@@ -120,8 +121,8 @@ func simulate(t *testing.T, c *Config, p Plan) {
 				text, del = cmd, true
 			}
 		} else if r, _ := ctx.kind.match(o.Cmd); r == nil {
-			// A command whose no form is the line, as vrrp <vrid> preempt is no vrrp <vrid>
-			// preempt's.
+			// A command whose no form is itself the line. For example, vrrp <vrid> preempt is
+			// deleted by no vrrp <vrid> preempt.
 			text, del = "no "+o.Cmd, true
 		}
 		rl, m := ctx.kind.match(text)
@@ -129,12 +130,12 @@ func simulate(t *testing.T, c *Config, p Plan) {
 			t.Fatalf("%q is no command of %s", text, ctx.describe())
 		}
 		if rl.ignore {
-			// The hostname each plan sets.
+			// The hostname that each plan sets.
 			continue
 		}
 		l := rl.line(text, m)
 		n := l.neighbour
-		// FRR keys a community-list's or as-path access-list's entries by value.
+		// FRR identifies the entries of a community-list or as-path access-list by value.
 		sameValue := func(x Line) bool { return x.rule.byValue && x.list == l.list && x.value == l.value }
 		if del {
 			if rl.byValue {
@@ -165,7 +166,7 @@ func simulate(t *testing.T, c *Config, p Plan) {
 			continue
 		}
 		if rl.byValue && slices.ContainsFunc(ctx.Lines, sameValue) {
-			// FRR refuses a value its list holds at any sequence number.
+			// FRR refuses a value that is already in the list, at any sequence number.
 			continue
 		}
 		if n != "" && rl.defines == definesNothing && !slices.ContainsFunc(c.byID[instanceID(ctx.id)].Lines, func(l Line) bool {
@@ -187,7 +188,7 @@ func TestGoldensParseAndHoldNoChange(t *testing.T) {
 	}
 }
 
-// Each golden turns into each other one, deleting what the target lacks.
+// Turns each golden file into each other one, which deletes what the target does not have.
 func TestGoldenTransitions(t *testing.T) {
 	texts := goldens(t)
 	for from, a := range texts {
@@ -263,7 +264,8 @@ exit
 end
 `
 
-// edit is base with each pair of old and new lines replaced; an empty new line deletes the old.
+// edit returns base with each pair of old and new lines replaced. An empty new line deletes the old
+// one.
 func edit(t *testing.T, pairs ...string) string {
 	t.Helper()
 	lines := strings.Split(base, "\n")
@@ -282,13 +284,13 @@ func edit(t *testing.T, pairs ...string) string {
 }
 
 func TestPlans(t *testing.T) {
-	// Every plan that changes something sets base's hostname first among its adds.
+	// Every plan that changes something first sets base's hostname.
 	const host = "hostname r1\n"
 	for _, tc := range []struct {
 		name   string
 		target string
 		want   string
-		// prefix compares the start of the plan alone, when a whole instance follows.
+		// prefix is set to compare only the start of the plan, when a whole instance follows.
 		prefix bool
 	}{{
 		name: "a removed peer group takes its members and config",
@@ -385,7 +387,7 @@ func TestPlans(t *testing.T) {
 	}, {
 		name:   "routes of BGP take a source address",
 		target: edit(t, "route-map rp-a deny 65535", "route-map rp-src permit 10\n set src 2001:db8::11\nexit\nipv6 protocol bgp route-map rp-src\nroute-map rp-a deny 65535"),
-		// zebra takes a protocol's route-map before the route-map exists.
+		// zebra accepts a protocol's route-map before the route-map exists.
 		want: host + "ipv6 protocol bgp route-map rp-src\nroute-map rp-src permit 10\n set src 2001:db8::11\nexit\n",
 	}, {
 		name:   "a removed interface keeps its node",
@@ -426,8 +428,8 @@ func TestPlans(t *testing.T) {
 	}
 }
 
-// A list whose entries shift down one sequence number: deleting 10:B after adding 5:B
-// would delete the new entry by its value, and FRR would refuse 5:B while 10:B stood.
+// The entries of a list move down one sequence number. Deleting 10:B after adding 5:B would delete
+// the new entry by its value, and FRR would refuse 5:B while 10:B exists.
 func TestCommunityListShift(t *testing.T) {
 	list := func(entries ...string) string {
 		var b strings.Builder
@@ -471,8 +473,8 @@ func TestStringHidesPasswords(t *testing.T) {
 	}
 }
 
-// An interface's new area and MD5 key replace the old ones after them, which ospfd and ospf6d
-// keep until they are gone; a new cost replaces the old in place.
+// An interface's old area and MD5 key are deleted before the new ones are added, because ospfd and
+// ospf6d keep the old ones until then. A new cost replaces the old one in place.
 func TestDiffOSPFInterface(t *testing.T) {
 	iface := func(area, cost, key string) *Config {
 		return mustParse(t, "interface eth1\n ip ospf area "+area+"\n ip ospf cost "+cost+"\n ip ospf message-digest-key 1 md5 "+key+
@@ -503,7 +505,7 @@ func TestDiffVRRP(t *testing.T) {
 	}
 }
 
-// A VRF's route-map of a protocol's routes changes in place, and goes without the VRF, which FRR
+// The route-map of a VRF's protocol changes in place. It is deleted without the VRF, which FRR
 // keeps.
 func TestDiffVRFProtocol(t *testing.T) {
 	vrf := func(lines string) *Config { return mustParse(t, "vrf tenant\n"+lines+"exit-vrf\n") }
@@ -516,7 +518,7 @@ func TestDiffVRFProtocol(t *testing.T) {
 	}
 }
 
-// A peer group's local-as changes in place and goes with its whole line.
+// A peer group's local-as changes in place and is deleted with its whole line.
 func TestPlanLocalAS(t *testing.T) {
 	const host = "hostname r1\n"
 	with := func(as string) string {
@@ -552,8 +554,8 @@ func TestPlanLocalAS(t *testing.T) {
 	}
 }
 
-// An advertise-map of either condition comes as a command of its own, changes in place, whichever
-// maps and condition it names, and goes with its whole line.
+// An advertise-map with either condition is a command of its own. It changes in place, whatever its
+// maps and condition are, and is deleted with its whole line.
 func TestPlanAdvertiseMap(t *testing.T) {
 	const host = "hostname r1\n"
 	with := func(line string) string {

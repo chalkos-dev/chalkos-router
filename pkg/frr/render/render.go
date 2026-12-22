@@ -1,8 +1,8 @@
-// Package render holds what every renderer of an frr.conf for nixosModules.frr shares, the router
-// flavor's and another flavor's, such as chalk8s's: the file's name and head, the peer groups whose
-// password lines frr.service fills in, the placeholders of those passwords, BFD profiles, and a
-// check of the AS path expressions bgpd compiles. A renderer guards what it writes unquoted with
-// these, so that no value adds a command to the config.
+// Package render has what all renderers of an frr.conf for nixosModules.frr share, in the router
+// flavor and in others such as chalk8s: the file's name and header, the peer groups whose password
+// lines frr.service fills in, the placeholders of those passwords, BFD profiles, and a check of the
+// AS path expressions that bgpd compiles. Renderers check the values they write unquoted with
+// these, so that no value can add a command to the config.
 package render
 
 import (
@@ -12,22 +12,22 @@ import (
 	"strings"
 )
 
-// File is the file a renderer writes into its output's directory, which chalkos.router.frr.rendered
-// names.
+// File is the name of the file that a renderer writes to its output's directory.
+// chalkos.router.frr.rendered contains its path.
 const File = "frr.conf"
 
-// PeerGroupPrefix starts the name of a peer group whose password line frr.service fills in: the
-// fill replaces the placeholder of a line ` neighbor peer-<name> password @secret_<s>.<k>@` alone.
+// PeerGroupPrefix starts the name of a peer group whose password line frr.service fills in. The
+// fill only replaces the placeholder in a line ` neighbor peer-<name> password @secret_<s>.<k>@`.
 const PeerGroupPrefix = "peer-"
 
-// PeerGroup is the peer group of the peer called name.
+// PeerGroup returns the peer group of the peer with the given name.
 func PeerGroup(name string) string { return PeerGroupPrefix + name }
 
-// hostName is a node name FRR's hostname takes.
+// hostName matches a node name that FRR accepts as its hostname.
 var hostName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,62})$`)
 
-// Header writes what opens every frr.conf: the command that rendered it, FRR's defaults, the
-// node's name as FRR's hostname when FRR takes it, and the log.
+// Header writes the start of every frr.conf: the command that rendered it, FRR's defaults, the
+// node's name as hostname if FRR accepts it, and the log.
 func Header(b *strings.Builder, renderer, node string) {
 	fmt.Fprintf(b, "! FRR's config, rendered by %s. frr.service fills in the passwords, and\n"+
 		"! chalkos-router-frr reload applies the changes.\n"+
@@ -38,14 +38,13 @@ func Header(b *strings.Builder, renderer, node string) {
 	b.WriteString("log syslog informational\nservice integrated-vtysh-config\n!\n")
 }
 
-// credentialName is a Secret's name or key as a part of a credential's name of frr.service, which
-// holds letters, digits, dots, underscores and dashes alone, as the fill reads it.
+// credentialName matches a Secret's name or key that can be part of the name of a frr.service
+// credential. The fill only accepts letters, digits, dots, underscores and hyphens.
 var credentialName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// Password is the placeholder @secret_<secret>.<key>@ of a password that a Secret's key holds,
-// which frr.service fills in from its credential of that name when a peer group's password line
-// holds it. A Secret's name or key of other characters than letters, digits, '.', '_' and '-' is
-// an error.
+// Password returns the placeholder @secret_<secret>.<key>@ for the password in a Secret's key. In a
+// peer group's password line, frr.service replaces it with the credential of that name. A Secret
+// name or key with characters other than letters, digits, '.', '_' and '-' is an error.
 func Password(secret, key string) (string, error) {
 	if !credentialName.MatchString(secret) || !credentialName.MatchString(key) {
 		return "", fmt.Errorf("Secret %q and key %q are letters, digits, '.', '_' and '-' alone", secret, key)
@@ -58,8 +57,8 @@ type BFDTimers struct {
 	ReceiveMs, TransmitMs, Multiplier int
 }
 
-// BFDProfiles writes the bfd node with a profile of each name, in the order given; nothing
-// without profiles.
+// BFDProfiles writes the bfd node with a profile for each name, in the given order. It writes
+// nothing if there are no profiles.
 func BFDProfiles(b *strings.Builder, names []string, timers []BFDTimers) {
 	if len(names) == 0 {
 		return
@@ -75,12 +74,14 @@ func BFDProfiles(b *strings.Builder, names []string, timers []BFDTimers) {
 // asPathInterval is an interval {m}, {m,} or {m,n} at the start of a string.
 var asPathInterval = regexp.MustCompile(`^\{([0-9]{1,3})(,([0-9]{1,3})?)?\}`)
 
-// CheckASPath refuses an AS path's regular expression that bgpd's regcomp, glibc's POSIX ERE with
-// each _ standing for the start, the end or a separator of the path, refuses: bgpd would drop the
-// as-path list, and a route-map entry that matches it would match no route. A repetition follows
-// something it repeats, not the start, a (, a |, a ^ or a $, and parentheses pair up. It also
-// refuses a few glibc takes, an interval without its first number among them, and what Go's POSIX
-// syntax refuses.
+// CheckASPath refuses a regular expression for AS paths that bgpd could not compile. bgpd replaces
+// each _ by the start, the end or a separator of the path and uses glibc's regcomp with POSIX
+// extended syntax. If that fails, bgpd drops the as-path list, and a route-map entry that matches
+// it matches no route.
+//
+// A repetition must follow something to repeat, so not the start, a (, a |, a ^ or a $. Parentheses
+// must be balanced. CheckASPath also refuses a few expressions that glibc accepts, such as an
+// interval without its first number, and what Go's POSIX syntax refuses.
 func CheckASPath(r string) error {
 	depth, repeatable := 0, false
 	for i := 0; i < len(r); i++ {

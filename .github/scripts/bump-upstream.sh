@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Moves the dependency DEP, a repository of chalkos-dev such as chalkos, to REF, a release's tag
-# or, for a change of DEP that has no release yet, a commit:
+# Moves the dependency DEP, a chalkos-dev repository such as chalkos, to REF:
 #
 #   bump-upstream.sh DEP REF
 #
-# The flake input of DEP takes REF first, so that the Go of the development shell is the one DEP
-# builds with. go get then sets go.mod's requirement of DEP and go mod tidy what follows from it.
-# Each other flake input of a chalkos-dev repository takes the version go.mod now requires of its
-# Go module, so the two move together: a release of DEP that requires a newer chalkos moves
-# chalkos's input too. vendor-hash.sh sets the vendor hash, and nix run .#generate, where the
-# flake has it, writes again what derives from the dependencies' Go packages.
+# REF is a release's tag, or a commit if the change has no release yet.
+#
+# The flake input is updated first, so that the development shell has the Go version DEP builds
+# with. Then go get and go mod tidy update go.mod.
+#
+# The new DEP may require newer versions of other chalkos-dev modules. Their flake inputs are set to
+# the versions now in go.mod, so that both stay the same.
+#
+# Last, vendor-hash.sh sets the vendor hash. If the flake has a generate app, it regenerates the
+# files derived from the dependencies' Go packages.
 set -euo pipefail
 
 dep=$1 ref=$2

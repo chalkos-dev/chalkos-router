@@ -10,11 +10,11 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/derive/derivetest"
 )
 
-// An IPv6 subnet renders a DHCPv6 server of its VRF, kea-dhcp6.json or kea-dhcp6-<vrf>.json,
-// beside the DHCPv4 servers: the subnet names its link, which the server answers on, its clients
-// prefer their addresses for the whole lease, and a server whose subnets delegate prefixes runs
-// the hook that records them. The flags of router advertisements read as networkd reads them:
-// the last value that parses as a boolean.
+// An IPv6 subnet renders a DHCPv6 server for its VRF, kea-dhcp6.json or kea-dhcp6-<vrf>.json, next
+// to the DHCPv4 servers. The subnet has its link, on which the server answers. Clients prefer their
+// addresses for the whole lease. A server whose subnets delegate prefixes runs the hook that
+// records them. The flags of router advertisements are read like networkd does: the last value that
+// parses as a boolean counts.
 func TestKea6PerVRF(t *testing.T) {
 	files, err := unitFiles(t, []string{"kea", testPDHook}, derivetest.Kea6Docs(t,
 		derivetest.SubnetDoc(t, "office6", `{"interfaces": ["lan0"], "subnet": "2001:db8:1::/64", "pools": [{"first": "2001:db8:1::100", "last": "2001:db8:1::1ff"}], "leaseTime": "1h"}`),
@@ -45,8 +45,8 @@ func TestKea6PerVRF(t *testing.T) {
 	}
 }
 
-// Two subnets of one server whose ranges lie apart but whose numbers in Kea are the same, as two
-// hashes may be, are refused.
+// Two subnets of a server are refused if they have the same number in Kea, even if their ranges do
+// not overlap. This can happen because the numbers are hashes.
 func TestKeaSameNumber(t *testing.T) {
 	a := servedSubnet{Subnet: derive.Subnet{Name: "office6", VRF: derive.DefaultVRF, Prefix: netip.MustParsePrefix("2001:db8:1::/64")}, id: 7}
 	b := servedSubnet{Subnet: derive.Subnet{Name: "lab6", VRF: derive.DefaultVRF, Prefix: netip.MustParsePrefix("2001:db8:2::/64")}, id: 7}

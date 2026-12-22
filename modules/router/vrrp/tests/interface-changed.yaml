@@ -1,4 +1,4 @@
-# The virtual router of base.yaml on another link, under another name.
+# The virtual router of base.yaml on another link and with another document name.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 30-lan0}

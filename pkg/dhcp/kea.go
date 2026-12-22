@@ -13,16 +13,16 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/keaconf"
 )
 
-// keaResult is Kea's answer to a command: result 0 for success, 3 for an empty answer, such as no
-// leases, and others for failures that text explains.
+// keaResult is Kea's answer to a command. Result 0 is success and 3 an empty answer, such as no
+// leases. Other values are failures, which text explains.
 type keaResult struct {
 	Result    int             `json:"result"`
 	Text      string          `json:"text"`
 	Arguments json.RawMessage `json:"arguments"`
 }
 
-// KeaAsk sends a command without arguments to the Kea server whose control socket is socket, and
-// returns the arguments of its answer, until ctx ends.
+// KeaAsk sends a command without arguments to the Kea server with the given control socket and
+// returns the arguments of its answer. It stops when ctx ends.
 func KeaAsk(ctx context.Context, socket, command string) (json.RawMessage, error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", socket)
@@ -35,7 +35,7 @@ func KeaAsk(ctx context.Context, socket, command string) (json.RawMessage, error
 			return nil, err
 		}
 	}
-	// The command is a constant of chalkos-router's; no value of a request reaches it.
+	// The command is always a constant in chalkos-router. No input from a request gets here.
 	if _, err := fmt.Fprintf(conn, `{"command": %q}`, command); err != nil {
 		return nil, err
 	}
@@ -49,15 +49,16 @@ func KeaAsk(ctx context.Context, socket, command string) (json.RawMessage, error
 	return r.Arguments, nil
 }
 
-// KeaSubnet is a subnet of a config of the output kea: Kea's number for it, its DHCPSubnet
-// document's name and its range.
+// KeaSubnet is a subnet in a config of the output kea: its number in Kea, the name of its
+// DHCPSubnet document and its range.
 type KeaSubnet struct {
 	ID     uint32
 	Name   string
 	Subnet string
 }
 
-// ParseKeaSubnets reads the subnets of a DHCPv4 or DHCPv6 config of the output kea, in its order.
+// ParseKeaSubnets reads the subnets of a DHCPv4 or DHCPv6 config of the output kea, in the config's
+// order.
 func ParseKeaSubnets(data []byte) ([]KeaSubnet, error) {
 	c, err := readKeaConfig(data)
 	if err != nil {
@@ -80,20 +81,22 @@ func ParseKeaSubnets(data []byte) ([]KeaSubnet, error) {
 	return out, nil
 }
 
-// KeaLeases are a subnet's counts of Kea's statistics: the addresses it leased, reserved ones
-// included, and those of its pools, and the prefixes it delegated and those it may delegate.
-// Kea counts an IPv6 pool's addresses in 128 bits; a count past 64 bits is the largest of 64.
+// KeaLeases are a subnet's counts from Kea's statistics: leased addresses (including reserved
+// ones), addresses in the pools, delegated prefixes, and prefixes available for delegation. Kea
+// counts IPv6 addresses in 128 bits. A count that does not fit in 64 bits becomes the largest
+// 64-bit number.
 type KeaLeases struct {
 	Assigned, Total      uint64
 	Delegated, Delegable uint64
 }
 
-// keaSubnetStatistic is a statistic of a subnet as statistic-get-all names it: addresses of a
-// DHCPv4 server, nas (addresses) and pds (prefixes) of a DHCPv6 one.
+// keaSubnetStatistic matches a subnet's statistic in statistic-get-all: addresses for a DHCPv4
+// server, nas (addresses) and pds (prefixes) for a DHCPv6 server.
 var keaSubnetStatistic = regexp.MustCompile(`^subnet\[([0-9]+)\]\.(assigned|total)-(addresses|nas|pds)$`)
 
-// ParseKeaStatistics reads the arguments of statistic-get-all: each subnet's counts, by Kea's
-// number for it. Kea lists each statistic's samples, the newest first, each a value and its time.
+// ParseKeaStatistics reads the arguments of statistic-get-all and returns each subnet's counts by
+// its number in Kea. Kea lists the samples of each statistic with the newest first, each a value
+// and its time.
 func ParseKeaStatistics(args json.RawMessage) (map[uint32]KeaLeases, error) {
 	var stats map[string][][]json.RawMessage
 	if err := json.Unmarshal(args, &stats); err != nil {

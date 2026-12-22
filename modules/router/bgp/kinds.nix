@@ -1,12 +1,11 @@
-# BGP on router images whose chalkos.router.bgp.enable is true: a BGP instance per VRF, its peers,
-# and the prefix lists, community lists and routing policies peers, networks and imports name, which
-# the output frr renders into FRR's config (default.nix).
+# The BGP kinds: a BGP instance per VRF, its peers, and the prefix lists, community lists and
+# routing policies they use. The output frr renders them into FRR's config (default.nix).
 #
-# CEL's cost limit (docs/reference/extension-runtime.md) allows two nested loops over a config's
-# lists. So the rules over a peer's families sit on spec.families and those over an instance's
-# networks and imports on spec.networks and spec.import, where the one document is self, and loop
-# over a policy's terms alone. Checks across documents too costly for CEL live in the output frr's
-# renderer and its check.
+# CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a
+# config's lists. The rules over a peer's families are therefore on spec.families, and those over an
+# instance's networks and imports on spec.networks and spec.import. There self is a single document,
+# and only a policy's terms need a loop. Checks across documents that cost too much for CEL are in
+# the output frr's renderer and its check.
 {
   chalkosLib,
   lib,
@@ -31,57 +30,56 @@ let
     ;
 
   policyRef = ref "RoutingPolicy";
-  # A number from 1 to 2^32 - 1, as AS numbers and BGP's counts are.
+  # A number from 1 to 2^32 - 1, for AS numbers and BGP's counts.
   positive32 = types.ints.between 1 4294967295;
-  # Numbers of 16 and of 32 bits in decimal without leading zeros, as a community's parts are: a
-  # community has one spelling, so two compare equal as written when FRR takes them for one.
+  # Decimal numbers of 16 and 32 bits for the parts of a community. Leading zeros are not allowed,
+  # so that equal communities are always written the same and can be compared as strings.
   uint16 = "[0-9]|[1-9][0-9]{1,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]";
   uint32 = "[0-9]|[1-9][0-9]{1,8}|[1-3][0-9]{9}|4[01][0-9]{8}|42[0-8][0-9]{7}|429[0-3][0-9]{6}|4294[0-8][0-9]{5}|42949[0-5][0-9]{4}|429496[0-6][0-9]{3}|4294967[01][0-9]{2}|42949672[0-8][0-9]|429496729[0-5]";
   # A standard community, <AS>:<value>, or a large one, <AS>:<value>:<value>.
   community = types.strMatching "(${uint16}):(${uint16})|(${uint32}):(${uint32}):(${uint32})";
   communityText = "standard communities `<AS>:<value>` of 16-bit numbers, or large ones `<AS>:<value>:<value>` of 32-bit numbers, without leading zeros";
-  # Whether the address a is one a peer's address may be: a unicast address beyond the router. It
-  # is none of the unspecified, loopback, multicast and broadcast addresses and no link-local
-  # address, as a neighbour on a link takes interface or interfaces. It is no IPv4-mapped IPv6
-  # address either, which stands for an IPv4 neighbour that a session reaches at its IPv4
-  # address; refusing the mapped range whole keeps out a mapped loopback or multicast address,
-  # which the IPv4 ranges below do not match.
+  # Whether a peer may have the address a. It must be a unicast address outside the router, so
+  # unspecified, loopback, multicast and broadcast addresses are refused. Link-local addresses are
+  # refused because a neighbour on a link uses interface or interfaces.
+  #
+  # IPv4-mapped IPv6 addresses are refused too. A session reaches such a neighbour at its IPv4
+  # address, and the IPv4 ranges below would not match a mapped loopback or multicast address.
   neighbourAddress =
     a:
     ''cel.bind(x, ip(${a}), x != ip("0.0.0.0") && x != ip("::") && !cidr("127.0.0.0/8").contains(x) && x != ip("::1") && !cidr("169.254.0.0/16").contains(x) && !cidr("fe80::/10").contains(x) && !cidr("224.0.0.0/4").contains(x) && !cidr("ff00::/8").contains(x) && x != ip("255.255.255.255") && !cidr("::ffff:0:0/96").contains(x))'';
-  # A name of an interface that reads as an address: four numbers with dots, or hex digits and dots
-  # with two colons at least.
+  # Matches an interface name that looks like an address: four numbers with dots, or hex digits and
+  # dots with at least two colons.
   addressLike = "^([0-9]{1,3}[.]){3}[0-9]{1,3}$|^[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*$";
-  # The rule that refuses an interface's name that reads as an address, for the field of
-  # interfaces given.
+  # A rule that refuses interface names that look like addresses. interfaces is the CEL expression
+  # of the list to check.
   notAddressLike = interfaces: {
     description = "A BGPPeer's interfaces are not named like addresses.";
     rule = ''self == null || ${interfaces}.all(i, !i.matches("${addressLike}"))'';
     messageExpression = ''"the interface " + ${interfaces}.filter(i, i.matches("${addressLike}"))[0] + " is named like an address, which FRR cannot tell from a neighbour's; give the peer its address, or rename the interface"'';
   };
 
-  # Whether the BGP spec s runs in the default VRF or announces no default route. Every other
-  # VRF's table ends in an unreachable default route, which a network of length 0 would match at
-  # all times.
+  # Whether the BGP spec s is in the default VRF or announces no default route. The table of every
+  # other VRF ends in an unreachable default route, so a network of length 0 would always match
+  # there.
   noDefaultNetwork =
     s: ''(${s}.vrf == "default" || ${s}.networks.all(w, cidr(w.prefix).prefix() > 0))'';
-  # The VRFs the config's BGP documents serve.
+  # The VRFs that have a BGP document.
   served = "cel.bind(bgps, ${delivered "BGP"}, bgps.map(n, bgps[n].spec.vrf))";
-  # Whether no BGP document of bgps gives the VRF of the BGPPeer spec s the AS number a.
+  # Whether no BGP document in bgps uses the AS number a for the VRF of the BGPPeer spec s.
   notInstanceAS = s: a: "bgps.all(b, bgps[b].spec.vrf != ${s}.vrf || bgps[b].spec.asn != ${a})";
-  # The BGPPeers whose spec s holds a localAS and fails the condition ok, in the phrase
+  # Lists the BGPPeers that have a localAS and fail the condition ok on their spec s, each as
   # "BGPPeer <name> has localAS <n> with remoteAS <as>".
   localASFails =
     ok:
     ''documents.filter(n, cel.bind(s, documents[n].spec, s.localAS != null && !(${ok}))).map(n, "BGPPeer " + n + " has localAS " + string(documents[n].spec.localAS) + " with remoteAS " + string(documents[n].spec.remoteAS)).join(", ")'';
-  # Whether the BGPPeer spec s carries its IPv4 routes with next hops its session can: a peer at an
-  # IPv6 address or with an IPv6 listen range that exchanges IPv4 routes sends them with IPv6 next
-  # hops, which the session carries with extended next hops alone. FRR negotiates them on a link's
-  # session by itself.
+  # Whether the session of the BGPPeer spec s can carry its IPv4 routes. A peer with an IPv6 address
+  # or listen range sends IPv4 routes with IPv6 next hops, which needs extended next hops. On
+  # sessions of a link, FRR negotiates them by itself.
   nextHopFits =
     s:
     ''(${s}.families.ipv4 == null || ${s}.extendedNextHop || (${s}.address == null || ip(${s}.address).family() == "ipv4") && (${s}.listen == null || cidr(${s}.listen.range).ip(0).family() == "ipv4"))'';
-  # The source address of the routes of the family f an instance installs.
+  # The source address of the routes that an instance installs for the family f.
   routeSource =
     f: example:
     let
@@ -101,7 +99,7 @@ let
       ];
     };
 
-  # What a BGP instance imports of one family from other VRFs' instances.
+  # What a BGP instance imports from other VRFs in one address family.
   leak = types.submodule {
     options = {
       vrfs = chalkosLib.mkOption {
@@ -120,9 +118,9 @@ let
       };
     };
   };
-  # Whether the RoutingPolicy of each import and export of a peer's families, self, passes ok, a
-  # function of the policy and the family. Written out per family and direction, as a loop over
-  # them would cost a loop more.
+  # Whether every import and export RoutingPolicy in a peer's families, self, passes ok, a function
+  # of the policy and the family. It is written out per family and direction, because a loop would
+  # add to the CEL cost.
   eachFamilyPolicy =
     ok:
     lib.concatMapStringsSep " && "
@@ -139,8 +137,8 @@ let
         "ipv4"
         "ipv6"
       ];
-  # The first import or export of a peer's families, self, whose policy fails ok, as [policy,
-  # family], for a rule's message.
+  # The first import or export policy in a peer's families, self, that fails ok, as [policy,
+  # family]. Used in a rule's message.
   firstFamilyPolicy =
     ok:
     "[${
@@ -162,11 +160,12 @@ let
           "ipv6"
         ]
     }].filter(u, size(u) > 0)[0]";
-  # Whether the RoutingPolicy of the network w matches PrefixLists of the network's family.
+  # Whether the RoutingPolicy of the network w only matches PrefixLists of the network's address
+  # family.
   networkPolicy = w: policyOfFamily "${w}.policy" "cidr(${w}.prefix).ip(0).family()";
-  # Whether the defaultOriginateWhen of each of a peer's families, self, that gives one passes ok,
-  # a function of the family's field and the family's name as a CEL string. Written out per
-  # family, as a loop over them would cost a loop more.
+  # Whether every defaultOriginateWhen in a peer's families, self, passes ok, a function of the
+  # family's field and the family's name as a CEL string. It is written out per family, because a
+  # loop would add to the CEL cost.
   eachTracked =
     ok:
     lib.concatMapStringsSep " && "
@@ -175,8 +174,8 @@ let
         "ipv4"
         "ipv6"
       ];
-  # The first family of a peer, self, whose defaultOriginateWhen fails ok, as [family, list], for
-  # a rule's message.
+  # The first of a peer's families, self, whose defaultOriginateWhen fails ok, as [family, list].
+  # Used in a rule's message.
   firstTracked =
     ok:
     "[${
@@ -190,7 +189,7 @@ let
           "ipv6"
         ]
     }].filter(u, size(u) > 0)[0]";
-  # Whether the family f's list is a PrefixList of the family n.
+  # Whether the defaultOriginateWhen of f is a PrefixList of the family n.
   trackedOfFamily = f: n: ''document("PrefixList", ${f}.defaultOriginateWhen).spec.family == ${n}'';
 
   # What a peer does with the routes of one address family.
@@ -512,9 +511,9 @@ in
           range = "2001:db8:0:1::/64";
         };
         description = "Accept a session from every neighbour whose address lies in `range`, which then shares the peer's settings; the router opens no session itself. Excludes `address`, `interface` and `interfaces`.";
-        # The first rule checks the range's first address, as FRR checks a range for a link-local
-        # one; the second refuses a range of length 0, whose first address the first would
-        # refuse with a message that misleads.
+        # The first rule checks the range's first address, because FRR does the same to detect a
+        # link-local range. It skips ranges of length 0, for which its message would be misleading.
+        # The second rule refuses those.
         rules = [
           {
             description = "A BGPPeer's listen range starts at an address a neighbour may have: not in link-local, loopback, multicast or IPv4-mapped IPv6 space.";
@@ -699,8 +698,8 @@ in
           }
         );
         description = "Entries in order; a route no entry matches does not match the list.";
-        # No two entries have one prefix, ge and le, as the later would never decide; a null
-        # ge or le equals another's null.
+        # Of two entries with the same prefix, ge and le, the later would never decide. A missing ge
+        # or le equals another missing one.
         unique = {
           by = [
             {
@@ -726,7 +725,8 @@ in
         messageExpression = ''documents.filter(n, cel.bind(c, documents[n].spec.communities, cel.bind(large, c[0].indexOf(":") != c[0].lastIndexOf(":"), !c.all(x, (x.indexOf(":") != x.lastIndexOf(":")) == large)))).map(n, "CommunityList " + n).join(", ") + " holds standard and large communities; give each kind a list of its own"'';
       }
     ];
-    # The pattern takes each community in one spelling, so a repeat compares as written.
+    # The pattern allows only one spelling per community, so duplicates can be found by comparing
+    # strings.
     spec.communities = chalkosLib.mkOption {
       type = types.nonEmptyListOf community;
       unique = {

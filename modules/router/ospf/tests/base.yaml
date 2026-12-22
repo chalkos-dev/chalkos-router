@@ -1,5 +1,5 @@
-# OSPF on a core link with a key and on a passive LAN, whose router ID a later delivery may not
-# change.
+# OSPF on a core link with a key and on a passive LAN. A later delivery may not change its router
+# ID.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: OSPF
 metadata: {name: ospf}

@@ -1,5 +1,5 @@
-# r2's own sessions are down when r1 is to reboot: its peer-carries gate denies, and r1 waits
-# without a shutdown until r2 carries the routes again.
+# r2's own sessions are down when r1 is about to reboot. r2's peer-carries gate denies, and r1 waits
+# without announcing a shutdown until r2 carries the routes again.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: peer-down-waits

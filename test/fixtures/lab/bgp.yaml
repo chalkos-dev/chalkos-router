@@ -1,4 +1,4 @@
-# pair.yaml with BGP: r1 and r2 peer unnumbered on the fabric.
+# pair.yaml with BGP: r1 and r2 have an unnumbered session on the fabric.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: routers}

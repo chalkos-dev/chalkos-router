@@ -1,5 +1,5 @@
-# A VRF of the kernel's main table, an empty zone, and a VRF that a Network's [Match] does not
-# reach.
+# Refused documents: a VRF that uses the kernel's main table, an empty zone, and a VRF that no
+# Network's [Match] reaches.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

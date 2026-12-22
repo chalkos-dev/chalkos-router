@@ -1,7 +1,7 @@
-# The nodes chalklab runs as virtual machines, each with the MAC address of its card on the lab
-# network, the router's LAN. The nodes' files name the cards by the kernel's names instead: enp0s2
-# on QEMU's user-mode network, enp0s3 on the lab network. Neither node runs Kubernetes, so each
-# needs less memory than the default of 2048 MiB.
+# The nodes that chalklab runs as virtual machines, each with the MAC address of its card on the lab
+# network, which is the router's LAN. The nodes' files use the kernel's names for the cards: enp0s2
+# on QEMU's user-mode network and enp0s3 on the lab network. No node runs Kubernetes, so each needs
+# less memory than the default of 2048 MiB.
 apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: router-lab}

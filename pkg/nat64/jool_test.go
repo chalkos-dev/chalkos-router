@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// jool's instances, recorded from Jool 4.1.15, are the names of its listing, sorted; a name no
-// NAT64 document gives an instance is left out, and a line that is no instance is an error.
+// Reads the sorted names from a listing recorded from Jool 4.1.15. A name that no NAT64 document
+// could have is left out, and a line that is not an instance is an error.
 func TestParseJoolInstances(t *testing.T) {
 	names, err := ParseJoolInstances(readTestdata(t, "jool-instances.csv"))
 	if err != nil || !slices.Equal(names, []string{"edge", "lab"}) {
@@ -31,9 +31,9 @@ func TestParseJoolInstances(t *testing.T) {
 	}
 }
 
-// An instance's sessions and bindings are Jool's counters of its session and BIB entries, from all
-// of its statistics in the format of Jool 4.1.15; a listing without them, or with a counter that is
-// no number, is an error.
+// Reads the sessions and bindings from all statistics of an instance, in the format of Jool 4.1.15.
+// They are Jool's numbers of session and BIB entries. If one is missing or is not a number, that is
+// an error.
 func TestParseJoolStats(t *testing.T) {
 	sessions, bindings, err := ParseJoolStats(readTestdata(t, "jool-stats.csv"))
 	if err != nil || sessions != 3 || bindings != 2 {
@@ -55,7 +55,7 @@ func TestParseJoolStats(t *testing.T) {
 	}
 }
 
-// A pool's size is the ports of each address it lists, an address a line.
+// A pool's size is the sum of the ports of its addresses, one address per line.
 func TestParseJoolPool4(t *testing.T) {
 	if n, err := ParseJoolPool4(readTestdata(t, "jool-pool4-tcp.csv")); err != nil || n != 2*4535+32767 {
 		t.Errorf("size = %d, %v", n, err)
@@ -70,7 +70,7 @@ func TestParseJoolPool4(t *testing.T) {
 	}
 }
 
-// readTestdata is the recording testdata/name.
+// readTestdata returns the content of testdata/name.
 func readTestdata(t *testing.T, name string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))

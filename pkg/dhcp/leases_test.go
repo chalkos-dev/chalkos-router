@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// kea serves Kea's control socket at path, answering each command from answers by its name; a
-// command without an answer is answered with nothing.
+// kea serves Kea's control socket at path and answers each command with the entry of its name in
+// answers. For a command without an entry it sends nothing.
 func kea(t *testing.T, path string, answers map[string]string) {
 	t.Helper()
 	l, err := net.Listen("unix", path)
@@ -40,8 +40,9 @@ func kea(t *testing.T, path string, answers map[string]string) {
 	}()
 }
 
-// dhcp-leases lists the leases of each server, by VRF, family and socket name, filtered by subnet
-// and MAC address, and names the servers that do not answer or answer without subnets.
+// Leases lists each server's leases, sorted by VRF, address family and socket name, and filters
+// them by subnet and MAC address. It reports the servers that do not answer or answer without
+// subnets.
 func TestDHCPLeases(t *testing.T) {
 	dir, err := os.MkdirTemp("", "kea")
 	if err != nil {

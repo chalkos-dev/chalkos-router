@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/derive"
 )
 
-// syncInput is the input of a router whose sync0 holds 192.0.2.253/30 and whose LAN 198.51.100.1/24,
-// with the ConntrackSync of the spec and the VRF tenant of tenant0.
+// syncInput returns the input of a router with the given ConntrackSync. Its link sync0 has
+// 192.0.2.253/30 and its LAN 198.51.100.1/24. The link tenant0 is in the VRF tenant.
 func syncInput(t *testing.T, spec string) derive.Input {
 	t.Helper()
 	return docs(t, map[string]map[string]string{
@@ -24,9 +24,9 @@ func syncInput(t *testing.T, spec string) derive.Input {
 	})
 }
 
-// conntrackd synchronises over UDP from the link's address in the peer's network, writes the
-// peer's connections into the kernel's table at once and leaves out the router's own, the virtual
-// routers', link-local, multicast and broadcast ones.
+// conntrackd synchronises over UDP from the link's address in the peer's network and writes the
+// peer's connections to the kernel's table immediately. It leaves out connections of the router's
+// own, virtual, link-local, multicast and broadcast addresses.
 func TestConntrackd(t *testing.T) {
 	out := t.TempDir()
 	in := syncInput(t, `{"interface": "sync0", "peer": "192.0.2.254"}`)
@@ -62,8 +62,8 @@ func TestConntrackd(t *testing.T) {
 	}
 }
 
-// The renderer refuses a link whose name conntrackd reads as another word, a link of a VRF, a link
-// no Network picks, and a link of no address in the peer's network.
+// The renderer refuses a link whose name conntrackd reads as another word, a link in a VRF, a link
+// that no Network matches, and a link without an address in the peer's network.
 func TestConntrackdRefusals(t *testing.T) {
 	for spec, want := range map[string]string{
 		`{"interface": "tenant0", "peer": "203.0.113.2"}`: "tenant0 is a link of VRF tenant, while conntrackd synchronises in the default VRF; give a link of the default VRF",
@@ -82,8 +82,8 @@ func TestConntrackdRefusals(t *testing.T) {
 	}
 }
 
-// A WireGuard between the routers carries the synchronisation from its own address, which, as the
-// other router's, the firewall's rule and the ignored addresses take.
+// A WireGuard between the routers can carry the synchronisation. Its address is used as the source,
+// in the firewall's rule and in the ignored addresses.
 func TestConntrackdWireGuard(t *testing.T) {
 	in := docs(t, map[string]map[string]string{
 		"WireGuard":     {"wg-sync": `{"listenPort": 51821, "addresses": ["fd00:ff::1/64"], "privateKey": {"secretRef": {"name": "wg", "key": "private"}}}`},
@@ -108,7 +108,7 @@ func TestConntrackdWireGuard(t *testing.T) {
 	}
 }
 
-// The firewall accepts conntrackd's port on the link from the peer alone.
+// The firewall only accepts conntrackd's port on the link and from the peer.
 func TestRulesetConntrackSync(t *testing.T) {
 	got, err := renderRuleset(t, false, syncInput(t, `{"interface": "sync0", "peer": "192.0.2.254"}`))
 	if err != nil {
@@ -119,8 +119,8 @@ func TestRulesetConntrackSync(t *testing.T) {
 	}
 }
 
-// A link whose Network has other [Match] keys than Name= may get another Network's address, which
-// the renderer refuses.
+// If a link's Network has other [Match] keys than Name=, the link may get its address from another
+// Network. The renderer refuses this.
 func TestConntrackdNarrowedNetwork(t *testing.T) {
 	in := docs(t, map[string]map[string]string{
 		"Network":       {"80-sync0": `{"match": {"name": "sync0", "type": "ether"}, "network": {"address": ["192.0.2.253/30"]}}`},
@@ -132,8 +132,8 @@ func TestConntrackdNarrowedNetwork(t *testing.T) {
 	}
 }
 
-// A link with two addresses in the peer's network may send from another than conntrackd listens
-// on, which the renderer refuses.
+// A link with two addresses in the peer's network may send from the one on which conntrackd does
+// not listen. The renderer refuses this.
 func TestConntrackdTwoAddresses(t *testing.T) {
 	in := docs(t, map[string]map[string]string{
 		"Network":       {"80-sync0": `{"match": {"name": "sync0"}, "network": {"address": ["192.0.2.249/29", "192.0.2.250/29"]}}`},

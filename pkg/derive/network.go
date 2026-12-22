@@ -10,10 +10,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/outputs/render"
 )
 
-// The Network documents as the model reads them: their specs, and the links their [Match]
-// sections name.
+// This file reads the Network documents: their specs and the links in their [Match] sections.
 
-// networkDocs are the Network documents of in with their specs, in their order.
+// networkDocs returns the Network documents of in with their specs, in their order.
 func networkDocs(in Input) ([]Named[map[string]any], error) {
 	out := make([]Named[map[string]any], 0, len(in.Documents["Network"]))
 	for _, d := range in.Documents["Network"] {
@@ -28,8 +27,8 @@ func networkDocs(in Input) ([]Named[map[string]any], error) {
 	return out, nil
 }
 
-// networkLinks are the interface names in the [Match] sections' Name= of the Network documents,
-// sorted and once each, as matchLinks reads them.
+// networkLinks returns the interface names in the [Match] sections of the Network documents, sorted
+// and without duplicates. See matchLinks.
 func networkLinks(networks []Named[map[string]any]) []string {
 	seen := map[string]bool{}
 	for _, n := range networks {
@@ -40,10 +39,10 @@ func networkLinks(networks []Named[map[string]any]) []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// unitWhitespace are the characters systemd splits a value at, and strips around it.
+// unitWhitespace are the characters at which systemd splits a value and which it strips around it.
 const unitWhitespace = " \t\n\r"
 
-// PlainInterface is an interface's name without a glob.
+// PlainInterface matches an interface's name, but no globs.
 var PlainInterface = regexp.MustCompile(`^[A-Za-z0-9_.:@-]{1,15}$`)
 
 // NetworkAddress is a static address that the Network document Network gives its links.
@@ -52,9 +51,9 @@ type NetworkAddress struct {
 	Prefix  netip.Prefix
 }
 
-// networkAddresses are the values of Address= in the [Network] and [Address] sections and of
-// ServerAddress= in the [DHCPServer] section of the Network documents that parseAddrOrPrefix
-// reads; others, such as an empty value, give none.
+// networkAddresses returns the static addresses in the Network documents: Address= in [Network] and
+// [Address], and ServerAddress= in [DHCPServer]. Values that parseAddrOrPrefix cannot read, such as
+// an empty one, are skipped.
 func networkAddresses(networks []Named[map[string]any]) []NetworkAddress {
 	var out []NetworkAddress
 	for _, n := range networks {
@@ -72,8 +71,8 @@ func networkAddresses(networks []Named[map[string]any]) []NetworkAddress {
 	return out
 }
 
-// parseAddrOrPrefix reads a value of a unit that is an address, with or without a prefix length,
-// once the whitespace around it goes; an address alone is a prefix of its full length.
+// parseAddrOrPrefix reads a unit's value that is an address with or without a prefix length,
+// ignoring surrounding whitespace. Without a length, the prefix has the address's full length.
 func parseAddrOrPrefix(v any) (netip.Prefix, bool) {
 	text, _ := v.(string)
 	text = strings.Trim(text, unitWhitespace)
@@ -87,7 +86,7 @@ func parseAddrOrPrefix(v any) (netip.Prefix, bool) {
 	return netip.PrefixFrom(a, a.BitLen()), true
 }
 
-// vrfOfNetwork is the VRF of the links of the Network document named n.
+// vrfOfNetwork returns the VRF of the links of the Network document n.
 func (m Model) vrfOfNetwork(n string) string {
 	if vrf, ok := m.Membership.Networks[n]; ok {
 		return vrf

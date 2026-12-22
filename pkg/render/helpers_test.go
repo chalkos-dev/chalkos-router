@@ -14,18 +14,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/outputs/networkd"
 )
 
-// networkFixture holds the networkd kinds' schemas of chalkos's test fixtures,
-// test/fixtures/config/networkd/schemas, which chalkos's networkd renderer reads the sections'
-// and keys' names from. The image tests render with the image's own schemas.
+// networkFixture is a copy of the networkd kinds' schemas from chalkos's test fixtures,
+// test/fixtures/config/networkd/schemas. chalkos's networkd renderer reads the names of the
+// sections and keys from them. The image tests render with the image's own schemas.
 const networkFixture = "testdata/networkd-schemas"
 
-// doc is a networkd document of kind called name, with spec in JSON, its numbers exact.
+// doc returns a networkd document with the given kind and name. spec is JSON, and its numbers stay
+// exact.
 func doc(t testing.TB, kind, name, spec string) any {
 	t.Helper()
 	return withSpec(t, "networkd.chalkos.dev/v1alpha1", kind, name, spec)
 }
 
-// routerDoc is a document of a router kind called name, with spec in JSON, its numbers exact.
+// routerDoc returns a document of a router kind with the given name. spec is JSON, and its numbers
+// stay exact.
 func routerDoc(t testing.TB, kind, name, spec string) any {
 	t.Helper()
 	return withSpec(t, derive.Group+"/v1alpha1", kind, name, spec)
@@ -42,13 +44,14 @@ func withSpec(t testing.TB, apiVersion, kind, name, spec string) any {
 	return map[string]any{"apiVersion": apiVersion, "kind": kind, "metadata": map[string]any{"name": name}, "spec": s}
 }
 
-// inputOf is a renderer's input of the documents by kind.
+// inputOf returns a renderer's input with the documents by kind.
 func inputOf(_ testing.TB, docs map[string][]any) derive.Input {
 	return derive.Input{Documents: docs}
 }
 
-// policyDocs0 are a router's documents with the PolicyRoute documents given as name and spec: a
-// LAN zone on lan0, a VRF transit of table 100 on vt0 and Networks of lan0, wanb0 and vt0.
+// policyDocs0 returns a router's documents with the given PolicyRoute documents, as pairs of name
+// and spec. It has a LAN zone on lan0, a VRF transit with table 100 on vt0, and Networks for lan0,
+// wanb0 and vt0.
 func policyDocs0(t testing.TB, routes ...string) map[string][]any {
 	t.Helper()
 	var docs []any
@@ -67,7 +70,7 @@ func policyDocs0(t testing.TB, routes ...string) map[string][]any {
 	}
 }
 
-// renderTo renders the output args name, with its further arguments, from in to out.
+// renderTo renders an output from in to out. args are the output's name and its arguments.
 func renderTo(args []string, in derive.Input, out string) error {
 	switch args[0] {
 	case "router-nftables":
@@ -96,7 +99,7 @@ func renderTo(args []string, in derive.Input, out string) error {
 	return fmt.Errorf("no output %s", args[0])
 }
 
-// unitFiles renders the output of args from docs and returns its files by name.
+// unitFiles renders the output args from docs and returns its files by name.
 func unitFiles(t *testing.T, args []string, docs map[string][]any) (map[string]string, error) {
 	t.Helper()
 	out := t.TempDir()
@@ -118,7 +121,7 @@ func unitFiles(t *testing.T, args []string, docs map[string][]any) (map[string]s
 	return files, nil
 }
 
-// renderedFile renders the output of args from in and returns its file.
+// renderedFile renders the output args from in and returns the given file.
 func renderedFile(t *testing.T, args []string, in derive.Input, file string) string {
 	t.Helper()
 	out := t.TempDir()
@@ -132,8 +135,8 @@ func renderedFile(t *testing.T, args []string, in derive.Input, file string) str
 	return string(data)
 }
 
-// renderedFiles renders the output of args from in and returns its files in the order of their
-// names, each after a line with its name.
+// renderedFiles renders the output args from in and returns its files, sorted by name, each after a
+// line with its name.
 func renderedFiles(t *testing.T, args []string, in derive.Input) string {
 	t.Helper()
 	files, err := unitFiles(t, args, in.Documents)
@@ -147,7 +150,7 @@ func renderedFiles(t *testing.T, args []string, in derive.Input) string {
 	return b.String()
 }
 
-// refused wants the output of args to fail on docs with an error that holds want.
+// refused expects that the output args fails for docs with an error that contains want.
 func refused(t *testing.T, args []string, docs map[string][]any, want string) {
 	t.Helper()
 	if err := renderTo(args, inputOf(t, docs), t.TempDir()); err == nil || !strings.Contains(err.Error(), want) {
@@ -155,7 +158,7 @@ func refused(t *testing.T, args []string, docs map[string][]any, want string) {
 	}
 }
 
-// plainNetworkd renders docs with chalkos's own networkd renderer alone.
+// plainNetworkd renders docs only with chalkos's own networkd renderer.
 func plainNetworkd(t *testing.T, schemas string, docs map[string][]any) (map[string]string, error) {
 	t.Helper()
 	byKind := map[string]any{}
@@ -166,7 +169,7 @@ func plainNetworkd(t *testing.T, schemas string, docs map[string][]any) (map[str
 	return map[string]string(units), err
 }
 
-// renderDir renders the output of args from in into a new directory and returns it.
+// renderDir renders the output args from in into a new directory and returns it.
 func renderDir(t *testing.T, args []string, in derive.Input) (string, error) {
 	t.Helper()
 	out := t.TempDir()

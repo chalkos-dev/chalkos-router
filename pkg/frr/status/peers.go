@@ -16,33 +16,33 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Peer is a BGP session of the local FRR: its VRF, the name of its peer group without peer-, as a
-// renderer names the group after the session's document, and its neighbour, the interface or
-// address FRR keys it by.
+// Peer is a BGP session of the local FRR, with its VRF. Name is the name of its peer group without
+// peer-; renderers name the group after the session's document. Neighbor is the interface or
+// address by which FRR identifies the session.
 type Peer struct {
 	VRF      string `json:"vrf"`
 	Name     string `json:"name"`
 	Neighbor string `json:"neighbor"`
-	// State is FRR's state of the session, such as Established or Active.
+	// State is the session's state in FRR, such as Established or Active.
 	State string `json:"state"`
-	// Shutdown tells whether the config shuts the session or its instance down, which FRR reports
-	// as Idle, as a failed session.
+	// Shutdown is set if the config shuts down the session or its instance. FRR reports such a
+	// session as Idle, like a failed one.
 	Shutdown bool `json:"shutdown"`
-	// UptimeSeconds is how long an established session has been up; zero otherwise.
+	// UptimeSeconds is how long an established session has been up. It is zero for other sessions.
 	UptimeSeconds uint64 `json:"uptimeSeconds"`
-	// Connections is how often the session was established since bgpd created it, which it does
-	// as it starts and as a config adds the session.
+	// Connections is how often the session was established since bgpd created it. bgpd creates a
+	// session when it starts or when a config adds the session.
 	Connections      uint32 `json:"connections"`
 	PrefixesReceived uint32 `json:"prefixesReceived"`
 	PrefixesSent     uint32 `json:"prefixesSent"`
-	// BFD is the session's BFD state, up, down, admin-down or unknown; empty without BFD.
+	// BFD is the session's BFD state: up, down, admin-down or unknown. It is empty without BFD.
 	BFD string `json:"bfd,omitempty"`
 }
 
 // NeighborsCommand lists the sessions of every VRF's instance.
 const NeighborsCommand = "show bgp vrf all neighbors json"
 
-// ReadPeers reads FRR's local sessions through vtysh, the program of that path.
+// ReadPeers reads the local FRR's sessions with the vtysh program at the given path.
 func ReadPeers(ctx context.Context, run tool.Runner, vtysh string) ([]*Peer, error) {
 	out, err := Query(ctx, run, vtysh, NeighborsCommand)
 	if err != nil {
@@ -51,7 +51,8 @@ func ReadPeers(ctx context.Context, run tool.Runner, vtysh string) ([]*Peer, err
 	return ParsePeers(out)
 }
 
-// Query runs a fixed show command with vtysh, the program of that path, with a bounded wait.
+// Query runs a fixed show command with the vtysh program at the given path and waits a limited time
+// for the answer.
 func Query(ctx context.Context, run tool.Runner, vtysh, command string) ([]byte, error) {
 	const timeout = 5 * time.Second
 	budget, cancel := context.WithTimeout(ctx, timeout)
@@ -92,10 +93,10 @@ type neighbor struct {
 	} `json:"peerBfdInfo"`
 }
 
-// ParsePeers reads the sessions of show bgp vrf all neighbors json, an object per VRF of its
-// vrfId, its vrfName and its sessions keyed by interface or address. It orders sessions by VRF,
-// default first, then by BGPPeer document and neighbour. A session of no
-// BGPPeer's peer group is left out; FRR prints {} without a BGP instance.
+// ParsePeers reads the sessions of show bgp vrf all neighbors json. The JSON has an object per VRF
+// with its vrfId, its vrfName and its sessions by interface or address. It is {} without a BGP
+// instance. ParsePeers sorts the sessions by VRF (default first), BGPPeer document and neighbour,
+// and leaves out sessions that are not in a BGPPeer's peer group.
 func ParsePeers(data []byte) ([]*Peer, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, errors.New("bgpd did not answer")
@@ -107,7 +108,7 @@ func ParsePeers(data []byte) ([]*Peer, error) {
 	var peers []*Peer
 	for vrf, entries := range vrfs {
 		for key, raw := range entries {
-			// vrfId and vrfName are no sessions.
+			// Skip vrfId and vrfName, which are not sessions.
 			if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 				continue
 			}
@@ -139,8 +140,8 @@ func ParsePeers(data []byte) ([]*Peer, error) {
 	return peers, nil
 }
 
-// bfdState is FRR's BFD status, Up, Down, Admin Down or Unknown, as the status names it: up, down,
-// admin-down or unknown.
+// bfdState converts FRR's BFD status (Up, Down, Admin Down or Unknown) to the form in the status:
+// up, down, admin-down or unknown.
 func bfdState(s string) string {
 	switch s := strings.ToLower(s); s {
 	case "up", "down":

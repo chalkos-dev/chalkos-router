@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// script answers the rounds of a test: in round i the addresses of rounds[i], and it ends the
-// test's context in the round after the last.
+// script answers the rounds of a test. In round i, the addresses in rounds[i] answer. In the round
+// after the last one, it ends the test's context.
 type script struct {
 	rounds [][]netip.Addr
 	i      int
@@ -33,8 +33,8 @@ func (s *script) Ping(_ context.Context, _ []netip.Addr, _ time.Duration) (map[n
 	return answered, nil
 }
 
-// kernel records the calls, as "divert 200 v6", "restore 200 v4" and "reset", and fails the
-// calls that fail holds, once each.
+// kernel records the calls, such as "divert 200 v6", "restore 200 v4" and "reset". Each call listed
+// in fail fails once.
 type kernel struct {
 	calls []string
 	fail  map[string]bool
@@ -55,7 +55,7 @@ func (k *kernel) Divert(table uint32, v6 bool) error  { return k.call("divert", 
 func (k *kernel) Restore(table uint32, v6 bool) error { return k.call("restore", table, v6) }
 func (k *kernel) Reset() error                        { k.calls = append(k.calls, "reset"); return nil }
 
-// rounds is n rounds in which addrs answer.
+// rounds returns n rounds in which addrs answer.
 func rounds(n int, addrs ...netip.Addr) [][]netip.Addr {
 	out := make([][]netip.Addr, n)
 	for i := range out {
@@ -64,9 +64,9 @@ func rounds(n int, addrs ...netip.Addr) [][]netip.Addr {
 	return out
 }
 
-// Watch removes the diversions first, diverts a hop's table after Rounds rounds without an answer
-// from any of its addresses, restores it after Rounds rounds with one, keeps a hop up while one of
-// its addresses answers, and tries a failed change again in the next round.
+// Watch first removes all diversions. It diverts a hop's table after Rounds rounds without an
+// answer from any of its addresses and restores it after Rounds rounds with one. A hop stays up
+// while one of its addresses answers. A failed change is tried again in the next round.
 func TestWatch(t *testing.T) {
 	a, b := netip.MustParseAddr("192.0.2.53"), netip.MustParseAddr("192.0.2.54")
 	c := netip.MustParseAddr("2001:db8::53")
@@ -111,9 +111,9 @@ func TestWatch(t *testing.T) {
 	}
 }
 
-// An echo request carries the identifier, the sequence number, the round's token as its data and,
-// for IPv4, a checksum that sums to zero, and isReply takes a reply of the same identifier, number
-// and token alone, so a reply forged without the token does not count.
+// An echo request has the identifier, the sequence number, the round's token as its data and, for
+// IPv4, a checksum that sums to zero. isReply only accepts a reply with the same identifier, number
+// and token, so a reply forged without the token does not count.
 func TestEcho(t *testing.T) {
 	token := []byte("0123456789abcdef")
 	req := echo(false, 0x1234, 7, token)

@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Interfaces reads the links of a DHCPv4 or a DHCPv6 config, and refuses a config that lists none,
-// not even an empty list, which no config of the output kea is.
+// Interfaces reads the links of a DHCPv4 or DHCPv6 config. It refuses a config without a list of
+// interfaces, which the output kea never writes.
 func TestInterfaces(t *testing.T) {
 	for name, c := range map[string]struct {
 		config string

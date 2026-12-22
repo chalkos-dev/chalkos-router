@@ -1,10 +1,17 @@
-# The checks of the images a release publishes, nix/release.nix. release-eval holds them to their
-# names, platforms, repositories, tags and containerDisks without building any. Each container
-# image's release-image-<name> check builds its OCI layout as a release pushes it and reads it
-# through its format with chalkbuild inspect: a container layout that boots under no Secure Boot,
-# whose one referrer is the image's contract, whose root manifest carries the image's annotations,
-# those its metadata.json names, and its name and root hash, and whose SBOM is valid. The node
-# images' layouts are left to the release's own builds, which would build their disks here too.
+# Checks of the images a release publishes (nix/release.nix). release-eval compares their names,
+# platforms, repositories, tags and containerDisks with the expected ones, without building an
+# image.
+#
+# For each container image, release-image-<name> builds the OCI layout that a release pushes and
+# reads it with chalkbuild inspect. It checks that:
+#
+# - it is a container layout without Secure Boot,
+# - the image's contract is its only referrer,
+# - the root manifest has the annotations from the image's metadata.json, its name and its root hash,
+# - the SBOM is valid.
+#
+# The node images' layouts are not checked, because this would build their disks here too. The
+# release builds them.
 {
   pkgs,
   lib,
@@ -15,8 +22,8 @@ let
   version = import ../../version.nix;
   registry = "ghcr.io/chalkos-dev/chalkos-router";
   sbom = chalkos.lib.sbom { inherit pkgs; };
-  # Each published image by its repository's name, with its platform and its containerDisk's
-  # repository, or null.
+  # The expected images by repository name, each with its platform and the repository of its
+  # containerDisk, or null.
   expected = {
     router-container = {
       platform = "container";
@@ -84,7 +91,7 @@ in
           and (.referrers | length == 1)
           and .referrers[0].artifactType == "application/vnd.chalkos.image.contract.v1"' <<<"$info"
         m=$l/blobs/sha256/$(jq -r '.manifest | ltrimstr("sha256:")' <<<"$info")
-        # The image's own annotations, without those the format adds.
+        # Leaves out the annotations that the format adds.
         own='.annotations | with_entries(select(.key | startswith("dev.chalkos.image.") | not))'
         jq -e --argjson want "$expected" "$own == \$want" $m
         jq -e --slurpfile md $directory/metadata.json "$own == (\$md[0].annotations // {})" $m

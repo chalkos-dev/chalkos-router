@@ -17,14 +17,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// ChronyServerFile is the file ChronyServer writes, which chrony's confdir reads.
+// ChronyServerFile is the name of the file that ChronyServer writes. chrony reads it from its
+// confdir.
 const ChronyServerFile = "server.conf"
 
-// ChronyServer writes the TimeServer's directives of chrony to out/server.conf: an allow line per
-// client range, a rate limit per client and, with localStratum, the local reference in orphan
-// mode. chrony has a bindaddress per family alone, so it answers NTP on every address and the
-// firewall accepts it on the addresses of listen alone. A node without a TimeServer gets no file,
-// and chrony answers no one.
+// ChronyServer writes chrony's directives for the TimeServer to out/server.conf: an allow line per
+// client range, a rate limit per client and, with localStratum, the local reference in orphan mode.
+// Without a TimeServer, there is no file, and chrony answers no clients.
+//
+// chrony only has one bindaddress per family, so it answers NTP on every address. The firewall only
+// accepts NTP on the addresses in listen.
 func ChronyServer(in derive.Input, out string) error {
 	d, err := derive.Build(in)
 	if err != nil {
@@ -50,8 +52,9 @@ func ChronyServer(in derive.Input, out string) error {
 	for _, p := range allow {
 		fmt.Fprintf(&b, "allow %s\n", p)
 	}
-	// chrony answers a client once every two seconds on average, in bursts of 16 responses such as
-	// iburst's, and drops the requests beyond, which ntp-clients shows as the client's drops.
+	// On average, chrony answers a client once every two seconds, with bursts of 16 responses for
+	// options such as iburst. It drops further requests, which ntp-clients shows as the client's
+	// drops.
 	b.WriteString("ratelimit interval 1 burst 16\n")
 	if l := s.Spec.LocalStratum; l != nil {
 		if *l < 1 || *l > 15 {
@@ -62,7 +65,7 @@ func ChronyServer(in derive.Input, out string) error {
 	return os.WriteFile(filepath.Join(out, ChronyServerFile), []byte(b.String()), 0o644)
 }
 
-// timeServerOpenings are NTP's UDP port 123 of each TimeServer, from its clients' ranges to the
+// timeServerOpenings opens NTP's UDP port 123 of each TimeServer from its clients' ranges to the
 // addresses it listens on, in the default VRF, where chrony runs.
 func timeServerOpenings(servers []derive.Named[derive.TimeServerSpec]) ([]opening, error) {
 	var out []opening
@@ -80,13 +83,13 @@ func timeServerOpenings(servers []derive.Named[derive.TimeServerSpec]) ([]openin
 	return out, nil
 }
 
-// chronyServerLine is a line of server.conf as ChronyServer writes it: chronyd -p takes any subnet
-// of allow, such as 10 or all.
+// chronyServerLine matches a line of server.conf as ChronyServer writes it. This is stricter than
+// chronyd -p, which accepts any subnet for allow, such as 10 or all.
 var chronyServerLine = regexp.MustCompile(`^(# .*|allow [0-9A-Fa-f.:]+/[0-9]+|local stratum ([1-9]|1[0-5]) orphan|ratelimit interval 1 burst 16)$`)
 
-// CheckChronyServer checks the output chrony-server in the directory out: the chronyd of path
-// chronyd parses the files of out as its confdir, and each line of server.conf is one ChronyServer
-// writes. A directory without server.conf passes.
+// CheckChronyServer checks the output chrony-server in the directory out. The chronyd at the given
+// path must be able to parse the files with out as its confdir, and each line of server.conf must
+// be one that ChronyServer writes. A directory without server.conf passes.
 func CheckChronyServer(ctx context.Context, run tool.Runner, chronyd, out string) error {
 	conf, err := os.CreateTemp("", "router-check-chrony-*.conf")
 	if err != nil {

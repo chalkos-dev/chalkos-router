@@ -13,17 +13,19 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// The VRF of each link, as networkd puts links in VRFs: by the VRF= of the .network unit it picks
-// for the link, which router-networkd gives the Networks of the links a VRF holds. The VRF and
-// BGPPeer documents' interfaces are names or a prefix and *, as the router kinds' schemas take
-// them, while the words of a Network's Name= are fnmatch globs, as networkd reads them; the model
-// keeps the two apart on purpose and compares them with path.Match.
+// This file finds the VRF of each link like networkd does: through VRF= of the .network unit that
+// networkd uses for the link. The networkd output adds VRF= to the Networks of a VRF's links.
+//
+// The interfaces of VRF and BGPPeer documents are names, or a prefix followed by *. The words of a
+// Network's Name= are fnmatch globs. The model keeps the two apart and compares them with
+// path.Match.
 
-// DefaultVRF names the VRF of every link no VRF holds, as FRR and the router kinds name it.
+// DefaultVRF is the name, in FRR and the router kinds, of the VRF of every link that is in no other
+// VRF.
 const DefaultVRF = "default"
 
-// VRFDevice is the device of vrf: its name, or "" for the default VRF, which has none. Sorted by
-// their devices, the default VRF comes first and the others follow by name.
+// VRFDevice returns the device of vrf: its name, or "" for the default VRF, which has none. Sorting
+// by device puts the default VRF first and the others in the order of their names.
 func VRFDevice(vrf string) string {
 	if vrf == DefaultVRF {
 		return ""
@@ -34,29 +36,28 @@ func VRFDevice(vrf string) string {
 // CompareVRFs orders the default VRF first, then the VRFs by name.
 func CompareVRFs(a, b string) int { return strings.Compare(VRFDevice(a), VRFDevice(b)) }
 
-// VRFUnitPrefix starts the names of a VRF device's units, so that their .network sorts before
-// most of the node's own. A Network whose name sorts before it may still match the device first,
-// and vrfLinks refuses one that does.
+// VRFUnitPrefix starts the names of a VRF device's units, so that its .network sorts before most of
+// the node's own. vrfLinks refuses a Network that still sorts before it and may match the device.
 const VRFUnitPrefix = "00-vrf-"
 
-// Membership is the VRF of each Network document, as vrfLinks finds them, the units that put
-// links in them, and the globs of the links each VRF holds.
+// Membership has the VRF of each Network document, the units that put links in VRFs, and the globs
+// of each VRF's links. vrfLinks creates it.
 type Membership struct {
-	// Networks are the Network documents, by name, with the VRF of the links they are the first
-	// to match; a Network of no VRF's links is not in the map.
+	// Networks maps the name of a Network document to the VRF of the links it is the first to
+	// match. A Network without links in a VRF is not in the map.
 	Networks map[string]string
-	// Units are the .network units networkd reads, sorted as it picks them; none without VRF
-	// documents and VRF=, whose units Model.Units gives.
+	// Units are the .network units that networkd reads, in networkd's order. It is empty if there
+	// are no VRF documents and no VRF=; use Model.Units in that case.
 	Units []Unit
-	// Members are the interfaces of the VRF documents and the words of Name= of the Networks
-	// whose own VRF= names a VRF. vrfLinks checked that each Network it puts in a VRF matches
-	// links these cover, so they cover the links networkd puts in each VRF.
+	// Members are the interfaces of the VRF documents and the words of Name= in Networks with their
+	// own VRF=. vrfLinks has checked that each Network in a VRF only matches links that these
+	// cover, so they cover all links that networkd puts in each VRF.
 	Members []Member
 }
 
-// LinkVRF is the VRF networkd puts the link in: that of the .network unit it picks, or the default
-// VRF. When only units whose other [Match] keys may not match the link put it in a VRF, networkd
-// may leave it in none, and LinkVRF refuses unless that VRF is the default.
+// LinkVRF returns the VRF that networkd puts the link in: that of the .network unit it uses, or the
+// default VRF. If a unit has other [Match] keys, networkd may not use it for the link. If only such
+// units put the link in a VRF, LinkVRF returns a refusal, unless that VRF is the default one.
 func (m Membership) LinkVRF(link string) (string, error) {
 	cs := Candidates(m.Units, link)
 	if len(cs) == 0 {
@@ -80,9 +81,9 @@ func (m Membership) LinkVRF(link string) (string, error) {
 	return vrf, nil
 }
 
-// Links are the links the VRF holds as nftables matches them: its members, once each, without
-// those another of them covers. It refuses a member of a Network's Name= that is neither a name
-// nor a prefix and *, which nftables cannot match.
+// Links returns the VRF's links as names and globs for nftables: its members without duplicates and
+// without those that another member covers. It refuses a word of a Network's Name= that is neither
+// a name nor a prefix followed by *, because nftables cannot match it.
 func (m Membership) Links(vrf string) ([]string, error) {
 	var globs []string
 	for _, mem := range m.Members {
@@ -101,10 +102,10 @@ func (m Membership) Links(vrf string) ([]string, error) {
 	}), nil
 }
 
-// InterfaceVRFs are the VRFs whose links the interface or glob i, as a zone names it, may be,
-// sorted, DefaultVRF standing for links of no VRF. A literal interface is in the VRF networkd
-// puts it in. A glob may be links of each VRF a member of which it overlaps, and links of no VRF
-// unless a member covers it.
+// InterfaceVRFs returns the VRFs, sorted, that the links of a zone's interface or glob i may be in.
+// DefaultVRF stands for links in no VRF. A plain name is in the VRF where networkd puts it. A glob
+// may match links of each VRF with an overlapping member, and also links in no VRF, unless a member
+// covers the whole glob.
 func (m Membership) InterfaceVRFs(i string) ([]string, error) {
 	if isLiteral(i) {
 		vrf, err := m.LinkVRF(i)
@@ -126,43 +127,44 @@ func (m Membership) InterfaceVRFs(i string) ([]string, error) {
 	return slices.Sorted(maps.Keys(in)), nil
 }
 
-// Member is a glob of links a VRF holds: an interface of its document, or a word of the Name=
-// of the Network document Network, whose own VRF= names the VRF. Text is the glob as the
-// document gives it, and Path the field that holds it, which a refusal of the member names: the
-// VRF document's spec.interfaces[i], or the Network document's value of Name=, spec.match for a
-// Name= of negated words alone. VRFPath is the field of a Network's VRF=.
+// Member is a glob of links in a VRF: an interface of its document, or a word of Name= in the
+// Network document Network with its own VRF=. Text is the glob as written in the document. Path is
+// the field that contains it, for refusals: the VRF document's spec.interfaces[i], or the Network
+// document's value of Name=. If Name= only has negated words, Path is spec.match. VRFPath is the
+// field of the Network's VRF=.
 type Member struct {
 	VRF, Glob, Text, Network, Path, VRFPath string
 }
 
-// Unit is a .network unit as networkd picks it for a link: the first one by file name
-// whose [Match] matches. vrfLinks reads Name=, and whether other keys of [Match] narrow it, which
-// it cannot match: the documents give no link's address, driver or other properties.
+// Unit is a .network unit. For each link, networkd uses the first one by file name whose [Match]
+// matches. vrfLinks can only evaluate Name=. It cannot evaluate other keys, because the documents
+// do not contain a link's MAC address, driver or other properties, so it only records whether there
+// are any.
 type Unit struct {
 	Name  string
 	Match NameMatch
-	// VRF is the unit's own VRF=, at VRFPath in the Network document, and Device tells a VRF
-	// device's unit.
+	// VRF is the unit's own VRF=, from the field VRFPath of the Network document. Device is set for
+	// the unit of a VRF device.
 	VRF, VRFPath string
 	Device       bool
-	// Narrowed tells a unit whose [Match] holds other keys, which may match a link its Name=
-	// matches, or not.
+	// Narrowed is set if [Match] has other keys. The unit may then not match a link although its
+	// Name= does.
 	Narrowed bool
 }
 
-// nameUnit is the unit name that matches link by Name= alone.
+// nameUnit returns a unit that matches link and has no other [Match] keys.
 func nameUnit(name, link string) Unit {
 	return Unit{Name: name, Match: NameMatch{Words: []NameWord{{Glob: link, Text: link}}}}
 }
 
-// SortUnits sorts units by file name, as networkd picks them. The names compare with .network
-// appended, as file names do: a-b.network sorts before a.network.
+// SortUnits sorts units by file name, as networkd does. The names are compared with .network
+// appended, so a-b.network sorts before a.network.
 func SortUnits(units []Unit) {
 	slices.SortStableFunc(units, func(a, b Unit) int { return strings.Compare(a.Name+".network", b.Name+".network") })
 }
 
-// sortsBefore is the refusal of the Network u, which may match what, a VRF's device or a
-// WireGuard's link, before the unit own that configures it.
+// sortsBefore returns the refusal of the Network u, which sorts before the unit own and may match
+// what own configures, a VRF's device or a WireGuard's link.
 func sortsBefore(u Unit, what, own string) error {
 	if u.Narrowed {
 		return refusals.Errorf("Network", u.Name, "metadata.name", "Network %s may match %s before %s, should its other [Match] keys match it; rename it to sort after %s", u.Name, what, own, own)
@@ -171,14 +173,14 @@ func sortsBefore(u Unit, what, own string) error {
 }
 
 // vrfLinks checks the VRF documents against the Network documents and returns the VRF of each
-// Network. A VRF holds the links its interfaces name and the links of Networks whose VRF= names
-// it. A Network is in the VRF of the links it may be the first to match and must match no link
-// outside it, so that VRF= puts exactly the VRF's links in the VRF. The WireGuards of wireguards
-// join a VRF by their own vrf. Without VRFs it checks nothing and puts every link in the default
-// VRF.
+// Network. A VRF contains the links in its interfaces and the links of Networks whose VRF= names
+// it. A Network is in the VRF of the links that it may be the first to match. It must not match
+// links outside that VRF, so that its VRF= puts exactly the VRF's links there. The WireGuards in
+// wireguards join a VRF through their own vrf field. Without VRFs, every link is in the default VRF
+// and nothing is checked.
 //
-// Each step reports all of its refusals. A step runs only if the steps before it passed, because
-// it reads what they found.
+// Each step reports all of its refusals. A step only runs if the previous ones passed, because it
+// uses their results.
 func vrfLinks(vrfs []Named[VRFSpec], links, wireguards []string, docs []Named[map[string]any]) (Membership, error) {
 	var none Membership
 	if len(vrfs) == 0 && !anyNetworkVRF(docs) {
@@ -188,9 +190,8 @@ func vrfLinks(vrfs []Named[VRFSpec], links, wireguards []string, docs []Named[ma
 	var members []Member
 	for _, v := range vrfs {
 		what := "VRF " + v.Name
-		// The VRF's rules refuse these names and tables. networkd would refuse a .netdev of either
-		// name, which is no interface name, and of table 0, so the guards keep units it cannot
-		// load out of the output.
+		// The VRF's rules already refuse these names and tables. networkd could not load a .netdev
+		// with either name, because it is not a valid interface name, or with table 0.
 		if v.Name == DefaultVRF || len(v.Name) > 15 {
 			return none, render.InternalErrorf("%s: a VRF is named as its device, in 15 characters at most, and not %s", what, DefaultVRF)
 		}
@@ -256,7 +257,7 @@ func vrfLinks(vrfs []Named[VRFSpec], links, wireguards []string, docs []Named[ma
 	return Membership{Networks: networks, Units: units, Members: members}, nil
 }
 
-// anyNetworkVRF reports whether a Network document gives VRF=, or a value of VRF= that NetworkVRF
+// anyNetworkVRF reports whether a Network document sets VRF=, even to a value that NetworkVRF
 // refuses.
 func anyNetworkVRF(networks []Named[map[string]any]) bool {
 	for _, n := range networks {
@@ -267,14 +268,13 @@ func anyNetworkVRF(networks []Named[map[string]any]) bool {
 	return false
 }
 
-// Units are the .network units networkd reads of the model's Network and VRF documents, as
-// networkUnits finds them.
+// Units returns the .network units of the model's Network and VRF documents. See networkUnits.
 func (d Model) Units() ([]Unit, error) {
 	return networkUnits(d.VRFs, d.networkDocs)
 }
 
-// networkUnits are the .network units networkd reads: the Network documents of byKind and the
-// units of the VRFs' devices, sorted by file name as networkd sorts them.
+// networkUnits returns the .network units that networkd reads: those of the Network documents and
+// of the VRFs' devices, sorted by file name.
 func networkUnits(vrfs []Named[VRFSpec], networks []Named[map[string]any]) ([]Unit, error) {
 	var units []Unit
 	var errs []error
@@ -305,8 +305,8 @@ func networkUnits(vrfs []Named[VRFSpec], networks []Named[map[string]any]) ([]Un
 	return units, nil
 }
 
-// otherMatchKeys reports whether a Network document's spec gives [Match] keys besides Name=. An
-// empty value resets a key, as systemd reads it, so a key whose last value is empty is not given.
+// otherMatchKeys reports whether a Network document's spec sets [Match] keys besides Name=. An
+// empty value resets a key in systemd, so a key whose last value is empty does not count.
 func otherMatchKeys(spec map[string]any) bool {
 	given := map[string]bool{}
 	for _, s := range render.OneOrMany(spec["match"]) {
@@ -332,8 +332,8 @@ func otherMatchKeys(spec map[string]any) bool {
 	return false
 }
 
-// Candidates are the sorted units that may be the first to match the link: those whose Name=
-// matches it, up to the first that other [Match] keys do not narrow.
+// Candidates returns the units that networkd may use for the link: those whose Name= matches it, up
+// to and including the first without other [Match] keys. units must be sorted.
 func Candidates(units []Unit, link string) []Unit {
 	var cs []Unit
 	for _, u := range units {
@@ -347,7 +347,7 @@ func Candidates(units []Unit, link string) []Unit {
 	return cs
 }
 
-// checkVRFMembers refuses globs of two VRFs that may match one link, each pair of them.
+// checkVRFMembers refuses each pair of globs in different VRFs that may match the same link.
 func checkVRFMembers(members []Member) []error {
 	var errs []error
 	for i, a := range members {
@@ -378,12 +378,16 @@ func checkVRFMembers(members []Member) []error {
 	return errs
 }
 
-// firstNetworks are the Network documents that may be the first unit to match a member's links,
-// by name, with the member's VRF. Of a literal member those are its candidates. Of a glob it is
-// each unit that may match some of its links, up to the first unit that matches all of them,
-// unless the units before it match all of the links its words share with the glob. A unit that
-// other [Match] keys narrow matches no link for certain, so it neither ends the units nor hides
-// the links from later ones. It refuses each member at the first unit it refuses for the member.
+// firstNetworks returns the Network documents that may be the first unit to match a member's links,
+// by name, with the member's VRF.
+//
+// For a plain name, these are its candidates. For a glob, they are the units that may match some of
+// its links, up to the first unit that matches all of them. A unit is left out if the units before
+// it already match all the links that it shares with the glob.
+//
+// A unit with other [Match] keys never matches a link for certain. It therefore does not end the
+// search and does not hide links from later units. Each member is refused at the first unit that
+// causes a refusal.
 func firstNetworks(units []Unit, members []Member) (map[string]string, []error) {
 	networks := map[string]string{}
 	var errs []error
@@ -435,16 +439,17 @@ func firstNetworks(units []Unit, members []Member) (map[string]string, []error) 
 	return networks, errs
 }
 
-// shadowsVRF is the refusal of the unit u, of no VRF= of m's VRF, that may match links of the
-// member m of a Network's own VRF= first: before that Network, or after it when the Network's
-// other [Match] keys or negated words may leave the links to u. VRF= on u would put the links in
-// the VRF where networkd does not, so the validator refuses rather than give u one.
+// shadowsVRF returns the refusal of the unit u, which is not in m's VRF but may be the first to
+// match links of m, a member from a Network's own VRF=. u either sorts before that Network, or
+// after it if that Network's other [Match] keys or negated words may leave links to u. Adding VRF=
+// to u automatically would put links in the VRF that networkd does not put there, so this is
+// refused.
 func shadowsVRF(units []Unit, u Unit, m Member, after bool) error {
 	var owner Unit
 	if i := slices.IndexFunc(units, func(o Unit) bool { return o.Name == m.Network }); i >= 0 {
 		owner = units[i]
 	}
-	// A member of no text stands for the links of a Name= of negated words alone, or of none.
+	// An empty Text means that Name= is missing or only has negated words.
 	links, them := "links of "+m.Text, "them"
 	switch {
 	case isLiteral(m.Glob):
@@ -468,7 +473,8 @@ func shadowsVRF(units []Unit, u Unit, m Member, after bool) error {
 	if u.Narrowed {
 		first, applies = "may be the first", "may not apply"
 	}
-	// Sorted after a Network whose other [Match] keys may not match, u may still match the links.
+	// u sorts after a Network whose other [Match] keys may not match, so it can still be the first
+	// match.
 	fix := fmt.Sprintf("give %s VRF=%s, rename it to sort after %s, or drop %s's VRF=", u.Name, m.VRF, m.Network, m.Network)
 	if owner.Narrowed {
 		fix = fmt.Sprintf("give %s VRF=%s or drop %s's VRF=", u.Name, m.VRF, m.Network)
@@ -476,8 +482,8 @@ func shadowsVRF(units []Unit, u Unit, m Member, after bool) error {
 	return refusals.Errorf("Network", u.Name, "spec.match", "Network %s %s to match %s, so networkd %s Network %s's VRF=%s to %s; %s", u.Name, first, links, applies, m.Network, m.VRF, them, fix)
 }
 
-// shadowed reports whether units before one of Name= m match every link that m's words share
-// with the glob, so that m matches none of them first.
+// shadowed reports whether the units before one with the Name= m match every link that m shares
+// with the glob. m is then never the first to match one of them.
 func shadowed(m NameMatch, glob string, before []NameMatch) bool {
 	for _, w := range m.Positives() {
 		if globsOverlap(w.Glob, glob) && !slices.ContainsFunc(before, func(b NameMatch) bool { return b.Covers(w.Glob) }) {
@@ -487,8 +493,8 @@ func shadowed(m NameMatch, glob string, before []NameMatch) bool {
 	return true
 }
 
-// checkNetworkVRF refuses the unit u, of a Network of a VRF, that may match links outside the
-// VRF, or whose own VRF= names another VRF.
+// checkNetworkVRF refuses the unit u of a Network in a VRF if it may match links outside that VRF
+// or if its own VRF= names another one.
 func checkNetworkVRF(u Unit, members []Member, networks map[string]string) error {
 	vrf, ok := networks[u.Name]
 	if !ok {
@@ -522,7 +528,7 @@ func checkNetworkVRF(u Unit, members []Member, networks map[string]string) error
 	return nil
 }
 
-// vrfList names VRFs for a message, "" being no VRF.
+// vrfList lists VRFs for a message. "" stands for no VRF.
 func vrfList(vrfs []string) string {
 	names := make([]string, len(vrfs))
 	for i, v := range vrfs {
@@ -534,9 +540,9 @@ func vrfList(vrfs []string) string {
 	return strings.Join(names, " and ")
 }
 
-// NetworkVRF is the VRF= the [Network] sections of the Network document name give, "" for none,
-// and the field of its last value, such as spec.network.vrf. An empty VRF= drops the one before
-// it, as systemd reads it.
+// NetworkVRF returns the VRF= in the [Network] sections of a Network document, or "" if there is
+// none, and the field of its last value, such as spec.network.vrf. An empty VRF= discards the one
+// before it, as in systemd.
 func NetworkVRF(name string, spec map[string]any) (string, string, error) {
 	vrf, at := "", ""
 	for si, s := range render.OneOrMany(spec["network"]) {

@@ -11,11 +11,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// lldpAskTimeout bounds the question to networkd, whose varlink client waits longer than a hook
-// call may run, so that the status comes in time.
+// lldpAskTimeout limits the question to networkd, so that the status is ready in time. networkctl's
+// varlink client would wait longer than a hook call may run.
 const lldpAskTimeout = 2 * time.Second
 
-// lldpLinks is networkctl lldp --json=short's answer: the neighbours networkd learned, by link.
+// lldpLinks is the answer of networkctl lldp --json=short: the neighbours that networkd found, by
+// link.
 type lldpLinks struct {
 	Neighbors []struct {
 		InterfaceName string
@@ -25,9 +26,9 @@ type lldpLinks struct {
 	}
 }
 
-// lldpBlock is the LLDP neighbours networkd learned on the links whose Network receives LLDP, a
-// row per neighbour, by interface. An image without networkctl, or a router that learned none,
-// shows none.
+// lldpBlock returns the LLDP neighbours that networkd found on the links whose Network receives
+// LLDP, with a row for each, sorted by interface. There is no block on an image without networkctl
+// or a router without neighbours.
 func (h *Hooks) lldpBlock(ctx context.Context) (display.Block, bool) {
 	if h.o.Networkctl == "" {
 		return display.Block{}, false

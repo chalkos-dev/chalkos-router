@@ -1,5 +1,4 @@
-// Package ntp holds the router's diagnostic of its time server, which asks chronyd through
-// chronyc.
+// Package ntp has the diagnostic of the router's time server, which asks chronyd through chronyc.
 package ntp
 
 import (
@@ -9,10 +8,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Clients prints the NTP clients chronyd answered, as chronyc -n clients prints them, an empty
-// line, and its counts of requests, as chronyc serverstats prints them, asking the chronyd of the
-// node's loopback addresses with the chronyc of path chronyc. A failure of the first does not stop
-// the second, whose error Clients returns.
+// Clients prints the NTP clients that chronyd has answered, in the format of chronyc -n clients,
+// then an empty line and the counts of requests in the format of chronyc serverstats. chronyc is
+// the path of the program, which asks the chronyd on the node's loopback addresses. If the first
+// command fails, the second still runs, and Clients returns the second one's error.
 func Clients(ctx context.Context, run tool.Runner, chronyc string, stdout io.Writer) error {
 	out, _ := tool.Run(ctx, run, chronyc, "-h", "127.0.0.1,::1", "-n", "clients")
 	if _, err := stdout.Write(append(out, '\n')); err != nil {

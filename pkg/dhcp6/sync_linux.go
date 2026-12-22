@@ -23,8 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// configVRFs are the VRFs whose DHCPv6 servers' configs keaDir holds, in the order of their
-// devices.
+// configVRFs returns the VRFs with a DHCPv6 config in keaDir, in the order of their devices.
 func configVRFs(keaDir string) ([]string, error) {
 	entries, err := os.ReadDir(keaDir)
 	if err != nil {
@@ -40,13 +39,17 @@ func configVRFs(keaDir string) ([]string, error) {
 	return vrfs, nil
 }
 
-// Sync routes each prefix Kea's hook recorded as delegated in recordDir, on a link a config of the
-// output kea in keaDir delegates on, to the client that asked for it in the link's VRF until its
-// lease ends, and removes the other dhcp-pd routes, which ip lists. The hook removes the
-// records; ended ones route nothing. With more records than it reads, a record it cannot read or
-// a config gone during the run it removes no route, and without the output kea, as in maintenance
-// mode, it changes nothing: the kernel drops the routes as their leases end. A batch ip fails to
-// apply is reported on stderr and left to the next run, so a link down at boot fails no run.
+// Sync updates the routes of delegated prefixes. It routes each prefix recorded in recordDir to the
+// client that asked for it, in the link's VRF and until the lease ends. The configs of the output
+// kea in keaDir must delegate the prefix on that link. Other dhcp-pd routes are removed. Records
+// are only removed by the hook; ended ones are ignored.
+//
+// Sync removes no routes if its input is incomplete: there are too many records, a record cannot be
+// read, or a config disappears during the run. Without the output kea, as in maintenance mode, it
+// changes nothing, and the kernel drops the routes when their leases end.
+//
+// If ip cannot apply a batch, Sync reports it on stderr and leaves it to the next run. A link that
+// is down at boot therefore does not fail the run.
 func Sync(ctx context.Context, run tool.Runner, links func() ([]kernel.Link, error), keaDir, recordDir string, now func() time.Time, stderr io.Writer) error {
 	vrfs, err := configVRFs(keaDir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -55,7 +58,7 @@ func Sync(ctx context.Context, run tool.Runner, links func() ([]kernel.Link, err
 	if err != nil {
 		return err
 	}
-	// partial says that the run read less than all records or configs, so it removes no route.
+	// partial is set if not all records or configs were read. The run then removes no routes.
 	partial := false
 	var pools []PDPool
 	for _, vrf := range vrfs {
@@ -96,7 +99,7 @@ func Sync(ctx context.Context, run tool.Runner, links func() ([]kernel.Link, err
 			tables[d.Name] = d.Table
 		}
 	}
-	// ip's JSON includes remaining lifetimes, which netlink.Route omits.
+	// Use ip, because its JSON has the remaining lifetimes, which netlink.Route does not.
 	start := now()
 	data, err := tool.Run(ctx, run, "ip", "-j", "-N", "-6", "route", "show", "table", "all", "proto", strconv.Itoa(PDProtocol))
 	if err != nil {
@@ -113,7 +116,8 @@ func Sync(ctx context.Context, run tool.Runner, links func() ([]kernel.Link, err
 	return reconcile(ctx, run, recorded, snapshot{start, end, routed}, tables, partial, now, stderr)
 }
 
-// ip -N prints table numbers as strings and omits the main table.
+// installed is a route in the output of ip -N, which prints table numbers as strings and leaves out
+// the main table.
 type installed struct {
 	Destination string      `json:"dst"`
 	Table       json.Number `json:"table,omitempty"`
@@ -141,7 +145,7 @@ func (k installed) key() (routeKey, error) {
 		}
 		table = id
 	}
-	// ip prints host routes without /128 and ::/0 as default.
+	// ip prints host routes without /128, and ::/0 as default.
 	var prefix netip.Prefix
 	if k.Destination == "default" {
 		prefix = netip.MustParsePrefix("::/0")
@@ -156,9 +160,9 @@ func (k installed) key() (routeKey, error) {
 	return routeKey{prefix, uint32(table)}, nil
 }
 
-// A lifetime sampled at the beginning of a slow dump can already be
-// exhausted when the dump ends. Compare against the earliest sample time,
-// allowing one second for rounding, never the duration of the dump.
+// matches compares lifetimes with the time when the dump started, allowing one second for rounding.
+// A slow dump can end after a lifetime sampled at its beginning has already run out, so its
+// duration must not count.
 func (s snapshot) matches(k installed, rt PDRoute) bool {
 	remaining := int64(rt.Ends.Sub(s.start) / time.Second)
 	return k.Link == rt.Link && k.Gateway == rt.Via.String() &&
@@ -182,7 +186,7 @@ func reconcile(ctx context.Context, run tool.Runner, recorded []PDRoute, current
 			fmt.Fprintf(stderr, "cannot resolve routing table for %s; preserving its prefixes\n", rt.VRF)
 			continue
 		}
-		// ip batch commands are line-oriented. Never interpolate unchecked record text.
+		// ip's batch commands are separated by lines, so never insert unchecked text from a record.
 		if !services.ShortName.MatchString(rt.VRF) {
 			return fmt.Errorf("invalid delegation VRF %q", rt.VRF)
 		}
@@ -209,7 +213,7 @@ func reconcile(ctx context.Context, run tool.Runner, recorded []PDRoute, current
 			continue
 		}
 		if !partial && !unresolved[key.prefix] && (k.Link != rt.Link || k.Gateway != rt.Via.String()) {
-			// Withdraw the previous delegation even if the new link is down.
+			// Remove the previous delegation even if the new link is down.
 			superseded[key] = true
 		}
 		if current.matches(k, *rt) {
@@ -232,8 +236,9 @@ type routeChange struct {
 	withdraw bool     // remove a superseded next hop before replacing it
 }
 
-// Bound each batch so a slow pass recomputes lease time for later
-// prefixes. -force continues past a down link or a vanished route.
+// applyChanges applies the changes in batches of limited size. Each batch computes the lease times
+// again, so that a slow run does not use old ones. -force continues after a link that is down or a
+// route that is already gone.
 func applyChanges(ctx context.Context, run tool.Runner, changes []routeChange, now func() time.Time, stderr io.Writer) error {
 	for chunk := range slices.Chunk(changes, 1024) {
 		if err := ctx.Err(); err != nil {
@@ -250,7 +255,7 @@ func applyChanges(ctx context.Context, run tool.Runner, changes []routeChange, n
 			}
 			if left := rt.Ends.Sub(now()); left > 0 {
 				fmt.Fprintf(&batch, "route replace %s via %s dev %s proto %d", rt.Prefix, rt.Via, rt.Link, PDProtocol)
-				// Resolve a named VRF at write time. It may have been recreated since the dump.
+				// Look up a named VRF now, because it may have been created again since the dump.
 				if rt.VRF != derive.DefaultVRF {
 					fmt.Fprintf(&batch, " vrf %s", rt.VRF)
 				} else {

@@ -1,5 +1,5 @@
-// Package dhcp reads the router's DHCP servers: the leases Kea's servers hold, which the
-// diagnostic dhcp-leases prints.
+// Package dhcp asks the router's DHCP servers, which are Kea's, for their leases and statistics.
+// The diagnostic dhcp-leases prints the leases.
 package dhcp
 
 import (
@@ -16,19 +16,20 @@ import (
 	"time"
 )
 
-// AskTimeout bounds each question to a DHCP server, and Budget the questions to all of them, so
-// that the diagnostic dhcp-leases ends within its timeout.
+// AskTimeout limits each question to a DHCP server, and Budget all questions together. This way the
+// diagnostic dhcp-leases ends within its own timeout.
 const (
 	AskTimeout = 2 * time.Second
 	Budget     = 24 * time.Second
 )
 
-// Leases prints the leases of the DHCP servers of every VRF, a line each of tab-separated
-// fields after a header: the VRF, subnet, address or delegated prefix, MAC address, host name and
-// end of each, of the subnet subnet and MAC address mac, or all when empty. It asks each server
-// on its control socket in keaDir for its subnets and leases. A server that does not answer a
-// question with JSON within askTimeout, or whose answers hold no subnets and leases, is named on
-// stderr, and the others still listed. Servers still unasked at the deadline are named as well.
+// Leases prints the leases of the DHCP servers of every VRF, optionally filtered by subnet and MAC
+// address. After a header, each line has these tab-separated fields: VRF, subnet, address or
+// delegated prefix, MAC address, host name and end.
+//
+// It asks each server on its control socket in keaDir. A server is reported on stderr if it does
+// not answer a question with JSON within askTimeout, or if its answers have no subnets and leases.
+// The other servers are still listed. At the deadline, the remaining servers are reported too.
 func Leases(keaDir, subnet, mac string, askTimeout time.Duration, deadline time.Time, stdout, stderr io.Writer) error {
 	if _, err := io.WriteString(stdout, "VRF\tSUBNET\tADDRESS\tMAC\tHOSTNAME\tENDS\n"); err != nil {
 		return err
@@ -75,9 +76,9 @@ func isSocket(path string) bool {
 	return err == nil && fi.Mode().Type() == fs.ModeSocket
 }
 
-// askKea sends the command to the Kea server of the control socket and returns its answer, a JSON
-// object. It ends its side of the connection after the command and reads the answer for timeout
-// at most.
+// askKea sends the command to the Kea server with the given control socket and returns its answer,
+// a JSON object. It closes its side of the connection after the command and waits at most timeout
+// for the answer.
 func askKea(socket, command string, timeout time.Duration) (map[string]any, error) {
 	conn, err := net.DialTimeout("unix", socket, timeout)
 	if err != nil {
@@ -106,9 +107,9 @@ func askKea(socket, command string, timeout time.Duration) (map[string]any, erro
 	return answer, nil
 }
 
-// printLeases prints the leases of the server of vrf, of the subnet subnet and MAC address mac or
-// all when empty, from its answers to config-get and lease<family>-get-all. It fails when the
-// answers hold no subnets or a lease lacks its time, after printing the leases before it.
+// printLeases prints the leases of the server of vrf, optionally filtered by subnet and mac. config
+// and leases are its answers to config-get and lease<family>-get-all. It fails if config has no
+// subnets or if a lease has no time; the leases before that one are still printed.
 func printLeases(w io.Writer, vrf string, config, leases map[string]any, subnet, mac string) error {
 	args, _ := config["arguments"].(map[string]any)
 	var subnets any
@@ -170,11 +171,11 @@ func printLeases(w io.Writer, vrf string, config, leases map[string]any, subnet,
 	return nil
 }
 
-// tsvEscaper escapes a field as jq's @tsv does.
+// tsvEscaper escapes a field like jq's @tsv.
 var tsvEscaper = strings.NewReplacer("\\", "\\\\", "\t", "\\t", "\n", "\\n", "\r", "\\r")
 
-// text is a JSON value as jq's string interpolation gives it: a string as it is, null as null,
-// and other values as JSON.
+// text formats a JSON value like jq's string interpolation: strings unchanged, null as null and
+// other values as JSON.
 func text(v any) string {
 	switch v := v.(type) {
 	case string:
@@ -189,7 +190,7 @@ func text(v any) string {
 	}
 }
 
-// orDash is a lease's field, or - when it is missing or empty.
+// orDash returns a lease's field, or - if it is missing or empty.
 func orDash(v any) string {
 	if v == nil || v == "" {
 		return "-"
@@ -197,7 +198,7 @@ func orDash(v any) string {
 	return text(v)
 }
 
-// number is a JSON number as a whole number of seconds.
+// number converts a JSON number to a whole number of seconds.
 func number(v any) (int64, error) {
 	n, ok := v.(json.Number)
 	if !ok {

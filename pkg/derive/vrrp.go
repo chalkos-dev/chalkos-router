@@ -12,8 +12,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// VRRPDevice is the macvlan device of a virtual router that holds its addresses of one family,
-// with the family's virtual MAC address, as vrrpd finds it on the virtual router's link.
+// VRRPDevice is the macvlan device with a virtual router's addresses of one address family. It has
+// the virtual MAC address of that family, by which vrrpd finds it on the virtual router's link.
 type VRRPDevice struct {
 	Name      string
 	Family    Family
@@ -21,18 +21,18 @@ type VRRPDevice struct {
 	Addresses []netip.Prefix
 }
 
-// VRRPRouter is a VRRP document with the VRF of its link and its devices, IPv4's first, one per
-// family of its addresses.
+// VRRPRouter is a VRRP document with the VRF of its link and one device per address family of its
+// addresses, IPv4 first.
 type VRRPRouter struct {
 	Name string
 	Spec VRRPSpec
 	VRF  string
-	// Table is the routing table of the VRF, the main table's 254 for the default VRF.
+	// Table is the routing table of the VRF. For the default VRF it is 254, the main table.
 	Table   uint32
 	Devices []VRRPDevice
 }
 
-// VRRPDeviceName is the name of a virtual router's device of the family: vrrp4-<vrid> or
+// VRRPDeviceName returns the name of a virtual router's device for the family: vrrp4-<vrid> or
 // vrrp6-<vrid>.
 func VRRPDeviceName(f Family, vrid int) string {
 	if f == IPv6 {
@@ -41,7 +41,8 @@ func VRRPDeviceName(f Family, vrid int) string {
 	return fmt.Sprintf("vrrp4-%d", vrid)
 }
 
-// vrrpMAC is the virtual MAC address of RFC 5798 of a virtual router's family.
+// vrrpMAC returns the virtual MAC address of a virtual router for the family, as defined by RFC
+// 5798.
 func vrrpMAC(f Family, vrid int) string {
 	if f == IPv6 {
 		return fmt.Sprintf("00:00:5e:00:02:%02x", vrid)
@@ -49,12 +50,16 @@ func vrrpMAC(f Family, vrid int) string {
 	return fmt.Sprintf("00:00:5e:00:01:%02x", vrid)
 }
 
-// VRRPRouters returns the VRRP documents with their VRFs and devices. It refuses each fault
-// once: a link that is a VRF's device, a virtual router's, a WireGuard's, which has no MAC
-// address, or a NAT64's, which networkd leaves alone, an address a Network gives a link or a
-// WireGuard has, an address two virtual routers hold, and a device that takes the name of a VRF
-// or a WireGuard. It guards a link that is no interface name, which
-// frr.conf writes unquoted.
+// VRRPRouters returns the VRRP documents with their VRFs and devices. It refuses, reporting each
+// fault once:
+//
+//   - a link that is the device of a VRF or of a virtual router,
+//   - a link of a WireGuard, which has no MAC address,
+//   - a link of a NAT64, which networkd does not manage,
+//   - an address that a Network gives a link, a WireGuard has or two virtual routers share,
+//   - a device with the name of a VRF or a WireGuard.
+//
+// An invalid interface name is an internal error, because frr.conf writes it unquoted.
 func (d Model) VRRPRouters() ([]VRRPRouter, error) {
 	devices := d.Devices()
 	held := map[netip.Addr]string{}
@@ -126,17 +131,18 @@ func (d Model) VRRPRouters() ([]VRRPRouter, error) {
 	return out, nil
 }
 
-// vrrpDevice matches the names VRRPDeviceName gives the VRIDs 1 to 255.
+// vrrpDevice matches the names that VRRPDeviceName returns for the VRIDs 1 to 255.
 var vrrpDevice = regexp.MustCompile(`^vrrp[46]-(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]?)$`)
 
-// IsVRRPDevice reports whether name is one VRRPDeviceName gives.
+// IsVRRPDevice reports whether name is the name of a virtual router's device.
 func IsVRRPDevice(name string) bool { return vrrpDevice.MatchString(name) }
 
-// CheckVRRPNetwork refuses the Network networkd picks for a virtual router's link when it leaves
-// the link alone, with Unmanaged=yes, as networkd then creates none of the virtual router's
-// devices, and when the virtual router holds IPv4 addresses but the Network gives the link no
-// IPv4 address of its own, static or by DHCP: vrrpd sends IPv4 advertisements from that address
-// and starts no IPv4 virtual router without it, so every router would keep the virtual addresses.
+// CheckVRRPNetwork refuses the Network that networkd uses for a virtual router's link in two cases:
+//
+//   - It has Unmanaged=yes. networkd would then not create the virtual router's devices.
+//   - The virtual router has IPv4 addresses, but the Network gives the link no IPv4 address, neither
+//     static nor by DHCP. vrrpd sends IPv4 advertisements from that address and does not start an
+//     IPv4 virtual router without it. Every router would then keep the virtual addresses.
 func (d Model) CheckVRRPNetwork(r VRRPRouter, network string) error {
 	spec := d.Networks[network]
 	if unitBool(spec, [2]string{"link", "unmanaged"}) {
@@ -152,7 +158,7 @@ func (d Model) CheckVRRPNetwork(r VRRPRouter, network string) error {
 	for _, s := range render.OneOrMany(spec["network"]) {
 		sec, _ := s.(map[string]any)
 		for _, v := range render.OneOrMany(sec["dhcp"]) {
-			// DHCP= takes yes, no, ipv4 or ipv6; the last value counts.
+			// DHCP= can be yes, no, ipv4 or ipv6. The last value counts.
 			text, _ := v.(string)
 			b, _ := systemdBool(v)
 			dhcp4 = b || strings.EqualFold(strings.Trim(text, unitWhitespace), "ipv4")

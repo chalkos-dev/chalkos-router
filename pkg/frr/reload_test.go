@@ -24,7 +24,7 @@ func TestReload(t *testing.T) {
 	changed := edit(t, " neighbor peer-a password one", " neighbor peer-a password two")
 	for _, tc := range []struct {
 		name string
-		// shows are the running configs vtysh shows in turn, the last from then on.
+		// shows are the running configs that vtysh shows in turn. The last one is repeated.
 		shows   []string
 		calls   []string
 		wantErr string
@@ -97,7 +97,7 @@ func TestReload(t *testing.T) {
 	}
 }
 
-// vtysh repeats a line it fails on on standard error, which the reload runs quietly and logs
+// On failure, vtysh repeats the line on standard error. The reload hides that output and logs it
 // without the password.
 func TestReloadHidesPasswordsOfRefusedLines(t *testing.T) {
 	const secret = "s3cret-value"
@@ -126,7 +126,8 @@ func TestReloadHidesPasswordsOfRefusedLines(t *testing.T) {
 	}
 }
 
-// A pass that removes a session's advertise-map refreshes the session's update group next.
+// After a pass that removes a session's advertise-map, the reload refreshes the session's update
+// group.
 func TestReloadRefreshes(t *testing.T) {
 	mapped := edit(t, "  neighbor peer-a route-map rp-a in", "  neighbor peer-a route-map rp-a in\n  neighbor peer-a advertise-map am-a-ipv4 exist-map cm-a-ipv4")
 	r := &tooltest.Runner{}
@@ -149,7 +150,8 @@ func TestReloadRefreshes(t *testing.T) {
 	}
 }
 
-// A refresh that vtysh refuses fails the reload, as the running config matches frr.conf already.
+// The reload fails if vtysh refuses a refresh, because the running config already matches frr.conf
+// and no later pass would repeat it.
 func TestReloadRefreshFails(t *testing.T) {
 	mapped := edit(t, "  neighbor peer-a route-map rp-a in", "  neighbor peer-a route-map rp-a in\n  neighbor peer-a advertise-map am-a-ipv4 exist-map cm-a-ipv4")
 	r := &tooltest.Runner{Rules: []tooltest.Rule{

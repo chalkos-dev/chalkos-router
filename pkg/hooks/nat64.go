@@ -14,20 +14,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// nat64Instance is the state of one of Jool's instances: its counters of sessions and bindings
-// and the size of each protocol's pool, in derive.PoolProtocols' order.
+// nat64Instance is the state of a Jool instance: its counts of sessions and bindings and the size
+// of each protocol's pool, in the order of derive.PoolProtocols.
 type nat64Instance struct {
 	name               string
 	sessions, bindings uint64
 	pools              []uint64
 }
 
-// errInstanceGone is a Jool instance removed while the hook asks about it.
+// errInstanceGone means that a Jool instance was removed while the hook asked about it.
 var errInstanceGone = errors.New("the instance is gone")
 
-// nat64 is the state of the Jool instances of the node's NAT64 documents; an instance removed
-// meanwhile is left out. Jool answers about the instances of the network namespace it runs in, so
-// each is asked in its own, through nsenter.
+// nat64 returns the state of the Jool instances of the node's NAT64 documents. An instance that was
+// removed in the meantime is left out. Jool only answers for the instances in its own network
+// namespace, so each is asked in its namespace through nsenter.
 func (h *Hooks) nat64(ctx context.Context) ([]nat64Instance, error) {
 	if h.o.NAT64Dir == "" {
 		return nil, nil
@@ -57,7 +57,7 @@ func (h *Hooks) nat64(ctx context.Context) ([]nat64Instance, error) {
 	return out, nil
 }
 
-// nat64Instance asks Jool for the state of the instance of the NAT64 document name.
+// nat64Instance asks Jool for the state of the instance of the NAT64 document with the given name.
 func (h *Hooks) nat64Instance(ctx context.Context, name string) (nat64Instance, error) {
 	jool := func(args []string) ([]byte, error) {
 		out, err := tool.Run(ctx, h.o.Run, h.o.Nsenter, nat64.InNamespace(h.o.Jool, name, args)...)

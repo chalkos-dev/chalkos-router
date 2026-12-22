@@ -1,9 +1,12 @@
-# DHCP relays on router images whose chalkos.router.dhcpRelay.enable is true, the default: dnsmasq
-# in relay-only mode, from the configs the output dhcp-relay renders: dnsmasq-relay.conf for the
-# default VRF (dnsmasq-relay.service), dnsmasq-relay-<vrf>.conf for a VRF
-# (dnsmasq-relay@<vrf>.service, ../per-vrf.nix). router-dhcp-relays starts, restarts and stops them,
-# as dnsmasq reads its relays at start alone. A relay keeps no state and finds its links' addresses
-# as requests come, so it starts before its links exist.
+# DHCP relays on router images with chalkos.router.dhcpRelay.enable, which is on by default. dnsmasq
+# runs in relay-only mode with the configs that the output dhcp-relay renders:
+#
+# - dnsmasq-relay.conf for the default VRF, run by dnsmasq-relay.service
+# - dnsmasq-relay-<vrf>.conf for another VRF, run by dnsmasq-relay@<vrf>.service (../per-vrf.nix)
+#
+# dnsmasq only reads its relays when it starts, so router-dhcp-relays restarts it after a change. A
+# relay keeps no state and looks up its links' addresses for each request, so it can start before
+# its links exist.
 {
   chalkos-router,
   chalkosLib,
@@ -27,10 +30,12 @@ let
   };
   inherit (pkgs) dnsmasq;
   dir = config.chalkos.outputs.dhcp-relay.dir;
-  # A relay's sandbox: the user dnsmasq, which dnsmasq stays as, with the capabilities it demands
-  # of a relay: port 67 and 547, the ICMPv6 socket of DHCPv6 and the ARP entries of DHCPv4 clients
-  # without an address. It writes no lease file and no pid file. conf is the config's stem:
-  # dnsmasq-relay for the default VRF's relay, dnsmasq-relay-%I for a VRF's.
+  # The sandbox of a relay. dnsmasq runs as the user dnsmasq and needs its capabilities for ports 67
+  # and 547, for DHCPv6's ICMPv6 socket and for the ARP entries of DHCPv4 clients without an
+  # address. It writes no lease file and no PID file.
+  #
+  # conf is the config's file name without .conf: dnsmasq-relay for the default VRF,
+  # dnsmasq-relay-%I for another.
   serviceConfig =
     conf:
     hardened
@@ -75,7 +80,7 @@ in
   config = lib.mkIf config.chalkos.router.dhcpRelay.enable {
     chalkos.kinds = kinds;
 
-    # Pinned IDs, as FRR's (../../frr); 332 is free in NixOS's ids.nix.
+    # Fixed IDs, for the same reason as FRR's (../../frr). 332 is free in NixOS's ids.nix.
     users.users.dnsmasq = {
       isSystemUser = true;
       uid = 332;
@@ -85,9 +90,9 @@ in
     users.groups.dnsmasq.gid = 332;
 
     chalkos.outputs.dhcp-relay = {
-      # The VRFs and the Networks tell each link's VRF and its addresses, the DHCPSubnets, on
-      # images with DHCP, the VRFs whose families Kea serves, and the NAT64s, on images with
-      # NAT64, the links no relay may name.
+      # The VRFs and Networks determine each link's VRF and addresses. The DHCPSubnets show the VRFs
+      # and address families that Kea already serves, and the NAT64s the links that a relay must not
+      # use.
       inputs =
         lib.attrNames kinds
         ++ [
@@ -105,7 +110,7 @@ in
     };
     # The firewall opens each relay's ports.
     chalkos.outputs.router-nftables.inputs = lib.attrNames kinds;
-    # A relay added, changed or removed, and a VRF networkd creates anew.
+    # Runs when a relay changes and when networkd creates a VRF anew.
     chalkos.effects.dhcp-relay = {
       outputs = [
         "dhcp-relay"
@@ -118,7 +123,7 @@ in
       ];
     };
 
-    # A case of the DHCPRelay rules per document of tests/refusals.json.
+    # Each document in tests/refusals.json is one case.
     chalkos.tests = refusalTests "dhcp-relay" ./tests/refusals.json;
 
     systemd.services = {

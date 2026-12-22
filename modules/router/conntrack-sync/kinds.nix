@@ -1,6 +1,5 @@
-# The synchronisation of the router's connection tracking with another router's on images whose
-# chalkos.router.conntrackSync.enable is true: conntrackd, from the config the output conntrackd
-# renders (default.nix).
+# The ConntrackSync kind, which the output conntrackd renders into conntrackd's config
+# (default.nix).
 {
   chalkosLib,
   lib,

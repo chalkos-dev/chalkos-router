@@ -1,10 +1,10 @@
-# The router's time server: the chronyd every chalkos node runs answers NTP from the clients of
-# the TimeServer. The output chrony-server renders its allow lines, a rate limit and its local
-# reference into a fragment that chrony's confdir reads when chronyd starts, so a change restarts
-# chronyd. A node without a TimeServer has no fragment, and chrony answers no one.
+# The router's time server. Every chalkos node already runs chronyd, and here it also answers the
+# clients of the TimeServer. The output chrony-server renders the allowed ranges, a rate limit and
+# the local reference into a config fragment. chronyd only reads it when it starts, so a change
+# restarts chronyd. Without a TimeServer there is no fragment, and chrony answers no one.
 #
-# chrony binds one address per family, so it answers on every address of the default VRF; the
-# firewall accepts NTP from allow to the addresses of listen alone, as for a Resolver.
+# chrony can only bind one address per family, so it listens on all addresses of the default VRF.
+# The firewall limits NTP to clients in allow and addresses in listen, as for a Resolver.
 {
   chalkos-router,
   chalkosLib,
@@ -31,21 +31,21 @@ in
 
     services.chrony.extraConfig = ''
       confdir ${dir}
-      # The diagnostic ntp-clients runs chronyc in a sandbox whose /run is read-only, where it
-      # cannot bind the socket chronyd's own socket answers; chronyd answers the commands below on
-      # 127.0.0.1 and ::1 as well, the default ones and clients and serverstats.
+      # The diagnostic ntp-clients runs chronyc in a sandbox with a read-only /run, where chronyc
+      # cannot create the socket it needs to talk to chronyd's own. So chronyd also has to answer
+      # these commands on 127.0.0.1 and ::1. They are the default ones plus clients and serverstats.
       opencommands activity manual rtcdata smoothing sourcename sources sourcestats tracking clients serverstats
     '';
 
     chalkos.outputs.chrony-server = {
-      # The VRFs and the Networks tell whether a listen address is the default VRF's.
+      # The VRFs and Networks show whether a listen address is in the default VRF.
       inputs = lib.attrNames kinds ++ [
         "VRF"
         "Network"
       ];
       render = "${lib.getExe chalkos-router} render chrony-server";
-      # chronyd -p parses the directives of the files in the confdir, but takes any subnet of
-      # allow, so the check also refuses a line of a form the renderer does not write.
+      # chronyd -p parses the files in the confdir but accepts any subnet in allow. The check
+      # therefore also refuses lines that the renderer would not write.
       check = chalkosLib.check.run [
         (lib.getExe chalkos-router)
         "check"
@@ -56,18 +56,19 @@ in
     };
     # The firewall opens the time server's port.
     chalkos.outputs.router-nftables.inputs = lib.attrNames kinds;
-    # chronyd reads its config when it starts. A new port is open before chrony answers on it.
+    # chronyd only reads its config when it starts. A new port must be open before chrony answers on
+    # it.
     chalkos.effects.chrony-server = {
       outputs = [ "chrony-server" ];
       restart = [ "chronyd.service" ];
       after = [ "router-nftables" ];
     };
 
-    # The clients that chrony answered lately, and how many requests it served and dropped.
+    # The clients that chrony answered recently, and how many requests it served and dropped.
     chalkos.diagnostics.ntp-clients = {
       description = "The NTP clients the router's time server answered, as chronyc -n clients prints them, and its counts of requests, as chronyc serverstats prints them.";
-      # chalkos-router runs chronyc -h 127.0.0.1,::1 -n clients, prints an empty line, and runs
-      # chronyc serverstats, whose failure it takes.
+      # Runs chronyc -h 127.0.0.1,::1 -n clients, prints an empty line and runs chronyc serverstats.
+      # A failure of the second command is ignored.
       command = [
         (lib.getExe chalkos-router)
         "diag"
@@ -78,7 +79,8 @@ in
       timeout = "10s";
     };
 
-    # The TimeServer kind's rules, and the renderer's refusal of a listen address of a VRF.
+    # Tests the TimeServer kind's rules and the renderer's refusal of a listen address in another
+    # VRF.
     chalkos.tests.time-server-refused = {
       node = "r1";
       config = ./tests/refused.yaml;

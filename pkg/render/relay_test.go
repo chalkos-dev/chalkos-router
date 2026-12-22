@@ -9,12 +9,13 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/derive/derivetest"
 )
 
-// Each VRF's relays render a dnsmasq relay of their own, dnsmasq-relay-<vrf>.conf apart from the
-// default VRF's dnsmasq-relay.conf, which relays on its links alone, each family to its servers
-// from the router's first address of the family on the link, a global one for IPv6, with
-// bind-dynamic, so that relays of one family in the default VRF and in another bind beside each
-// other. A family relays in a VRF beside another VRF's server of the family, and beside a server
-// of the other family in any VRF.
+// Each VRF's relays render their own dnsmasq config, dnsmasq-relay.conf for the default VRF and
+// dnsmasq-relay-<vrf>.conf for others. A relay only runs on its own links. It forwards each family
+// to its servers from the router's first address of that family on the link, which must be a global
+// one for IPv6. bind-dynamic allows relays of the same family in several VRFs.
+//
+// A VRF can relay a family that another VRF serves itself, and any VRF can relay one family and
+// serve the other.
 func TestRelayPerVRF(t *testing.T) {
 	relay := func(name, links, servers string) any {
 		return derivetest.RouterDoc(t, "DHCPRelay", name, `{"interfaces": `+links+`, "servers": `+servers+`}`)
@@ -48,14 +49,14 @@ func TestRelayPerVRF(t *testing.T) {
 	}
 }
 
-// The firewall opens DHCPv6 from link-local addresses on an IPv6 subnet's link, DHCPv4 and DHCPv6
-// on a relay's links by the families of its servers, each in the links' VRF, and nothing for an
-// IPv4 subnet, whose server reads ahead of the firewall.
+// The firewall opens DHCPv6 from link-local addresses on an IPv6 subnet's link. On a relay's links,
+// it opens DHCPv4 and DHCPv6 depending on the families of its servers. Each opening is in the VRF
+// of the links. An IPv4 subnet needs none, because its server receives packets before the firewall.
 func TestDHCPOpenings(t *testing.T) {
 	relay := func(name, links, servers string) any {
 		return derivetest.RouterDoc(t, "DHCPRelay", name, `{"interfaces": `+links+`, "servers": `+servers+`}`)
 	}
-	// openings are the lines of the ruleset of docs that open DHCP.
+	// openings returns the lines that open DHCP in the ruleset for docs.
 	openings := func(docs map[string][]any) []string {
 		ruleset, err := unitFiles(t, []string{"router-nftables", "50000"}, docs)
 		if err != nil {
@@ -70,7 +71,7 @@ func TestDHCPOpenings(t *testing.T) {
 		return got
 	}
 	got := openings(derivetest.RelayDocs(t,
-		// As chalkd gives documents, by name.
+		// Sorted by name, like the documents from chalkd.
 		[]any{relay("guests", `["lan2"]`, `["198.51.100.53", "2001:db8:ff::53"]`), relay("office", `["lan1"]`, `["198.51.100.53"]`)},
 		derivetest.SubnetDoc(t, "dmz6", `{"interfaces": ["lan4"], "subnet": "2001:db8:4::/64"}`),
 	))
@@ -86,7 +87,7 @@ func TestDHCPOpenings(t *testing.T) {
 	if got := openings(derivetest.KeaDocs(t, derivetest.SubnetDoc(t, "office", `{"interfaces": ["lan0"], "subnet": "192.0.2.0/24"}`))); len(got) > 0 {
 		t.Errorf("an IPv4 subnet opens %q", got)
 	}
-	// The schema takes no glob, which the opening would write into the ruleset.
+	// The schema does not allow a glob here, because the opening would write it into the ruleset.
 	refused(t, []string{"router-nftables", "50000"}, derivetest.RelayDocs(t, []any{relay("office", `["lan*"]`, `["198.51.100.53"]`)}),
 		`internal error: DHCPRelay office: interfaces: "lan*" is no interface name`)
 }

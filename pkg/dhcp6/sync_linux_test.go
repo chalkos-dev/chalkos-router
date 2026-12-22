@@ -19,20 +19,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// syncDirs are the directories of a run of Sync: the output kea's and the records'.
+// syncDirs has the directories for a run of Sync: that of the output kea and that of the records.
 type syncDirs struct {
 	keaDir, recordDir string
 	routed            []installed
 }
 
-// syncer is a run of Sync over empty directories, with the kernel's routes routed, and the runner
-// that records its commands.
+// syncer prepares a run of Sync with empty directories. The kernel has the routes in routed, and
+// the returned runner records the commands.
 func syncer(t *testing.T, routed ...installed) (*syncDirs, *tooltest.Runner) {
 	t.Helper()
 	return &syncDirs{keaDir: t.TempDir(), recordDir: t.TempDir(), routed: routed}, &tooltest.Runner{}
 }
 
-// sync runs Sync at now with the runner r.
+// sync runs Sync at the time now with the runner r.
 func (s *syncDirs) sync(r *tooltest.Runner, now time.Time) error {
 	data, err := json.Marshal(append([]installed{}, s.routed...))
 	if err != nil {
@@ -53,7 +53,7 @@ func changes(r *tooltest.Runner) []string {
 	return lines
 }
 
-// Sync routes the recorded delegated prefixes and removes stale dhcp-pd routes alone.
+// Sync routes the recorded prefixes and only removes outdated dhcp-pd routes.
 func TestSync(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	routed := []installed{
@@ -90,7 +90,8 @@ func TestSync(t *testing.T) {
 	}
 }
 
-// A route ip does not add, as on a link that is down, leaves the others routed and fails no run.
+// If ip cannot add a route, for example on a link that is down, the others are still added and the
+// run succeeds.
 func TestSyncOfALinkDown(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	s, r := syncer(t)
@@ -110,9 +111,9 @@ func TestSyncOfALinkDown(t *testing.T) {
 	}
 }
 
-// Without the output kea, as in maintenance mode, a run removes no route: the kernel removes the
-// routes when their leases end. With the output but no DHCPv6 config, as once a config drops
-// the IPv6 subnets, it removes them.
+// Without the output kea, as in maintenance mode, a run removes no routes; the kernel removes them
+// when their leases end. If the output exists but has no DHCPv6 config, for example after the IPv6
+// subnets were removed, the run removes the routes.
 func TestSyncWithoutConfigs(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	routed := installed{Destination: "2001:db8:100::/56", Table: "500", Gateway: "fe80::1", Link: "cust0"}
@@ -154,9 +155,10 @@ func TestSyncReplacesMultipath(t *testing.T) {
 	}
 }
 
-// Input a run cannot read whole removes no route: a keaDir that is no directory fails the run, and
-// a config that goes during the run or a record it cannot read leaves every route in place. An
-// empty directory of records and a record that is no record are read whole and remove the route.
+// A run with incomplete input removes no routes. If keaDir is not a directory, the run fails. If a
+// config disappears during the run or a record cannot be read, every route stays. An empty
+// directory of records and a file that is not a record do not make the input incomplete, so the
+// route is removed.
 func TestSyncOfIncompleteInput(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	later := strconv.FormatInt(now.Unix()+600, 10)

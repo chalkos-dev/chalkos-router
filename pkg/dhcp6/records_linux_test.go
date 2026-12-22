@@ -15,8 +15,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The ranges of delegated prefixes of a DHCPv6 config of the output kea are its subnets' pd-pools,
-// each with the subnet's link and the server's VRF.
+// ParseKea6Pools returns the pd-pools of a DHCPv6 config's subnets, each with the subnet's link and
+// the server's VRF.
 func TestParseKea6Pools(t *testing.T) {
 	got, err := ParseKea6Pools("access", []byte(`{"Dhcp6": {"subnet6": [
 		{"interface": "lan0", "subnet": "2001:db8:1::/64"},
@@ -35,14 +35,14 @@ func TestParseKea6Pools(t *testing.T) {
 	}
 }
 
-// pdPools are the pools of the tests of records: /56s of 2001:db8:100::/40 on cust0 in the VRF
-// access and on cust_x in the default VRF.
+// pdPools are the pools for the tests of records. They delegate /56s from 2001:db8:100::/40, on
+// cust0 in the VRF access and on cust_x in the default VRF.
 var pdPools = []PDPool{
 	{VRF: "access", Link: "cust0", Range: netip.MustParsePrefix("2001:db8:100::/40"), Length: 56},
 	{VRF: "default", Link: "cust_x", Range: netip.MustParsePrefix("2001:db8:100::/40"), Length: 56},
 }
 
-// writeRecords writes the records of content into dir.
+// writeRecords writes the records to dir, by name.
 func writeRecords(t *testing.T, dir string, records map[string]string) {
 	t.Helper()
 	for name, content := range records {
@@ -52,8 +52,8 @@ func writeRecords(t *testing.T, dir string, records map[string]string) {
 	}
 }
 
-// Live records that a pool delegates on their link to a link-local address are routes; other
-// records and the hook's dot files are none, and no file is removed.
+// A live record becomes a route if a pool delegates its prefix on its link and its address is
+// link-local. Other records and the hook's dot files are ignored. No file is removed.
 func TestReadPDRecords(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Unix(1_800_000_000, 0)
@@ -90,9 +90,9 @@ func TestReadPDRecords(t *testing.T) {
 	}
 }
 
-// The user kea writes the records, so a record is a route only as a regular file of
-// maxPDRecordSize bytes at most: a link to a record, a FIFO, which no one writes, and a longer
-// file are none, and none of them blocks the read.
+// The user kea can write anything to the directory, so only a regular file of at most
+// maxPDRecordSize bytes counts as a record. A link to a record, a FIFO without a writer and a
+// longer file are ignored, and none of them blocks the read.
 func TestReadPDRecordsOfOtherFiles(t *testing.T) {
 	dir, elsewhere := t.TempDir(), t.TempDir()
 	now := time.Unix(1_800_000_000, 0)
@@ -125,7 +125,7 @@ func TestReadPDRecordsOfOtherFiles(t *testing.T) {
 	}
 }
 
-// A directory of records that is a link, or that every user may write, is refused.
+// The records' directory is refused if it is a link or if every user can write to it.
 func TestReadPDRecordsOfOtherDirectories(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	real := t.TempDir()
@@ -145,8 +145,8 @@ func TestReadPDRecordsOfOtherDirectories(t *testing.T) {
 	}
 }
 
-// ReadPDRecords routes MaxPDRecords records that have not ended at most, and says that there
-// were more; records that ended, which the hook may have missed, do not count.
+// ReadPDRecords returns at most MaxPDRecords live records and reports if there are more. Ended
+// records, which the hook may have failed to remove, do not count.
 func TestReadPDRecordsLimit(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	pools := []PDPool{{VRF: "access", Link: "cust0", Range: netip.MustParsePrefix("2001:db8:100::/40"), Length: 64}}
@@ -171,8 +171,8 @@ func TestReadPDRecordsLimit(t *testing.T) {
 	}
 }
 
-// A route ends with its record, and at the latest when a lease of its pool would, should a record
-// last longer.
+// A route ends with its record. If the record lasts longer than a lease of its pool can, the route
+// ends when such a lease would.
 func TestReadPDRecordsValid(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Unix(1_800_000_000, 0)
@@ -187,9 +187,9 @@ func TestReadPDRecordsValid(t *testing.T) {
 	}
 }
 
-// A record ReadPDRecords cannot read makes the records incomplete: it returns the routes of the
-// others with ErrUnreadPDRecords. Another file it cannot open, as a FIFO or a directory, is no
-// record and leaves them complete.
+// If a record cannot be read, ReadPDRecords returns the routes of the others with
+// ErrUnreadPDRecords. Files that are not records, such as a FIFO or a directory, do not cause this
+// error.
 func TestReadPDRecordsUnread(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads every file")

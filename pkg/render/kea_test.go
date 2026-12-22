@@ -13,13 +13,12 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/keaconf"
 )
 
-// testPDHook is the program the tests' DHCPv6 servers record delegated prefixes with.
+// testPDHook is the program with which the tests' DHCPv6 servers record delegated prefixes.
 const testPDHook = "/run/current-system/sw/bin/chalkos-router-dhcp6-pd"
 
-// The renderer guards, with an internal error, values that Kea's check passes and that would
-// panic the renderer or that Kea's option data would read as more values. The validator router
-// refuses what spans documents, the rules the rest of what a subnet says wrong, and Kea's check
-// what it cannot load.
+// Values that pass Kea's check but would make the renderer panic or be read by Kea's option data as
+// several values are internal errors. The validator router refuses errors that span documents, the
+// rules refuse other errors of a subnet, and Kea's check refuses what Kea cannot load.
 func TestKeaRefusals(t *testing.T) {
 	office := func(more string) any {
 		return derivetest.SubnetDoc(t, "office", `{"interfaces": ["lan0"], "subnet": "192.0.2.0/24"`+more+`}`)
@@ -41,10 +40,9 @@ func TestKeaRefusals(t *testing.T) {
 	}
 }
 
-// Each VRF's subnets render a server of their own, kea-dhcp4-<vrf>.json with its control socket
-// and lease file, apart from the default VRF's kea-dhcp4.json, so one range serves in two VRFs.
-// A server answers on the links its subnets name, and a subnet is Kea's number of its first
-// address.
+// Each VRF's subnets render their own server, kea-dhcp4-<vrf>.json, with its own control socket and
+// lease file. It is separate from the default VRF's kea-dhcp4.json, so two VRFs can use the same
+// range. A server answers on its subnets' links. A subnet's number in Kea is its first address.
 func TestKeaPerVRF(t *testing.T) {
 	files, err := unitFiles(t, []string{"kea", testPDHook}, derivetest.KeaDocs(t,
 		derivetest.SubnetDoc(t, "office", `{"interfaces": ["lan1", "lan0"], "subnet": "192.0.2.0/24", "pools": [{"first": "192.0.2.100", "last": "192.0.2.199"}]}`),
@@ -72,9 +70,10 @@ func TestKeaPerVRF(t *testing.T) {
 	}
 }
 
-// A subnet's boot files become client classes that the subnet evaluates once Kea chose it: iPXE
-// first, then UEFI and BIOS, which leave iPXE's clients alone only when an iPXE file exists. BIOS
-// and UEFI files take the boot server as next server; an iPXE script of an HTTP URL needs none.
+// A subnet's boot files become client classes that Kea evaluates after it has chosen the subnet.
+// iPXE comes first, then UEFI and BIOS. The last two only exclude iPXE's clients if there is an
+// iPXE file. BIOS and UEFI files use the boot server as next server. An iPXE script with an HTTP
+// URL needs none.
 func TestKeaBootClasses(t *testing.T) {
 	render := func(boot string) string {
 		t.Helper()
@@ -119,9 +118,9 @@ func decodeKea(t *testing.T, data string) keaconf.Config {
 	return c
 }
 
-// A server of a VRF whose virtual router has dhcp gets a gate beside its config that names the
-// virtual router's devices, so it runs on the master alone; a server of another VRF gets none. Two
-// virtual routers with dhcp in one VRF are refused.
+// If a virtual router in a VRF has dhcp, the VRF's servers get a gate next to their configs. It
+// contains the virtual router's device, so that they only run on the master. A server in another
+// VRF gets none. Two virtual routers with dhcp in one VRF are refused.
 func TestKeaGate(t *testing.T) {
 	vrrp := func(name, link string, vrid int, addresses string) any {
 		return derivetest.RouterDoc(t, "VRRP", name, `{"interface": "`+link+`", "vrid": `+strconv.Itoa(vrid)+`, "priority": 100, "preempt": true, "dhcp": true, "advertisementIntervalMs": 1000, "addresses": [`+addresses+`]}`)
@@ -145,8 +144,8 @@ func TestKeaGate(t *testing.T) {
 	refused(t, []string{"kea", testPDHook}, docs, "VRRP lan runs the DHCP servers of VRF default on its master already; give dhcp to one virtual router of a VRF")
 }
 
-// A server's gate names the virtual router's device of the server's family, or the other's when
-// the virtual router holds addresses of one family alone.
+// A server's gate contains the virtual router's device for the server's family, or the other
+// family's device if the virtual router only has addresses of that family.
 func TestKeaGateDevice(t *testing.T) {
 	both := derive.VRRPRouter{Devices: []derive.VRRPDevice{{Name: "vrrp4-1", Family: derive.IPv4}, {Name: "vrrp6-1", Family: derive.IPv6}}}
 	v6 := derive.VRRPRouter{Devices: []derive.VRRPDevice{{Name: "vrrp6-2", Family: derive.IPv6}}}

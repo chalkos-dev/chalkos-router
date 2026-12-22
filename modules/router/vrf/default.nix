@@ -1,9 +1,11 @@
-# VRFs on router images: the output networkd renders the VRF documents beside networkd's own, with
-# chalkos-router render networkd, which hands them to chalkos's networkd renderer: a VRF device's
-# units and VRF= on its members' Networks. networkd creates a VRF on reload but neither changes an
-# existing VRF's table nor removes a VRF whose unit went, so router-vrf removes those before
-# networkd creates them anew with their members. networkd keeps a WireGuard device whose unit went
-# too, with its keys and peers, so router-vrf removes those as well.
+# VRFs on router images. chalkos-router render networkd renders the VRF documents and passes them to
+# chalkos's networkd renderer. The result is a unit per VRF device and VRF= in the Networks of its
+# links.
+#
+# On reload, networkd creates new VRFs but does not change the table of an existing one or remove
+# one without a unit. router-vrf therefore removes such VRFs first, and networkd creates changed
+# ones anew. networkd also keeps a WireGuard device without a unit, with its keys and peers, so
+# router-vrf removes those too.
 {
   chalkos-router,
   chalkosLib,
@@ -16,18 +18,15 @@
 }:
 let
   kinds = import ./kinds.nix { inherit chalkosLib lib routerTypes; };
-  # The directories networkd reads its .netdev units from, in its order, the output networkd's
-  # among them.
+  # The directories from which networkd reads .netdev units, in networkd's order.
   netdevDirs = [
     "/etc/systemd/network"
     config.chalkos.outputs.networkd.dir
     "/usr/local/lib/systemd/network"
     "/usr/lib/systemd/network"
   ];
-  # Removes each kernel VRF no .netdev declares with its table, after flushing the unreachable
-  # defaults networkd put in the table, and each WireGuard device no .netdev declares.
-  # The VRF example with the strict reverse-path filter in its Router, in place of the default
-  # loose one: the config of the test router-vrf-strict.
+  # The VRF example with the strict reverse-path filter, for the test router-vrf-strict. The example
+  # itself uses the default, loose.
   vrfStrict =
     let
       vrf = builtins.readFile ../../../examples/vrf.yaml;
@@ -38,6 +37,8 @@ let
     pkgs.writeText "vrf-strict.yaml" (
       lib.replaceStrings [ management ] [ "${management}  rpFilter: strict\n" ] vrf
     );
+  # Removes the kernel VRFs that no .netdev declares with their table, and the WireGuard devices,
+  # virtual routers' devices and Shapers' IFB devices that no .netdev declares.
   prune = lib.escapeShellArgs (
     [
       (lib.getExe chalkos-router)
@@ -50,13 +51,12 @@ in
 {
   chalkos.kinds = kinds;
 
-  # The output is networkd's, whose directory networkd reads; the router flavor renders it with
-  # the VRF documents.
+  # The router flavor renders networkd's output, so that it can include the VRF documents.
   chalkos.outputs.networkd = {
     inputs = lib.attrNames kinds;
     render = "${lib.getExe chalkos-router} render networkd ${config.system.build.chalkosNetworkdSchemas}";
   };
-  # The firewall and FRR read the VRFs, and the firewall the links each holds.
+  # The firewall needs the VRFs and their links, and FRR needs the VRFs.
   chalkos.outputs.router-nftables.inputs = [
     "VRF"
     "Network"
@@ -64,23 +64,24 @@ in
   chalkos.outputs.frr = lib.mkIf config.chalkos.router.bgp.enable { inputs = [ "VRF" ]; };
   chalkos.effects.vrf = chalkosLib.reloadOn { outputs = [ "networkd" ]; } [ "router-vrf.service" ];
 
-  # Both effects fire on the networkd output. Order the cleanup before networkd reloads,
-  # including when recovery requires restarting the failed cleanup unit.
+  # Both effects run when the networkd output changes. The cleanup must run before networkd reloads,
+  # also when a recovery restarts the failed cleanup unit.
   chalkos.effects.networkd.after = [ "vrf" ];
 
-  # The VRF example under the strict reverse-path filter, whose ruleset accepts the neighbour
-  # discovery of link-local sources on the VRFs' devices before the fib check.
-  # A case of the VRF kind's schema or rules per document of tests/refusals.json; an import, as
-  # the tests below set chalkos.tests by attribute.
+  # Each document in tests/refusals.json is one case. This is an import because the tests below set
+  # attributes of chalkos.tests.
   imports = [ { chalkos.tests = refusalTests "vrf" ./tests/refusals.json; } ];
 
+  # With the strict reverse-path filter, the ruleset must accept neighbour discovery from link-local
+  # sources on the VRFs' devices before the fib check.
   chalkos.tests.router-vrf-strict = {
     node = "r1";
     config = vrfStrict;
     outputs.router-nftables = ../tests/vrf-strict/router-nftables;
   };
 
-  # The VRF kinds' rules, and the model's refusal of a VRF's interface no Network reaches.
+  # Tests the rules of the VRF kinds. vrf-unmatched tests that the model refuses a VRF's interface
+  # without a matching Network.
   chalkos.tests.vrf-refused = {
     node = "r1";
     config = ./tests/refused.yaml;
@@ -108,7 +109,7 @@ in
     ];
   };
 
-  # The same ordering applies at boot.
+  # At boot, the cleanup must also run before networkd.
   systemd.services.router-vrf = {
     description = "Remove the VRFs, WireGuard devices and virtual routers' devices the config no longer declares";
     after = [ "chalkos-config.service" ];

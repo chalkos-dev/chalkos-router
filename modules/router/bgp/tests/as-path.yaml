@@ -1,4 +1,4 @@
-# A RoutingPolicy whose AS path bgpd does not compile, which the schema and rules take.
+# A RoutingPolicy with an AS path that passes the schema and rules but that bgpd cannot compile.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: BGP
 metadata: {name: bgp}

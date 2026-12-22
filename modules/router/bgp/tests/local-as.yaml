@@ -1,4 +1,4 @@
-# Peers shown another AS than the instance's: one of a number, one of any external AS.
+# Two peers with a localAS. One has a numeric remoteAS, the other accepts any external AS.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: BGP
 metadata: {name: bgp}

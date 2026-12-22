@@ -14,21 +14,25 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// ConntrackdFile is the config file the output conntrackd renders.
+// ConntrackdFile is the name of the config file that the output conntrackd renders.
 const ConntrackdFile = "conntrackd.conf"
 
-// conntrackdPort is the UDP port conntrackd synchronises over, which the firewall opens on the
-// link from the other router.
+// conntrackdPort is the UDP port over which conntrackd synchronises. The firewall opens it on the
+// link for the other router.
 const conntrackdPort = "3780"
 
-// Conntrackd writes conntrackd's config of the ConntrackSync document to out/conntrackd.conf:
-// FTFW over UDP on the link, from the link's address in the other router's network to the other
-// router, which writes the connections into its kernel's table at once, as nothing tells it when it
-// takes them over, and asks for the other's whole table when it starts. The connections whose
-// original or reply source is one of the router's static or virtual addresses, a link-local, a
-// multicast or the broadcast address stay out, as no other router takes them over or each router
-// tracks them itself; those of an address from DHCP or router advertisements go along. Without a
-// ConntrackSync it writes nothing.
+// Conntrackd writes conntrackd's config for the ConntrackSync document to out/conntrackd.conf.
+// Without a ConntrackSync it writes nothing.
+//
+// conntrackd uses FTFW over UDP on the link, from the router's address in the other router's
+// network to the other router. It writes the connections to the kernel's table immediately, because
+// it is not told when the router takes them over. When it starts, it asks for the other router's
+// whole table.
+//
+// Connections are left out if their original or reply source is one of the router's static or
+// virtual addresses, or a link-local, multicast or broadcast address. No other router takes these
+// over, or each router tracks them itself. Connections of an address from DHCP or router
+// advertisements are included.
 func Conntrackd(in derive.Input, out string) error {
 	d, err := derive.Build(in)
 	if err != nil {
@@ -68,12 +72,18 @@ func Conntrackd(in derive.Input, out string) error {
 	return os.WriteFile(filepath.Join(out, ConntrackdFile), []byte(b.String()), 0o644)
 }
 
-// syncAddress is the router's address on the ConntrackSync's link in the other router's network,
-// from its link's Network, or from the WireGuard of the link's name. It refuses a link whose name conntrackd reads as another word, a link of
-// a VRF, a link no Network picks or whose Network's other [Match] keys may not match it, one whose
-// Network gives it no such address or more than one, which the kernel may send from, and a peer of
-// a network's or broadcast address. It guards a link that is no interface name, which the config
-// writes unquoted.
+// syncAddress returns the router's address on the ConntrackSync's link in the other router's
+// network. It comes from the link's Network, or from the WireGuard with the link's name.
+// syncAddress refuses:
+//
+//   - a link whose name conntrackd reads as another word,
+//   - a link in a VRF,
+//   - a link that no Network matches, or whose Network's other [Match] keys may not match it,
+//   - a link whose Network gives it no address in that network, or several, because the kernel may
+//     send from any of them,
+//   - a peer that is a network's or broadcast address.
+//
+// An invalid interface name is an internal error, because the config contains it unquoted.
 func syncAddress(d derive.Model, s derive.Named[derive.ConntrackSyncSpec]) (netip.Addr, error) {
 	link, peer := s.Spec.Interface, s.Spec.Peer
 	if !derive.PlainInterface.MatchString(link) {
@@ -89,7 +99,8 @@ func syncAddress(d derive.Model, s derive.Named[derive.ConntrackSyncSpec]) (neti
 	if vrf != derive.DefaultVRF {
 		return netip.Addr{}, refusals.Errorf("ConntrackSync", s.Name, "spec.interface", "%s is a link of VRF %s, while conntrackd synchronises in the default VRF; give a link of the default VRF", link, vrf)
 	}
-	// A WireGuard's addresses are its own; a link's come from the Network networkd picks for it.
+	// A WireGuard has its own addresses. Those of other links come from the Network that networkd
+	// uses.
 	var given, where string
 	var addresses []netip.Prefix
 	if i := slices.IndexFunc(d.WireGuards, func(w derive.Named[derive.WireGuardSpec]) bool { return w.Name == link }); i >= 0 {
@@ -130,8 +141,8 @@ func syncAddress(d derive.Model, s derive.Named[derive.ConntrackSyncSpec]) (neti
 	return own[0].Addr(), nil
 }
 
-// hostOf reports whether a is a host's address of the network p: neither an IPv4 network's
-// address nor its broadcast address, which a network of 31 or 32 bits has none of.
+// hostOf reports whether a is a host address in the network p, so neither the network's address nor
+// its broadcast address in IPv4. Networks of 31 or 32 bits have neither.
 func hostOf(p netip.Prefix, a netip.Addr) bool {
 	if !a.Is4() || p.Bits() >= 31 {
 		return true
@@ -144,9 +155,10 @@ func hostOf(p netip.Prefix, a netip.Addr) bool {
 	return v != base && v != base|host
 }
 
-// ignoredRanges are the sources conntrackd leaves out besides the router's own addresses: IPv6
-// link-local ones, such as OSPFv3's, VRRP's and BGP's unnumbered sessions, and multicast and
-// IPv4 broadcast, whose flows each router of a link sees and tracks itself, as DHCP's.
+// ignoredRanges are the sources that conntrackd leaves out besides the router's own addresses. IPv6
+// link-local addresses are used by OSPFv3, VRRP and BGP's unnumbered sessions. Multicast and IPv4
+// broadcast are used by protocols such as DHCP. Each router on a link sees and tracks these flows
+// itself.
 var ignoredRanges = []netip.Prefix{
 	netip.MustParsePrefix("224.0.0.0/4"),
 	netip.MustParsePrefix("255.255.255.255/32"),
@@ -154,9 +166,9 @@ var ignoredRanges = []netip.Prefix{
 	netip.MustParsePrefix("ff00::/8"),
 }
 
-// ignored are the sources whose connections conntrackd leaves out, sorted, once each: the loopback
-// addresses, the static addresses of the router's links and WireGuards, the virtual routers'
-// addresses, which only the master holds, and ignoredRanges.
+// ignored returns the sources whose connections conntrackd leaves out, sorted and without
+// duplicates: the loopback addresses, the static addresses of the router's links and WireGuards,
+// the virtual routers' addresses, which only the master has, and ignoredRanges.
 func ignored(d derive.Model) []netip.Prefix {
 	out := append([]netip.Prefix{netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("::1/128")}, ignoredRanges...)
 	for _, a := range d.Addresses {
@@ -181,16 +193,16 @@ func ignored(d derive.Model) []netip.Prefix {
 	return slices.Compact(out)
 }
 
-// conntrackdWord matches a name of conntrackd's grammar: a letter, then letters, digits, '.', '-'
-// and '_'.
+// conntrackdWord matches a name in conntrackd's grammar: a letter, followed by letters, digits,
+// '.', '-' and '_'.
 var conntrackdWord = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
 
-// conntrackdHex matches what conntrackd's lexer reads as an IPv6 address before a name, its rule
-// coming first: one to four hex digits.
+// conntrackdHex matches a word of one to four hex digits. conntrackd's lexer reads it as an IPv6
+// address, because that rule comes before the one for names.
 var conntrackdHex = regexp.MustCompile(`^[0-9A-Fa-f]{1,4}$`)
 
-// conntrackdKeywords are the words of conntrackd 1.4's lexer (read_config_lex.l) that it reads as
-// no name: its keywords, and the values it reads in any case.
+// conntrackdKeywords are the words that the lexer of conntrackd 1.4 (read_config_lex.l) does not
+// read as names.
 var conntrackdKeywords = strings.Fields(`UNIX IPv4_address IPv6_address IPv4_Destination_Address
 	IPv6_Destination_Address IPv4_interface IPv6_interface Interface Multicast UDP TCP HashSize
 	RefreshTime CacheTimeout CommitTimeout HashLimit Path Backlog Group Port LogFile Syslog LockFile
@@ -203,7 +215,7 @@ var conntrackdKeywords = strings.Fields(`UNIX IPv4_address IPv6_address IPv4_Des
 	TCPWindowTracking ExpectationSync ErrorQueueLength Helper QueueNum QueueLen Policy ExpectMax
 	ExpectTimeout Systemd StartupResync Setup`)
 
-// conntrackdValues are the words conntrackd's lexer reads as values, whatever their case.
+// conntrackdValues are the words that conntrackd's lexer reads as values in upper or lower case.
 var conntrackdValues = []string{"on", "off", "yes", "no", "persistent", "nack", "alarm", "ftfw", "notrack"}
 
 // conntrackdName reports whether conntrackd's config reads the link's name as a name.

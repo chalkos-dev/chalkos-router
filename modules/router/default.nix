@@ -1,11 +1,16 @@
-# The router flavor: an image that imports this module forwards IPv4 and IPv6 packets between the
-# node's interfaces and accepts the kinds of router.chalkos.dev. Each part is a file or directory
-# below; sysctl.nix renders the Router's kernel settings, firewall/ the zone firewall, bgp/ BGP
-# with FRR of ../frr, ospf/ OSPF and vrrp/ VRRP with the same FRR, vrf/ and policy-routing/ VRFs
-# and policy routing, resolver/ the DNS resolvers, nat64/ NAT64, dhcp/ the DHCP servers,
-# dhcp-relay/ the DHCP relays, ntp/ the time server, wireguard/ WireGuard, conntrack-sync/ the
-# synchronisation of the connection tracking, shaper/ CAKE on uplinks, and diagnostics.nix adds
-# the router's diagnostics.
+# The router flavor. An image that imports this module forwards IPv4 and IPv6 between the node's
+# interfaces and accepts the kinds of router.chalkos.dev. The parts are:
+#
+# - sysctl.nix: the Router's kernel settings
+# - firewall/: the zone firewall
+# - bgp/, ospf/ and vrrp/: routing protocols, run by the FRR of ../frr
+# - vrf/ and policy-routing/: VRFs and policy routing
+# - resolver/, dhcp/, dhcp-relay/ and ntp/: the DNS resolvers, DHCP servers, DHCP relays and time
+#   server
+# - nat64/ and wireguard/: NAT64 and WireGuard
+# - conntrack-sync/: synchronisation of the connection tracking
+# - shaper/: CAKE on uplinks
+# - diagnostics.nix: the router's diagnostics
 {
   chalkosLib,
   config,
@@ -14,12 +19,12 @@
   ...
 }:
 let
-  # chalkos-router's programs, built from the image's own nixpkgs, so an image of another
-  # architecture gets binaries of its own.
+  # Built from the image's own nixpkgs, so that an image of another architecture gets matching
+  # binaries.
   chalkos-router = pkgs.callPackage ../../nix/packages/chalkos-router.nix { };
-  # The option types and CEL the router kinds share.
+  # The option types and CEL expressions that the router kinds share.
   routerTypes = import ./types.nix { inherit chalkosLib lib; };
-  # The outputs of the flavor, which the examples' tests compare with golden files.
+  # The flavor's outputs. The examples' tests compare them with golden files.
   outputs = [
     "router-sysctl"
     "router-nftables"
@@ -60,7 +65,7 @@ in
 
   _module.args = {
     inherit chalkos-router routerTypes;
-    # The image tests of each feature's refusal cases, from its tests/refusals.json.
+    # Builds image tests from a feature's tests/refusals.json.
     refusalTests = import ./refusal-tests.nix { inherit lib pkgs; };
   };
 
@@ -68,9 +73,9 @@ in
   chalkos.forwarding.enable = true;
   chalkos.kinds = import ./kinds.nix { inherit chalkosLib lib routerTypes; };
 
-  # The examples' tests run as the node r1 and compare each output with the golden files of
-  # tests/<example>/<output>, or with no file where that directory is missing, as git keeps no
-  # empty one.
+  # The examples' tests run as the node r1. They compare each output with the golden files in
+  # tests/<example>/<output>. If that directory is missing, the output must be empty, because git
+  # does not keep empty directories.
   chalkos.tests =
     lib.mapAttrs (
       name: t:
@@ -89,8 +94,7 @@ in
         );
       }
     ) (chalkosLib.exampleTests "router" ../../examples)
-    # The configs of the router-lab template's router and client and of the home lab's router,
-    # which the image accepts.
+    # The image must accept the configs of the router-lab template and of the home lab's router.
     // {
       template-router-lab = {
         node = "router";

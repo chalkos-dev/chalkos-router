@@ -13,7 +13,8 @@ import (
 	frrrender "github.com/chalkos-dev/chalkos-router/pkg/frr/render"
 )
 
-// bgpSpec is a BGP document's spec of AS 64512 with the kind's defaults and the networks given.
+// bgpSpec returns the spec of a BGP document with AS 64512, the kind's defaults and the given
+// networks.
 func bgpSpec(networks string) string {
 	return `{"asn": 64512, "routerID": "192.0.2.1", "multipath": {"ebgp": 1, "ibgp": 1, "asPathRelax": false},
 		"bfd": {"receiveMs": 300, "transmitMs": 300, "multiplier": 3}, "gracefulRestart": false, "networks": [` + networks + `]}`
@@ -33,7 +34,7 @@ func renderFRR(t *testing.T, byKind map[string]map[string]string) (string, error
 	return string(b), nil
 }
 
-// Without a BGP document the node runs no BGP: frr.conf holds the header alone.
+// Without a BGP document the node does not run BGP, and frr.conf only has the header.
 func TestFRRWithoutBGP(t *testing.T) {
 	got, err := renderFRR(t, nil)
 	if err != nil {
@@ -44,7 +45,7 @@ func TestFRRWithoutBGP(t *testing.T) {
 	}
 }
 
-// A network of the default route announces it as any other.
+// A default route in networks is announced like any other network.
 func TestFRRDefaultRouteNetwork(t *testing.T) {
 	got, err := renderFRR(t, map[string]map[string]string{"BGP": {"bgp": bgpSpec(`{"prefix": "0.0.0.0/0"}, {"prefix": "::/0"}`)}})
 	if err != nil {
@@ -57,11 +58,11 @@ func TestFRRDefaultRouteNetwork(t *testing.T) {
 	}
 }
 
-// A peer family's defaultOriginateWhen sends the default route through the route-map do-<list>,
-// one per list, and the instance redistributes the kernel's routes and the links' prefixes of the
-// family that its peers' lists match, through track-default-<family>: blackhole routes never, the
-// others with no-advertise and the tracked large community. A family that tracks nothing renders
-// as without defaultOriginateWhen.
+// defaultOriginateWhen of a peer's family sends the default route through the route-map do-<list>,
+// one per list. The instance redistributes the kernel's routes and the links' prefixes of the
+// family that match its peers' lists, through track-default-<family>. Blackhole routes are left
+// out, and the others get no-advertise and the tracked large community. A family that tracks
+// nothing is rendered as without defaultOriginateWhen.
 func TestFRRDefaultOriginateWhen(t *testing.T) {
 	list := func(prefix string) string {
 		return `{"family": "ipv6", "entries": [{"prefix": "` + prefix + `", "action": "permit"}]}`
@@ -88,7 +89,7 @@ func TestFRRDefaultOriginateWhen(t *testing.T) {
 			"route-map track-default-ipv6 deny 5\n match ipv6 next-hop type blackhole\nexit\n" +
 			"route-map track-default-ipv6 permit 10\n match ipv6 address prefix-list pl-uplink\n set community no-advertise additive\n set distance 255\n set large-community 4200000000:0:1 additive\n set weight 0\nexit\n" +
 			"route-map track-default-ipv6 permit 20\n match ipv6 address prefix-list pl-wan\n set community no-advertise additive\n set distance 255\n set large-community 4200000000:0:1 additive\n set weight 0\nexit\n!\n",
-		// IPv4 tracks nothing, and its default stays unconditional.
+		// IPv4 tracks nothing, so its default is still sent unconditionally.
 		" address-family ipv4 unicast\n  maximum-paths 1\n  maximum-paths ibgp 1\n  neighbor peer-spine activate\n  neighbor peer-spine default-originate\n",
 		" address-family ipv6 unicast\n  redistribute kernel route-map track-default-ipv6\n  redistribute connected route-map track-default-ipv6\n  maximum-paths 1\n",
 		"  neighbor peer-spine default-originate route-map do-wan\n",
@@ -110,10 +111,10 @@ func TestFRRDefaultOriginateWhen(t *testing.T) {
 	}
 }
 
-// A peer family's conditional sends the routes of its list through the advertise-map
-// am-<peer>-<family> of each session, which calls the export policy, with exist-map for when and
-// non-exist-map for unless through cm-<peer>-<family>. That condition denies the paths a default of the family
-// tracks, and the conditional itself tracks nothing.
+// conditional of a peer's family sends the routes in its list through each session's advertise-map
+// am-<peer>-<family>, which calls the export policy. The condition cm-<peer>-<family> is used with
+// exist-map for when and non-exist-map for unless. It denies the paths that a default of the family
+// tracks. The conditional itself tracks nothing.
 func TestFRRConditional(t *testing.T) {
 	list := func(prefix string) string {
 		return `{"family": "ipv4", "entries": [{"prefix": "` + prefix + `", "action": "permit"}]}`
@@ -166,9 +167,9 @@ func TestFRRConditional(t *testing.T) {
 	}
 }
 
-// routeSource sets the source of the routes BGP installs through the route-map
-// src-<vrf>-<family>, which zebra applies to BGP's routes of the family: at the top level for the
-// default VRF, under vrf <name> for another. A family without an address renders none.
+// routeSource sets the source address of the routes that BGP installs, through the route-map
+// src-<vrf>-<family>. zebra applies it to BGP's routes of the family: at the top level for the
+// default VRF and under vrf <name> for others. A family without an address has no route-map.
 func TestFRRRouteSource(t *testing.T) {
 	got, err := renderFRR(t, map[string]map[string]string{
 		"BGP": {
@@ -197,7 +198,7 @@ func TestFRRRouteSource(t *testing.T) {
 	}
 }
 
-// A prepend repeats the instance's AS number as often as it says.
+// A prepend repeats the instance's AS number as often as its count says.
 func TestFRRPrepend(t *testing.T) {
 	got, err := renderFRR(t, map[string]map[string]string{
 		"BGP":           {"bgp": bgpSpec("")},
@@ -211,8 +212,8 @@ func TestFRRPrepend(t *testing.T) {
 	}
 }
 
-// localAS shows the neighbour another AS than the instance's, and an export policy's prepend
-// repeats it to that neighbour, while an import policy's repeats the instance's.
+// With localAS, the neighbour sees another AS than the instance's. The prepend of an export policy
+// repeats that AS to the neighbour, while that of an import policy repeats the instance's.
 func TestFRRLocalAS(t *testing.T) {
 	policy := `{"terms": [{"then": {"action": "accept", "prepend": 2}}], "default": "reject"}`
 	byKind := map[string]map[string]string{
@@ -247,8 +248,8 @@ func TestFRRLocalAS(t *testing.T) {
 	}
 }
 
-// The renderer refuses what FRR's config alone sees, and guards with an internal error values FRR
-// would read as further commands or arguments of the config.
+// The renderer refuses what only FRR's config can show to be wrong. Values that FRR would read as
+// further commands or arguments are internal errors.
 func TestFRRRefusals(t *testing.T) {
 	bgp := map[string]string{"bgp": bgpSpec("")}
 	peerOf := func(spec string) map[string]map[string]string {
@@ -268,12 +269,12 @@ func TestFRRRefusals(t *testing.T) {
 		"an interface of a peer group's name": {map[string]map[string]string{"BGP": bgp, "BGPPeer": {
 			"fabric": `{"interface": "eth1", "remoteAS": "external", "families": {"ipv6": {}}}`,
 			"x":      `{"interface": "peer-fabric", "remoteAS": "external", "families": {"ipv6": {}}}`}}, "BGPPeer/fabric: metadata.name: BGPPeer x names peer-fabric, the peer group of BGPPeer fabric"},
-		// AS paths bgpd's regcomp refuses, which would leave the term matching no route.
+		// AS paths that bgpd's regcomp refuses. The term would then match no route.
 		"an AS path that does not compile": {policy(`{"match": {"asPath": "(1"}, "then": {"action": "accept"}}`), `RoutingPolicy/p: spec.terms[0].match.asPath: asPath "(1" is no regular expression bgpd compiles`},
 		"a peer without a BGP document": {map[string]map[string]string{"BGPPeer": {"a": `{"interface": "eth1", "remoteAS": "external", "families": {"ipv6": {}}}`}},
 			"internal error: the config holds BGPPeer documents but no BGP document"},
 		"a BGP of a VRF without a document": {map[string]map[string]string{"BGP": {"a": `{"asn": 64512, "routerID": "192.0.2.1", "vrf": "tenant"}`}}, `internal error: BGP a: the input holds no VRF "tenant"`},
-		// Guards of values FRR would read as further commands or arguments of the config.
+		// Values that FRR would read as further commands or arguments of the config.
 		"an IPv6 router ID": {map[string]map[string]string{"BGP": {"bgp": `{"asn": 64512, "routerID": "2001:db8::1"}`}}, `internal error: BGP bgp: routerID 2001:db8::1 is no IPv4 address`},
 		"a router ID that adds a command": {map[string]map[string]string{"BGP": {"bgp": `{"asn": 64512, "routerID": "192.0.2.1\n neighbor 192.0.2.9 remote-as 64999"}`}},
 			`internal error: BGP bgp: ParseAddr("192.0.2.1\n neighbor 192.0.2.9 remote-as 64999")`},
@@ -282,7 +283,7 @@ func TestFRRRefusals(t *testing.T) {
 		"an AS path that adds a command": {policy(`{"match": {"asPath": "^1$\n neighbor x shutdown"}, "then": {"action": "accept"}}`),
 			`internal error: RoutingPolicy p: term 1: asPath "^1$\n neighbor x shutdown" holds more than digits, single spaces and _^$.*+?()|{},-`},
 		"a description that adds a neighbour": {description("x\n neighbor 192.0.2.9 remote-as 64999"), notDescription},
-		// The fill fills in a placeholder of a password line, and vtysh shows a description to
+		// The fill replaces a placeholder in a password line, and vtysh shows a description to
 		// every reader.
 		"a description that holds a placeholder": {description("x password @secret_bgp.fabric@"), notDescription},
 		"a password's key with a space": {peerOf(`{"interface": "eth1", "remoteAS": "external", "password": {"secretRef": {"name": "bgp", "key": "fab ric"}}, "families": {"ipv6": {}}}`),
@@ -301,7 +302,7 @@ func TestFRRRefusals(t *testing.T) {
 			`internal error: BGP bgp: network 192.0.2.0/24: the input holds no RoutingPolicy`},
 		"a tracked list that adds a command": {peerOf(`{"interface": "eth1", "remoteAS": "external", "families": {"ipv6": {"defaultOriginate": true, "defaultOriginateWhen": "v6\n neighbor 192.0.2.9 remote-as 64999"}}}`),
 			"internal error: BGPPeer a: families.ipv6: defaultOriginateWhen: the input holds no PrefixList"},
-		// The kernel installs no route whose source the route's VRF does not hold.
+		// The kernel does not install a route whose source address is missing in the route's VRF.
 		"a route source no Network gives": {map[string]map[string]string{"BGP": {"bgp": `{"asn": 64512, "routerID": "192.0.2.1", "routeSource": {"ipv6": "2001:db8::10"}}`}},
 			"BGP/bgp: spec.routeSource.ipv6: no Network document gives the address 2001:db8::10 to a link of VRF default"},
 		"a route source of another VRF's Network": {map[string]map[string]string{
@@ -311,8 +312,8 @@ func TestFRRRefusals(t *testing.T) {
 		}, "BGP/bgp: spec.routeSource.ipv4: no Network document gives the address 198.51.100.10 to a link of VRF default"},
 		"an IPv6 route source of the ipv4 field": {map[string]map[string]string{"BGP": {"bgp": `{"asn": 64512, "routerID": "192.0.2.1", "routeSource": {"ipv4": "2001:db8::10"}}`}},
 			"internal error: BGP bgp: routeSource.ipv4 2001:db8::10 is no IPv4 address"},
-		// A prepend's count sizes a list: below one it would panic, and a large one would take the
-		// memory.
+		// A prepend's count is the length of a list. A negative one would panic, and a very large
+		// one would use up the memory.
 		"a prepend of 11":     {policy(`{"then": {"action": "accept", "prepend": 11}}`), "internal error: RoutingPolicy p: term 1: prepend 11 lies outside 1 to 10"},
 		"a prepend below one": {policy(`{"then": {"action": "accept", "prepend": -1}}`), "internal error: RoutingPolicy p: term 1: prepend -1 lies outside 1 to 10"},
 	} {
@@ -324,8 +325,8 @@ func TestFRRRefusals(t *testing.T) {
 	}
 }
 
-// Each BGPPeer opens TCP 179 on its interfaces or from its address or listen range, and BFD's
-// ports with bfd: the multi-hop port too from an address or a listen range.
+// Each BGPPeer opens TCP 179 on its interfaces, or from its address or listen range. With bfd, it
+// also opens BFD's ports, including the multi-hop port for an address or a listen range.
 func TestBGPOpenings(t *testing.T) {
 	addr, link := netip.MustParseAddr("192.0.2.9"), "eth1"
 	got, err := bgpOpenings([]derive.Named[derive.PeerSpec]{

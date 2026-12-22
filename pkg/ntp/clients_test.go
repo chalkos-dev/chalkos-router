@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// Clients prints chronyc's clients, an empty line and its server statistics, also when the first
-// fails, and fails as the second does.
+// Clients prints chronyc's clients, an empty line and its server statistics, even if the first
+// command fails. It fails if the second one does.
 func TestClients(t *testing.T) {
 	second := errors.New("exit status 2")
 	r := &tooltest.Runner{Rules: []tooltest.Rule{

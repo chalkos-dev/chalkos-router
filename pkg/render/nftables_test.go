@@ -12,13 +12,13 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/derive"
 )
 
-// docs is a renderer's input of the documents by kind, each "name": spec.
+// docs returns a renderer's input with the documents by kind, each as "name": spec.
 func docs(t *testing.T, byKind map[string]map[string]string) derive.Input {
 	t.Helper()
 	var in derive.Input
 	in.Documents = map[string][]any{}
 	for kind, specs := range byKind {
-		// chalkd gives a renderer each kind's documents sorted by name.
+		// chalkd passes each kind's documents to a renderer sorted by name.
 		for _, name := range slices.Sorted(maps.Keys(specs)) {
 			spec := specs[name]
 			var s any
@@ -61,8 +61,8 @@ func TestFallbackGolden(t *testing.T) {
 	}
 }
 
-// A policy between zones closes forwarding to what the policies accept; the management
-// interfaces scope chalkd's port; a rule of one family renders a line of that family.
+// A policy between zones limits forwarding to what the policies accept. The management interfaces
+// limit chalkd's port. A rule for one family renders one line for that family.
 func TestRuleset(t *testing.T) {
 	got, err := renderRuleset(t, false, docs(t, map[string]map[string]string{
 		"Router":         {"router": `{"forwarding": {"ipv4": true, "ipv6": true}, "rpFilter": "off", "ecmpHash": "l4", "conntrackMax": null, "management": {"interfaces": ["eth0"]}}`},
@@ -82,15 +82,15 @@ func TestRuleset(t *testing.T) {
 			t.Errorf("%q missing from\n%s", want, got)
 		}
 	}
-	// rpFilter off has no reverse-path filter.
+	// With rpFilter off, there is no reverse-path filter.
 	if strings.Contains(got, "chain prerouting") {
 		t.Errorf("rpFilter off renders a prerouting chain:\n%s", got)
 	}
 }
 
-// The renderer trusts what the schemas and rules check, and guards what would add syntax to the
-// ruleset or keep it from loading, should a document bypass them, with an internal error: names
-// and ports the ruleset writes unquoted, interfaces, families and ICMP types.
+// The schemas and rules check the documents before the renderer runs. If a document bypasses them,
+// values that would add syntax to the ruleset or prevent it from loading are internal errors: names
+// and ports that are written unquoted, interfaces, families and ICMP types.
 func TestRefusals(t *testing.T) {
 	zone := map[string]string{"wan": `{"interfaces": ["eth0"]}`}
 	rule := func(r string) map[string]string {

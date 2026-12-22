@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// The links of the Network documents are in the VRF whose document or whose Network's own VRF=
-// holds them; the Networks are in the VRF of the links they are first to match.
+// A link is in the VRF whose document lists it or whose Network has VRF=. A Network is in the VRF
+// of the links it is the first to match.
 func TestVRFLinks(t *testing.T) {
 	byKind := map[string][]any{"Network": {
 		doc(t, "Network", "10-swp", `{"match": {"name": "swp1 swp2"}}`),
@@ -33,8 +33,8 @@ func TestVRFLinks(t *testing.T) {
 	}
 }
 
-// networkd puts a link in the VRF of the Network it picks, which a Network whose other [Match]
-// keys may not match leaves open unless a Network that matches the link by Name= alone follows.
+// networkd puts a link in the VRF of the Network it uses. If that Network has other [Match] keys,
+// the VRF is unclear, unless a later Network without such keys matches the link.
 func TestLinkVRFNarrowed(t *testing.T) {
 	mac := `, "macAddress": "02:00:00:00:00:01"`
 	byKind := map[string][]any{"Network": {
@@ -61,7 +61,7 @@ func TestLinkVRFNarrowed(t *testing.T) {
 	}
 }
 
-// Other [Match] keys narrow a Network unless an empty value resets them, as systemd reads it.
+// Other [Match] keys narrow a Network, unless an empty value resets them as in systemd.
 func TestOtherMatchKeys(t *testing.T) {
 	mac := "02:00:00:00:00:01"
 	for _, c := range []struct {
@@ -84,10 +84,11 @@ func TestOtherMatchKeys(t *testing.T) {
 	}
 }
 
-// The VRFs' links refuse what networkd would apply otherwise than the documents say: a link two
-// VRFs hold, a Network of links in and out of a VRF, a Network that keeps another's VRF= from its
-// links, a VRF device a Network matches first and a VRF named as a link. They guard, with an
-// internal error, names and tables networkd would not load and values that would add to a unit.
+// The model refuses configs that networkd would apply differently from what the documents say: a
+// link in two VRFs, a Network with links inside and outside a VRF, a Network that takes links from
+// another one with VRF=, a Network that matches a VRF's device first, and a VRF named like a link.
+// Names and tables that networkd could not load, and values that would add to a unit, are internal
+// errors.
 func TestVRFLinkRefusals(t *testing.T) {
 	vrf := func(name, spec string) any { return routerDoc(t, "VRF", name, spec) }
 	net := func(name, spec string) any { return doc(t, "Network", name, spec) }
@@ -158,7 +159,7 @@ func TestVRFLinkRefusals(t *testing.T) {
 			"Network/20-eth1: spec.network.vrf: VRF= names one VRF by its name, not \"b c\""},
 		"a VRF of a link's name": {map[string][]any{"VRF": {vrf("eth1", `{"table": 100}`)}, "Network": {link("eth1")}},
 			"VRF/eth1: metadata.name: a Network document names the link eth1, the VRF's device"},
-		// Guards of what networkd and nftables could not load, or would read as syntax.
+		// Values that networkd and nftables could not load or would read as syntax.
 		"a VRF named default": {map[string][]any{"VRF": {vrf("default", `{"table": 100}`)}, "Network": {link("eth0")}},
 			"internal error: VRF default: a VRF is named as its device, in 15 characters at most, and not default"},
 		"a VRF name of 16 characters": {map[string][]any{"VRF": {vrf("tenant-12345678x", `{"table": 100}`)}, "Network": {link("eth0")}},

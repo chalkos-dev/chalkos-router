@@ -1,5 +1,5 @@
-# chalkos-router-hooks, the router flavor's hook program, which chalkd runs in a transient unit per
-# call: chalkos-router's Go module built for cmd/chalkos-router-hooks alone.
+# chalkos-router-hooks, the router flavor's hook program. chalkd runs it in a transient unit for
+# each call.
 { callPackage }:
 (callPackage ./chalkos-router.nix { }).overrideAttrs (old: {
   pname = "chalkos-router-hooks";

@@ -12,8 +12,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// keaServer answers each connection to the control socket at path with answer, or with nothing
-// when answer is empty.
+// keaServer answers each connection to the control socket at path with answer. If answer is empty,
+// it sends nothing.
 func keaServer(t *testing.T, path, answer string) {
 	t.Helper()
 	l, err := net.Listen("unix", path)
@@ -45,9 +45,9 @@ func writeFile(t *testing.T, dir, name, content string) {
 	}
 }
 
-// The status shows each subnet of the configs the output kea rendered, the default VRF's server
-// first, DHCPv4's before DHCPv6's, with the addresses it leased of its pools and the prefixes it
-// delegated; a server that does not answer is a problem, and its subnets' counts are unknown.
+// The status shows each subnet of the configs in the output kea with its leased addresses and
+// delegated prefixes. The default VRF's server comes first, and DHCPv4 before DHCPv6. A server that
+// does not answer is a problem, and the counts of its subnets are unknown.
 func TestStatusDHCP(t *testing.T) {
 	kea, run := t.TempDir(), t.TempDir()
 	if err := os.Mkdir(filepath.Join(run, "kea"), 0o750); err != nil {
@@ -80,8 +80,8 @@ func TestStatusDHCP(t *testing.T) {
 	}
 }
 
-// A server whose gate is closed, as on a virtual router's backup, runs no socket and is on standby,
-// which is no problem.
+// A server whose gate is closed, for example on the backup of a virtual router, has no socket. It
+// is shown as standby, which is not a problem.
 func TestStatusDHCPStandby(t *testing.T) {
 	kea, run, netDir := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFile(t, kea, "kea-dhcp4.json", `{"Dhcp4": {"subnet4": [{"id": 1, "subnet": "192.0.2.0/24", "user-context": {"name": "office"}}]}}`)
@@ -98,8 +98,8 @@ func TestStatusDHCPStandby(t *testing.T) {
 	}
 }
 
-// The status shows the relay of each VRF whose config the output dhcp-relay rendered, the default
-// VRF's first, with its unit's state; a relay whose unit is not active is a problem.
+// The status shows the relay of each VRF with a config in the output dhcp-relay, the default VRF's
+// first, with the state of its unit. A relay whose unit is not active is a problem.
 func TestStatusDHCPRelays(t *testing.T) {
 	relays := t.TempDir()
 	for _, f := range []string{"dnsmasq-relay.conf", "dnsmasq-relay-guest.conf", "other.conf"} {

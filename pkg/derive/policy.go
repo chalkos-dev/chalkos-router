@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-// NextHop is a NextHop document, its addresses parsed.
+// NextHop is a NextHop document with its addresses parsed.
 type NextHop struct {
 	Name    string
 	Address netip.Addr
@@ -15,20 +15,21 @@ type NextHop struct {
 	Table   uint32
 	// RouteReplies sends the replies to connections that come in on Link through the next hop.
 	RouteReplies bool
-	// Probes are the addresses of the NextHop's probe; none without one.
+	// Probes are the addresses of the NextHop's probe, or empty without one.
 	Probes []netip.Addr
 }
 
-// PolicyTables are the tables a PolicyRoute rule's target names: VRFs, the VRF documents' by
-// name, and the NextHop documents', NextHops by name and Hops sorted by table.
+// PolicyTables are the tables that a PolicyRoute rule's target can refer to. VRFs has the VRF
+// documents' tables by name. NextHops has the NextHop documents by name, and Hops has them sorted
+// by table.
 type PolicyTables struct {
 	VRFs     map[string]uint32
 	NextHops map[string]NextHop
 	Hops     []NextHop
 }
 
-// PolicyTables reads the tables of the VRF and NextHop documents. Its guard refuses table 0, which
-// networkd refuses and the schema's minimum refuses before chalkd renders.
+// PolicyTables reads the tables of the VRF and NextHop documents. Table 0 is an internal error:
+// networkd refuses it, and so does the schema's minimum.
 func (d Model) PolicyTables() (PolicyTables, error) {
 	t := PolicyTables{VRFs: map[string]uint32{}, NextHops: map[string]NextHop{}}
 	for _, v := range d.VRFs {
@@ -49,9 +50,9 @@ func (d Model) PolicyTables() (PolicyTables, error) {
 	return t, nil
 }
 
-// Table is the table of a rule's target: its VRF's table, its own table or its NextHop's table. Its
-// guards refuse a to of no target, which the kind's rules refuse, a VRF or NextHop the input
-// lacks, which the reference check refuses, and table 0, which the schema refuses.
+// Table returns the table of a rule's target: its VRF's table, its own table or its NextHop's
+// table. It returns an internal error for what earlier checks refuse: a missing target, an unknown
+// VRF or NextHop, and table 0.
 func (t PolicyTables) Table(r PolicyRule) (uint32, error) {
 	var table uint32
 	switch to := r.To; {

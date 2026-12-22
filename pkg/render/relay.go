@@ -12,19 +12,20 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/services"
 )
 
-// The output dhcp-relay: dnsmasq's DHCP relay of each VRF whose links DHCPRelay documents relay,
-// which forwards the clients' DHCPv4 and DHCPv6 requests to the servers through the VRF's table.
+// The output dhcp-relay has the config of dnsmasq's DHCP relay for each VRF with links of DHCPRelay
+// documents. The relay forwards the clients' DHCPv4 and DHCPv6 requests to the servers through the
+// VRF's table.
 
-// relayVRF is the part of a relay's config of one VRF: the links it relays on and its dhcp-relay
-// lines, each the router's address on a link and a server.
+// relayVRF is the part of a relay's config for one VRF: the links it relays on and its dhcp-relay
+// lines, each with the router's address on a link and a server.
 type relayVRF struct {
 	links []string
 	lines []string
 }
 
-// DHCPRelay writes the config of dnsmasq's relay of each VRF whose links DHCPRelay documents
-// relay, out/dnsmasq-relay.conf for the default VRF and out/dnsmasq-relay-<vrf>.conf for a VRF. A
-// node without a DHCPRelay gets no file and runs no relay.
+// DHCPRelay writes the config of dnsmasq's relay for each VRF with links of DHCPRelay documents:
+// out/dnsmasq-relay.conf for the default VRF and out/dnsmasq-relay-<vrf>.conf for others. A node
+// without a DHCPRelay gets no file and runs no relay.
 func DHCPRelay(in derive.Input, out string) error {
 	d, err := derive.Build(in)
 	if err != nil {
@@ -55,10 +56,10 @@ func DHCPRelay(in derive.Input, out string) error {
 	for _, vrf := range vrfs {
 		v := byVRF[vrf]
 		var b strings.Builder
-		// bind-dynamic gives the sockets of ports 67 and 547 SO_REUSEADDR, without which the
-		// default VRF's relay, whose sockets no device binds, and a VRF's relay of the same
-		// family do not bind beside each other. Unlike bind-interfaces, it waits for links
-		// that do not exist yet.
+		// bind-dynamic sets SO_REUSEADDR on the sockets of ports 67 and 547. Without it, the
+		// default VRF's relay, whose sockets are not bound to a device, and another VRF's relay of
+		// the same family could not both bind. Unlike bind-interfaces, it also waits for links that
+		// do not exist yet.
 		fmt.Fprintf(&b, "# dnsmasq's DHCP relay of the VRF %s, rendered by chalkos-router render dhcp-relay. It relays\n"+
 			"# the requests of the clients on its links to the servers, and serves neither DHCP nor DNS.\n"+
 			"port=0\nbind-dynamic\nno-resolv\nno-hosts\nquiet-dhcp\nquiet-dhcp6\n", vrf)

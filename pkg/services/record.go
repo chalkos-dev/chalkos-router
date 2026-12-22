@@ -15,10 +15,10 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/kernel"
 )
 
-// RecordDevice keeps the index of the device of the VRF vrf, as netDir, /sys/class/net on a node,
-// shows it, in <runtimeDir>/<service>-<vrf>.ifindex, where chalkos-router services reads it, and
-// fails while the VRF has no device, so that the VRF's instance of a per-VRF service does not start
-// with its sockets bound to none. A per-VRF service's unit runs it as its ExecStartPre=.
+// RecordDevice writes the index of the VRF's device to <runtimeDir>/<service>-<vrf>.ifindex, where
+// chalkos-router services reads it. netDir is /sys/class/net on a node. A per-VRF service's unit
+// runs this as ExecStartPre=. RecordDevice fails if the VRF has no device, so that the instance
+// does not start with sockets that are not bound to one.
 func RecordDevice(netDir, service, vrf, runtimeDir string) error {
 	if runtimeDir == "" {
 		return errors.New("RUNTIME_DIRECTORY is not set; run it as a unit's ExecStartPre= with a RuntimeDirectory=")
@@ -31,17 +31,17 @@ func RecordDevice(netDir, service, vrf, runtimeDir string) error {
 	return os.WriteFile(filepath.Join(runtimeDir, service+"-"+vrf+".ifindex"), []byte(strings.TrimSpace(line)+"\n"), 0o666)
 }
 
-// ErrNotReady is the error of a readiness probe that asks to be run again, which chalkos-router
-// exits with NotReady for.
+// ErrNotReady is returned by a readiness probe that should run again. chalkos-router then exits
+// with NotReady.
 var ErrNotReady = errors.New("not ready")
 
-// NotReady is the exit status of a readiness probe that asks to be run again, as an effect's
-// waitFor reads it.
+// NotReady is the exit status of a readiness probe that should run again. An effect's waitFor
+// expects it.
 const NotReady = 75
 
-// ResolverVRFsReady succeeds when the VRF of each resolver of a VRF that resolverDir holds a
-// config of exists with the table its .netdev in networkdDir gives, and fails with ErrNotReady
-// while one does not. links lists the kernel's devices.
+// ResolverVRFsReady succeeds if the VRF of each resolver config in resolverDir exists with the
+// table from its .netdev in networkdDir. Otherwise it returns ErrNotReady. The default VRF is not
+// checked. links lists the kernel's devices.
 func ResolverVRFsReady(resolverDir, networkdDir string, links func() ([]kernel.Link, error)) error {
 	configs, _ := filepath.Glob(filepath.Join(resolverDir, "unbound-*.conf"))
 	if len(configs) == 0 {
@@ -73,11 +73,11 @@ func ResolverVRFsReady(resolverDir, networkdDir string, links func() ([]kernel.L
 	return nil
 }
 
-// FRRSourcesReady succeeds when held, by VRF, lists each source address that the frr.conf in
-// frrDir sets for the routes of a VRF, in that VRF, and fails with ErrNotReady while one is
-// missing: zebra installs no route whose source its VRF does not hold, and does not install it
-// again once the VRF does. A config the reload's parser refuses fails it with the parser's error,
-// as its sources cannot be checked.
+// FRRSourcesReady succeeds if each source address that the frr.conf in frrDir sets for the routes
+// of a VRF is present in that VRF. held returns the addresses by VRF. If one is missing, it returns
+// ErrNotReady: zebra does not install a route whose source address is missing in the VRF, and does
+// not retry when the address appears. If the reload's parser refuses the config, its sources cannot
+// be checked, and FRRSourcesReady returns the parser's error.
 func FRRSourcesReady(frrDir string, held func() (map[string][]netip.Addr, error)) error {
 	data, err := os.ReadFile(filepath.Join(frrDir, frrrender.File))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -100,8 +100,8 @@ func FRRSourcesReady(frrDir string, held func() (map[string][]netip.Addr, error)
 	return nil
 }
 
-// netdevTable is the value of each line Table=<value> of a VRF's .netdev as chalkos-router render
-// networkd writes it, a line each.
+// netdevTable returns the values of the Table= lines in a VRF's .netdev, one per line.
+// chalkos-router render networkd writes that file.
 func netdevTable(data []byte) string {
 	var tables []string
 	for line := range strings.Lines(string(data)) {

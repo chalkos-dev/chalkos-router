@@ -11,16 +11,16 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/derive"
 )
 
-// testTrustAnchor and testZoneFile stand for the store paths the image gives chalkos-router render
-// unbound.
+// testTrustAnchor and testZoneFile replace the store paths that the image passes to chalkos-router
+// render unbound.
 const (
 	testTrustAnchor = "/etc/unbound/root.key"
 	testZoneFile    = "/etc/unbound/ipv4only.arpa.zone"
 )
 
 // A Resolver opens DNS over UDP and TCP from its clients' ranges to the addresses it listens on.
-// It guards, with an internal error, values that would add to the ruleset and an empty listen or
-// allow, which would open the port wider.
+// Values that would add to the ruleset, and an empty listen or allow, which would open the port
+// further, are internal errors.
 func TestResolverOpenings(t *testing.T) {
 	got, err := resolverOpenings([]derive.Named[derive.ResolverSpec]{
 		{Name: "resolver", Spec: derive.ResolverSpec{Listen: addrs("2001:db8:ffff::1", "192.0.2.1"), Allow: ranges("2001:db8::1/32", "192.0.2.0/24")}},
@@ -34,8 +34,8 @@ func TestResolverOpenings(t *testing.T) {
 	if want := []opening{udp, tcp}; !reflect.DeepEqual(got, want) {
 		t.Errorf("resolverOpenings =\n%+v\nwant\n%+v", got, want)
 	}
-	// A VRF's resolver opens its port on the VRF's device; resolverOpenings checks the VRF's name,
-	// and the output unbound that a VRF document declares it.
+	// A VRF's resolver opens its port on the VRF's device. resolverOpenings checks the VRF's name,
+	// and the output unbound checks that a VRF document exists.
 	got, err = resolverOpenings([]derive.Named[derive.ResolverSpec]{{Name: "guest", Spec: derive.ResolverSpec{VRF: new("guest"), Listen: addrs("2001:db8:3::1"), Allow: ranges("2001:db8:3::/64")}}})
 	if err != nil || len(got) != 2 || got[0].vrf != "guest" || got[1].vrf != "guest" {
 		t.Errorf("resolverOpenings of a VRF's resolver = %+v, %v", got, err)
@@ -53,8 +53,8 @@ func TestResolverOpenings(t *testing.T) {
 	}
 }
 
-// Unbound refuses every client but those of allow, whose lines follow the refusals: of two lines of
-// one range the later decides, so an allow of a whole family opens it.
+// Unbound refuses every client that is not in allow. The allow lines come after the refusals. If
+// two lines have the same range, the later one applies, so allow can open a whole family.
 func TestUnboundAccessControl(t *testing.T) {
 	for allow, want := range map[string]string{
 		`["2001:db8::/32"]`: "  access-control: 0.0.0.0/0 refuse\n  access-control: ::/0 refuse\n  access-control: 2001:db8::/32 allow\n",
@@ -74,8 +74,9 @@ func TestUnboundAccessControl(t *testing.T) {
 	}
 }
 
-// A record's data renders as Unbound reads it: an address in its usual form, a name with the
-// root's dot, and text between double quotes, in which a hash or semicolon starts no comment.
+// A record's data is rendered as Unbound expects it: an address in its usual form, a name with the
+// root's dot, and text between double quotes, in which a hash or semicolon does not start a
+// comment.
 func TestRecordValues(t *testing.T) {
 	for _, c := range []struct{ typ, value, want string }{
 		{"A", "192.0.2.1", "192.0.2.1"},
@@ -93,11 +94,11 @@ func TestRecordValues(t *testing.T) {
 	}
 }
 
-// The Unbound renderer refuses what the rules leave to it, as they would compare the records in
-// pairs: a record twice and a CNAME record beside another record of its name, in any zone. It
-// guards, with an internal error, values that Unbound's config would read as syntax, a zone type
-// it writes unquoted, and an empty listen or allow, which would open the firewall wider; the
-// output's unbound-checkconf refuses the rest of what Unbound cannot load.
+// The Unbound renderer refuses a duplicate record, and a CNAME for a name with another record, in
+// any zone. The rules do not check this, because they would have to compare the records in pairs.
+// Values that Unbound's config would read as syntax, an unknown zone type, which is written
+// unquoted, and an empty listen or allow, which would open the firewall further, are internal
+// errors. The output's unbound-checkconf refuses the rest of what Unbound cannot load.
 func TestUnboundRefusals(t *testing.T) {
 	resolver := func(more string) any {
 		return routerDoc(t, "Resolver", "resolver", `{"listen": ["2001:db8:ffff::1"], "allow": ["2001:db8::/32"], "forwarders": [], "dnssec": true, "dns64": null`+more+`}`)
@@ -106,7 +107,7 @@ func TestUnboundRefusals(t *testing.T) {
 	record := func(typ, value string) any {
 		return zone(`{"name": "lan.example.org", "type": "static", "records": [{"name": "a.lan.example.org", "type": "` + typ + `", "value": ` + strconv.Quote(value) + `, "ttl": 3600}]}`)
 	}
-	// data is the internal error of a record whose data is not of its type.
+	// data returns the internal error for a record with data that does not match its type.
 	data := func(typ, value string) string {
 		return "internal error: Resolver resolver: local zone 1: lan.example.org: record 1: " + strconv.Quote(value) + " is no " + typ + " record's data; chalkd checks the config against the schemas, the rules and the validators before it renders"
 	}
@@ -126,17 +127,18 @@ func TestUnboundRefusals(t *testing.T) {
 			{"name": "a.lan.example.org", "type": "CNAME", "value": "r2.lan.example.org", "ttl": 3600}]}`)}, "Resolver/resolver: spec.localZones[0].records[1]: a.lan.example.org holds a CNAME record and another record"},
 		"a CNAME in two zones": {args, []any{zone(`{"name": "example.org", "type": "transparent", "records": [{"name": "a.lan.example.org", "type": "CNAME", "value": "r1.lan.example.org", "ttl": 3600}]},
 			{"name": "lan.example.org", "type": "static", "records": [{"name": "a.lan.example.org", "type": "TXT", "value": "x", "ttl": 3600}]}`)}, "Resolver/resolver: spec.localZones[1].records[0]: a.lan.example.org holds a CNAME record and another record"},
-		// The files of the image that the config names between quotes.
+		// The image's files, whose paths the config contains between quotes.
 		"a relative trust anchor":            {[]string{"unbound", "root.key", testZoneFile}, []any{resolver("")}, `"root.key" is no absolute path`},
 		"a trust anchor with a dot dot":      {[]string{"unbound", "/etc/../root.key", testZoneFile}, []any{resolver("")}, `"/etc/../root.key" is no absolute path`},
 		"a trust anchor that adds an option": {[]string{"unbound", "/etc/root.key\"\n  include: \"/etc/passwd", testZoneFile}, []any{resolver("")}, "is no absolute path"},
 		"a trust anchor of a hash":           {[]string{"unbound", "/etc/root.key#x", testZoneFile}, []any{resolver("")}, "is no absolute path"},
-		// What would open the firewall wider.
+		// Values that would open the firewall further.
 		"no address": {args, []any{routerDoc(t, "Resolver", "resolver", `{"listen": [], "allow": ["2001:db8::/32"]}`)},
 			"internal error: Resolver resolver: listen names no address, so the firewall would accept DNS on every address of the router"},
 		"no client": {args, []any{routerDoc(t, "Resolver", "resolver", `{"listen": ["2001:db8:ffff::1"], "allow": []}`)},
 			"internal error: Resolver resolver: allow names no range, so the firewall would accept DNS from every client"},
-		// Values Unbound's config would read as syntax, and a zone type it writes unquoted.
+		// Values that Unbound's config would read as syntax, and an unknown zone type, which is
+		// written unquoted.
 		"an address with a zone": {args, []any{routerDoc(t, "Resolver", "resolver", `{"listen": ["fe80::1%eth0"], "allow": ["2001:db8::/32"]}`)},
 			`internal error: Resolver resolver: spec.listen[0]: "fe80::1%eth0" has a zone`},
 		"an address that adds an option": {args, []any{routerDoc(t, "Resolver", "resolver", `{"listen": ["2001:db8:ffff::1\n  interface: 0.0.0.0"], "allow": ["2001:db8::/32"]}`)}, `internal error: Resolver resolver: ParseAddr("2001:db8:ffff::1\n  interface: 0.0.0.0"): unexpected character, want colon (at "\n  interface: 0.0.0.0")`},
@@ -181,9 +183,9 @@ func TestUnboundRefusals(t *testing.T) {
 	}
 }
 
-// Each VRF's resolver renders a config of its own, unbound-<vrf>.conf, with a control socket of
-// its own; the default VRF's stays unbound.conf. A listen address the resolver's VRF holds renders,
-// also when another VRF holds it too.
+// Each VRF's resolver renders its own config, unbound-<vrf>.conf, with its own control socket. The
+// default VRF's is unbound.conf. A listen address that a link in the resolver's VRF has is
+// accepted, even if another VRF has it too.
 func TestUnboundPerVRF(t *testing.T) {
 	docs := func(listen string) map[string][]any {
 		return map[string][]any{
@@ -221,7 +223,7 @@ func TestUnboundPerVRF(t *testing.T) {
 	}
 }
 
-// addrs are the addresses l.
+// addrs parses the addresses l.
 func addrs(l ...string) []netip.Addr {
 	out := make([]netip.Addr, len(l))
 	for i, s := range l {
@@ -230,7 +232,7 @@ func addrs(l ...string) []netip.Addr {
 	return out
 }
 
-// ranges are the address ranges l.
+// ranges parses the address ranges l.
 func ranges(l ...string) []netip.Prefix {
 	out := make([]netip.Prefix, len(l))
 	for i, s := range l {

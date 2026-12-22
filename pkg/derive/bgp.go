@@ -11,23 +11,25 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// PeerGroupPrefix starts the name of the peer group frr.conf gives each BGPPeer document, by
-// which frr.service fills in its password and the router's hooks find the document of a session
-// FRR reports.
+// PeerGroupPrefix starts the name of each BGPPeer document's peer group in frr.conf. frr.service
+// uses the name to fill in the password, and the router's hooks use it to find the document of a
+// session that FRR reports.
 const PeerGroupPrefix = frrrender.PeerGroupPrefix
 
-// Session is a BGP session of a BGPPeer document: its neighbour as bgpd names it, the peer's
+// Session is a BGP session of a BGPPeer document. Its neighbour is named as in bgpd: the peer's
 // address or, for a session on a link, the link's name.
 type Session struct {
 	Neighbour string
 	OnLink    bool
 }
 
-// Sessions returns each BGPPeer's sessions by name: its address, its interface, or the links of
-// its VRF that its globs match among those the Network documents name. A listen-range peer has
-// none; its neighbours open them. It refuses each peer at its first fault, then any session or
-// listen range that two peers of a VRF share. It guards an interface that is none, which frr.conf
-// and the firewall write unquoted.
+// Sessions returns each BGPPeer's sessions by document name. A session's neighbour is the peer's
+// address, its interface, or a link of its VRF that matches one of its globs. The Network documents
+// list the links. A peer with a listen range has no sessions, because its neighbours open them.
+//
+// Sessions refuses each peer at its first fault. It then refuses sessions and listen ranges that
+// two peers of a VRF share. It also returns an internal error for an invalid interface name,
+// because frr.conf and the firewall write the name unquoted.
 func (d Model) Sessions() (map[string][]Session, error) {
 	out := map[string][]Session{}
 	devices := d.Devices()
@@ -43,7 +45,7 @@ func (d Model) Sessions() (map[string][]Session, error) {
 		}
 		out[p.Name] = ss
 	}
-	// The peer that names each session of a VRF, so two peers never name one.
+	// owner has the peer of each session, by VRF and neighbour, to find duplicates.
 	owner := map[string]string{}
 	for _, p := range d.Peers {
 		vrf := VRFOf(p.Spec.VRF)
@@ -56,8 +58,8 @@ func (d Model) Sessions() (map[string][]Session, error) {
 			owner[key] = p.Name
 		}
 	}
-	// bgpd refuses a listen range that overlaps another of its instance, which would fail the
-	// whole config at the reload; the renderer refuses it first, at the field of the later peer.
+	// bgpd refuses a listen range that overlaps another one of its instance, and the whole reload
+	// would fail. Refuse it here instead, at the field of the later peer.
 	for i, p := range d.Peers {
 		if p.Spec.Listen == nil {
 			continue
@@ -77,9 +79,9 @@ func (d Model) Sessions() (map[string][]Session, error) {
 	return out, nil
 }
 
-// sessions are the sessions of the peer p, whose interfaces devices, the VRFs' devices, may not
-// match: bgpd runs no session on the device, and the input hook sees it as the iifname of every
-// packet from the VRF's links, so router-nftables would open the peer's ports on all of them.
+// sessions returns the sessions of the peer p. Its interfaces must not match any of devices, the
+// VRFs' devices. bgpd runs no session on such a device. The firewall's input hook sees it as the
+// iifname of every packet from the VRF's links, so the peer's ports would be open on all of them.
 func (d Model) sessions(p Named[PeerSpec], devices []string) ([]Session, error) {
 	s, vrf := p.Spec, VRFOf(p.Spec.VRF)
 	switch {
@@ -94,8 +96,8 @@ func (d Model) sessions(p Named[PeerSpec], devices []string) ([]Session, error) 
 		if dev, ok := deviceMatch(*s.Interface, devices); ok {
 			return nil, refusals.Errorf("BGPPeer", p.Name, "spec.interface", "interface %s is the device of VRF %s", dev, dev)
 		}
-		// The BGPPeer's rules refuse an interface named like an address; the VRF of its link is
-		// the model's to find, as networkd puts it.
+		// The BGPPeer's rules already refuse an interface named like an address. The link's VRF is
+		// only known here.
 		linkIn, err := d.Membership.LinkVRF(*s.Interface)
 		if err != nil {
 			return nil, err
@@ -117,7 +119,7 @@ func (d Model) sessions(p Named[PeerSpec], devices []string) ([]Session, error) 
 		}
 	}
 	var out []Session
-	// own and other count the links of each glob in the peer's VRF and in other VRFs.
+	// own and other count the links that each glob matches in the peer's VRF and in other VRFs.
 	own, other := map[string]int{}, map[string]int{}
 	for _, link := range d.Links {
 		var globs []string
@@ -143,9 +145,9 @@ func (d Model) sessions(p Named[PeerSpec], devices []string) ([]Session, error) 
 		if linkIn != vrf {
 			continue
 		}
-		// bgpd names a session on a link after its interface, and a line naming a link named like
-		// an address would name either. The BGPPeer's rules refuse an interface named like an
-		// address that the peer writes out; a glob's links are the model's to see.
+		// bgpd names a session on a link after the interface, so a link named like an address would
+		// be ambiguous. The BGPPeer's rules already refuse such names, but cannot see the links
+		// that a glob matches.
 		if _, err := netip.ParseAddr(link); err == nil {
 			return nil, refusals.Errorf("BGPPeer", p.Name, fmt.Sprintf("spec.interfaces[%d]", slices.Index(s.Interfaces, globs[0])), "interface %q is an address, which FRR cannot tell from a neighbour's", link)
 		}
@@ -159,7 +161,8 @@ func (d Model) sessions(p Named[PeerSpec], devices []string) ([]Session, error) 
 	return out, nil
 }
 
-// peerField is the field of a BGPPeer that names its sessions: address, interface or interfaces.
+// peerField returns the field of a BGPPeer that sets its sessions: address, interface or
+// interfaces.
 func peerField(s PeerSpec) string {
 	switch {
 	case s.Address != nil:

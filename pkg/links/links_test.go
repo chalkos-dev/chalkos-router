@@ -10,9 +10,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// Watch prepares each device once, by its index: a listed device as one that was there, also when
-// the kernel announces it after the listing, a device announced again not again, and a device that
-// went and came back as a new one.
+// Watch prepares each device once, by its index. A listed device counts as existing, even if the
+// kernel announces it after the listing. A device that is announced again is not prepared again.
+// One that was removed and comes back is new.
 func TestWatch(t *testing.T) {
 	events := make(chan Event, 10)
 	for _, e := range []Event{
@@ -47,9 +47,9 @@ func TestWatchEnds(t *testing.T) {
 	}
 }
 
-// Prepare holds a new virtual router's device down before it applies the device's sysctl.d keys,
-// leaves one that was there as it is, and applies another device's keys alone; a failed step does
-// not stop the other.
+// Prepare holds a new virtual router's device down before it applies the device's sysctl.d keys. It
+// does not hold down an existing one. For other devices, it only applies the keys. If one step
+// fails, the other still runs.
 func TestPrepare(t *testing.T) {
 	keys := func(name string) string {
 		return "systemd-sysctl --prefix=/net/ipv4/conf/" + name + " --prefix=/net/ipv4/neigh/" + name + " --prefix=/net/ipv6/conf/" + name + " --prefix=/net/ipv6/neigh/" + name

@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// IsName takes lower-case names of 253 characters at most, labels of 63, and refuses what
-// Unbound's config would read as syntax.
+// IsName accepts lower-case names of at most 253 characters with labels of at most 63. It refuses
+// characters that Unbound's config would read as syntax.
 func TestIsName(t *testing.T) {
 	label := strings.Repeat("a", 63)
 	long := strings.Repeat(label+".", 4)[:254]
@@ -34,8 +34,8 @@ func TestIsName(t *testing.T) {
 	}
 }
 
-// IsRecordData takes the data of each record type as Unbound's local-data takes it, and no data of
-// another type.
+// IsRecordData accepts data for each record type in the format of Unbound's local-data, and refuses
+// other types.
 func TestIsRecordData(t *testing.T) {
 	for _, c := range []struct {
 		t, v string

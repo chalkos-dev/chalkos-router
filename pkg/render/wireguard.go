@@ -12,12 +12,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// withWireGuardUnits is docs with a NetDev and a Network 00-wg-<name> per WireGuard. The NetDev
-// creates the interface with its port, private key, a [WireGuardPeer] per peer and RouteTable=,
-// which routes the peers' allowed IPs in its VRF's table; the Network gives the link its addresses,
-// VRF and MTU. Keys are networkd credentials @secret_<secret>.<key>, which chalkd loads from the
-// Secrets, so the units hold no key. It refuses a NetDev of a unit's name or that creates a device
-// of a WireGuard's name.
+// withWireGuardUnits returns docs with a NetDev and a Network 00-wg-<name> for each WireGuard. The
+// NetDev creates the interface with its port, private key, a [WireGuardPeer] per peer and
+// RouteTable=, which routes the peers' allowed IPs in its VRF's table. The Network sets the link's
+// addresses, VRF and MTU.
+//
+// Keys are networkd credentials @secret_<secret>.<key>, which chalkd loads from the Secrets, so the
+// units contain no keys. withWireGuardUnits refuses a NetDev with a unit's name or that creates a
+// device with a WireGuard's name.
 func withWireGuardUnits(d derive.Model, byKind, docs map[string]any) (map[string]any, error) {
 	wgs, err := d.WireGuardInterfaces()
 	if err != nil || len(wgs) == 0 {
@@ -89,7 +91,7 @@ func withWireGuardUnits(d derive.Model, byKind, docs map[string]any) (map[string
 	return out, nil
 }
 
-// prefixStrings are the ranges as networkd reads them, each with its address as written.
+// prefixStrings returns the ranges as networkd reads them. The addresses are not masked.
 func prefixStrings(ps []netip.Prefix) []any {
 	out := make([]any, 0, len(ps))
 	for _, p := range ps {
@@ -98,8 +100,8 @@ func prefixStrings(ps []netip.Prefix) []any {
 	return out
 }
 
-// routeTable is the value of RouteTable= that routes a WireGuard's allowed IPs in the table of its
-// VRF: main for the main table, which networkd names so, else the VRF's table.
+// routeTable returns the value of RouteTable= that routes a WireGuard's allowed IPs in its VRF's
+// table. For the main table, this is networkd's name main.
 func routeTable(table uint32) any {
 	if table == 254 {
 		return "main"
@@ -107,12 +109,13 @@ func routeTable(table uint32) any {
 	return number(table)
 }
 
-// credentialPart is a Secret's name or key as a part of a credential's name of systemd-networkd,
-// as the WireGuard kinds' rules take them: letters, digits, dots, underscores and dashes alone.
+// credentialPart matches a Secret's name or key that can be part of the name of a systemd-networkd
+// credential. The WireGuard kinds' rules only allow letters, digits, dots, underscores and hyphens.
 var credentialPart = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// credential is the value @secret_<secret>.<key> of a .netdev's key, which networkd reads from its
-// credential of that name. A Secret's name or key of other characters is an internal error.
+// credential returns the value @secret_<secret>.<key> for a .netdev's key, which networkd reads
+// from its credential of that name. Other characters in the Secret's name or key are an internal
+// error.
 func credential(r derive.SecretRef) (string, error) {
 	name, key := r.SecretRef.Name, r.SecretRef.Key
 	if !credentialPart.MatchString(name) || !credentialPart.MatchString(key) {

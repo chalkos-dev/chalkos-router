@@ -1,4 +1,4 @@
-# r2, the LAN gateway's backup, with the default priority 100.
+# r2 is the LAN gateway's backup, with the default priority of 100.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 20-lan}

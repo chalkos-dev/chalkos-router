@@ -6,32 +6,31 @@ import (
 	"strings"
 )
 
-// An Op is a command and the contexts vtysh enters to run it.
+// An Op is a command and the contexts that vtysh enters to run it.
 type Op struct {
 	Keys []string
-	// Cmd is the command; empty, the op enters the contexts alone, which creates them.
+	// Cmd is the command. If it is empty, the op only enters the contexts, which creates them.
 	Cmd   string
 	exits []string
 }
 
-// A Plan is what turns FRR's running config into frr.conf, in the order vtysh runs it.
+// A Plan turns FRR's running config into frr.conf. vtysh runs its parts in this order.
 type Plan struct {
-	// Remove deletes commands frr.conf lacks from contexts, then the neighbours and peer groups
-	// it lacks, then the BGP instances it lacks or has with another AS number, and the OSPF
-	// instances it lacks.
+	// Remove deletes what frr.conf no longer has, in this order: commands in contexts, neighbours
+	// and peer groups, BGP instances (also those whose AS number changed), and OSPF instances.
 	Remove []Op
-	// Add creates the contexts and commands FRR lacks, in frr.conf's order, which defines what
-	// a command names before the command.
+	// Add creates the missing contexts and commands in frr.conf's order. There, everything is
+	// defined before a command refers to it.
 	Add []Op
-	// Drop deletes the route-map entries, BFD profiles and lists frr.conf lacks, once nothing
-	// names them.
+	// Drop deletes the route-map entries, BFD profiles and lists that frr.conf no longer has. This
+	// comes last, when nothing refers to them any more.
 	Drop []Op
 }
 
-// Empty reports whether FRR runs frr.conf already.
+// Empty reports whether FRR already runs frr.conf.
 func (p Plan) Empty() bool { return len(p.Remove)+len(p.Add)+len(p.Drop) == 0 }
 
-// Script is the plan as a file vtysh -f runs: each op in its contexts, which ops in a row share.
+// Script returns the plan as a file for vtysh -f. Consecutive ops in the same contexts share them.
 func (p Plan) Script() string {
 	var b strings.Builder
 	var open Op
@@ -60,11 +59,10 @@ func (p Plan) Script() string {
 
 var password = regexp.MustCompile(`( password | md5 | key )\S+`)
 
-// hide replaces the passwords of the peers' password lines and the keys of the OSPF interfaces'
-// key lines in s.
+// hide replaces the peers' passwords and the OSPF keys in s.
 func hide(s string) string { return password.ReplaceAllString(s, "${1}<hidden>") }
 
-// String is the script without the peers' passwords and the OSPF keys, for the log.
+// String returns the script for the log, without the peers' passwords and the OSPF keys.
 func (p Plan) String() string { return hide(p.Script()) }
 
 func negate(cmd string) string {
@@ -76,7 +74,7 @@ func negate(cmd string) string {
 
 func (ctx *Context) op(cmd string) Op { return Op{Keys: ctx.Keys, Cmd: cmd, exits: ctx.exits()} }
 
-// parentOp runs cmd in the context's parent, as no route-map does.
+// parentOp returns an op that runs cmd in the context's parent.
 func (ctx *Context) parentOp(cmd string) Op {
 	n := len(ctx.Keys) - 1
 	return Op{Keys: ctx.Keys[:n], Cmd: cmd, exits: ctx.exits()[:n]}
@@ -93,16 +91,17 @@ func (ctx *Context) exits() []string {
 	return exits
 }
 
-// neighbours are what a BGP instance's deleted neighbours and peer groups take with them.
+// neighbours describes the neighbours and peer groups that are deleted from a BGP instance.
 type neighbours struct {
-	// gone are the neighbours and peer groups FRR deletes, with their config: those whose line
-	// that creates them frr.conf lacks, and the members of a deleted peer group.
+	// gone are the neighbours and peer groups that FRR deletes together with their config: those
+	// that frr.conf no longer creates, and the members of a deleted peer group.
 	gone map[string]bool
-	// members and groups are the lines that delete them, members first.
+	// members and groups are the commands that delete them. The members come first.
 	members, groups []Op
 }
 
-// deletedNeighbours finds the neighbours of the instance rc that frr.conf's tc lacks.
+// deletedNeighbours finds the neighbours in the instance rc that are missing from tc, the same
+// instance in frr.conf.
 func deletedNeighbours(rc, tc *Context) neighbours {
 	n := neighbours{gone: map[string]bool{}}
 	groupOf := map[string]string{}
@@ -132,32 +131,35 @@ func deletedNeighbours(rc, tc *Context) neighbours {
 	return n
 }
 
-// instanceID is the id of the BGP instance an id of its context starts with.
+// instanceID returns the id of the BGP instance that contains the context with the given id.
 func instanceID(id string) string {
 	instance, _, _ := strings.Cut(id, "\n")
 	return instance
 }
 
-// Diff is the plan that turns the running config into the target. A command whose slot the
-// target fills with another value is no deletion: the target's replaces it, so that a route-map
-// or a password changes without a moment in which none applies. An entry of a list that FRR keys
-// by value goes unless the target holds it at the same sequence number, before the adds, as FRR
-// would refuse its value again and delete a new entry of it with the old.
+// Diff returns the plan that turns the running config into the target.
 //
-// A non-empty plan sets the target's hostname, which the comparison leaves out, as FRR shows the
-// system's: a new hostname alone changes nothing until the next reload that changes more, or a
-// restart.
+// A command is not deleted if the target has another value for its slot, because the new line
+// replaces it. This way a route-map or password always stays in effect while it changes. For lists
+// that FRR identifies by value, an entry is deleted first unless the target has it at the same
+// sequence number. Otherwise FRR would refuse the value as a duplicate and later delete the new
+// entry together with the old one.
+//
+// A non-empty plan also sets the target's hostname. The hostname is not compared, because FRR shows
+// the system's. If only the hostname changes, it takes effect at the next reload with other changes
+// or at a restart.
 func Diff(running, target *Config) Plan {
 	var p Plan
 	var values, lines, mainLines, members, groups, vrfInstances, instances []Op
-	// The lists frr.conf holds entries of, keyed by value.
+	// lists has the lists in frr.conf whose entries FRR identifies by value.
 	lists := map[string]bool{}
 	for _, l := range target.byID[""].Lines {
 		if l.rule.byValue {
 			lists[l.list] = true
 		}
 	}
-	// The neighbours each BGP instance both configs hold deletes, by its key.
+	// deleted has the deleted neighbours of each BGP instance that is in both configs, by the
+	// instance's key.
 	deleted := map[string]neighbours{}
 	for _, rc := range running.Contexts {
 		if tc := target.byID[rc.id]; rc.kind == bgp && tc != nil {
@@ -182,12 +184,13 @@ func Diff(running, target *Config) Plan {
 				p.Drop = append(p.Drop, rc.parentOp(negate(rc.Keys[len(rc.Keys)-1])))
 				continue
 			case addressFamily:
-				// An instance frr.conf lacks goes whole.
+				// Delete an instance that is not in frr.conf as a whole.
 				if target.byID[instanceID(rc.id)] == nil {
 					continue
 				}
 			}
-			// Interfaces and VRFs stay, and an address family has no no form: their commands go.
+			// Interfaces and VRFs stay, and address families cannot be deleted with no. Only their
+			// commands are deleted.
 		}
 		var gone map[string]bool
 		if len(rc.Keys) > 0 {
@@ -219,11 +222,11 @@ func Diff(running, target *Config) Plan {
 			gone = deleted[tc.Keys[0]].gone
 		}
 		if len(tc.Lines) == 0 && (rc == nil || !slices.Equal(rc.Keys, tc.Keys)) {
-			// A new context, or a route-map entry that changes its action.
+			// This is a new context, or a route-map entry with another action.
 			p.Add = append(p.Add, tc.op(""))
 		}
 		for _, l := range tc.Lines {
-			// A deleted neighbour that frr.conf keeps comes back without its config.
+			// If FRR deletes a neighbour that frr.conf still has, its config must be added again.
 			if rc == nil || !rc.has(l.Text) || gone[l.neighbour] || !slices.Equal(rc.Keys, tc.Keys) {
 				p.Add = append(p.Add, tc.op(l.Text))
 			}

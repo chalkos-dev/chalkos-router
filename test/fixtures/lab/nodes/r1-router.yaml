@@ -1,5 +1,5 @@
-# r1 answers chalkd's port on the uplink, where chalkctl reaches it, and nowhere else unless a
-# policy accepts it.
+# r1 accepts chalkd's port on the uplink, where chalkctl connects. Elsewhere, a policy must accept
+# it.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

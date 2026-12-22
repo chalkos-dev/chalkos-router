@@ -16,18 +16,23 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/vrrp/track"
 )
 
-// filled is the config frr.service fills in, which /etc/frr/frr.conf links to and the daemons
-// load.
+// filled is the config that frr.service writes. /etc/frr/frr.conf links to it, and the daemons load
+// it.
 const filled = "/run/frr/frr.conf"
 
-// fill writes out from the rendered config, or from fallback while there is none, as on a node in
-// maintenance mode, with the peers' passwords filled in from the credentials directory dir, as
-// credentials.Fill does. While the file marker exists, each BGP instance announces a graceful
-// shutdown, as a router does before it reboots. While the file vrrpHold exists, which outlives the
-// reboot, each virtual router stays shut down. Each virtual router of the file vrrpTrack one of
-// whose links or routes k reports down runs at its lowered priority. An empty path names no file.
-// With held, each protocol line of a route-map whose source address held does not list in the
-// line's VRF goes, once fill has waited at most wait for it, as withSources does.
+// fill writes the FRR config out from the rendered config, with the peers' passwords filled in from
+// the credentials directory dir. Without a rendered config, as in maintenance mode, it uses
+// fallback.
+//
+// It changes the config in these cases. An empty path means that the case never applies.
+//
+//   - While the file marker exists, BGP and OSPF announce a graceful shutdown and the virtual
+//     routers are shut down, as before a reboot.
+//   - While the file vrrpHold exists, the virtual routers stay shut down. It outlives the reboot.
+//   - The file vrrpTrack lists virtual routers that track links and routes. If k reports one of
+//     those as down, the virtual router gets its lowered priority.
+//   - If held is set, route-map lines whose source address is missing from their VRF are left out,
+//     after waiting at most wait for the address. See withSources.
 func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k track.Kernel, held func() (map[string][]netip.Addr, error), wait time.Duration) error {
 	src := rendered
 	if _, err := os.Stat(rendered); errors.Is(err, fs.ErrNotExist) {
@@ -58,14 +63,17 @@ func fill(rendered, fallback, out, dir, marker, vrrpHold, vrrpTrack string, k tr
 	return credentials.FillText(text, out, dir)
 }
 
-// withSources is text without the protocol lines of the route-maps whose source addresses held,
-// by VRF, does not list in the lines' VRFs, once it has waited at most wait, asking every interval,
-// for them: zebra installs no route whose source its VRF does not hold, and does not install it
-// again once the VRF does, while without the line it installs the routes from the address the
-// kernel picks, until a reload finds the source. At boot, frr.service starts once networkd runs,
-// not once it has configured the links. It logs the sources it leaves out. While held fails, it
-// asks again; past the wait it keeps text whole, as a fill without the check would, and so it does
-// with a config the reload's parser refuses, whose sources it cannot check.
+// withSources returns text without the protocol lines of route-maps whose source address is missing
+// from the line's VRF. held returns the addresses by VRF. It is asked every interval until all
+// sources are there or wait has passed. Sources that are left out are logged.
+//
+// zebra does not install a route whose source its VRF lacks, and does not retry once the VRF has
+// the address. Without the line, it installs the routes with the source the kernel picks, until a
+// reload finds the address. This happens at boot, because frr.service starts when networkd runs,
+// not when the links are configured.
+//
+// If held still fails when the wait ends, text is returned unchanged. The same goes for a config
+// that the reload's parser refuses, because its sources cannot be checked.
 func withSources(text string, held func() (map[string][]netip.Addr, error), wait, interval time.Duration) string {
 	if _, missing, err := frr.WithoutMissingSources(text, nil); err != nil || len(missing) == 0 {
 		return text
@@ -89,7 +97,7 @@ func withSources(text string, held func() (map[string][]netip.Addr, error), wait
 	}
 }
 
-// exists reports whether the file at path exists; an empty path names none.
+// exists reports whether the file at path exists. It returns false for an empty path.
 func exists(path string) (bool, error) {
 	if path == "" {
 		return false, nil
@@ -101,21 +109,24 @@ func exists(path string) (bool, error) {
 	return err == nil, err
 }
 
-// ospf6MaxCost is an OSPFv3 interface's highest cost.
+// ospf6MaxCost sets the highest cost an OSPFv3 interface can have.
 const ospf6MaxCost = " ipv6 ospf6 cost 65535\n"
 
-// gracefulShutdown is the config with bgp graceful-shutdown in each BGP instance, which has its
-// peers prefer other paths to the router's routes (RFC 8326) while the sessions stay up, and with
-// the router's OSPF links at their highest cost, which its neighbours route through only while no
-// other path is left: each OSPFv2 instance announces max-metric router-lsa administrative (RFC
-// 6987), and each OSPFv3 interface takes the highest cost in place of its own. ospf6d's
-// stub-router administrative would end the router's IPv6 transit at once, last resort or not.
-// Each virtual router shuts down, so that another router of its link takes its addresses over at
-// once. Without routing, only the virtual routers shut down.
+// gracefulShutdown returns the config with traffic steered away from this router:
+//
+//   - Each BGP instance gets bgp graceful-shutdown. Its peers then prefer other paths while the
+//     sessions stay up (RFC 8326).
+//   - Each OSPFv2 instance gets max-metric router-lsa administrative (RFC 6987), and each OSPFv3
+//     interface gets the highest cost. Neighbours then use this router only if no other path is
+//     left. ospf6d's stub-router administrative would end IPv6 transit at once, even without
+//     another path.
+//   - Each virtual router is shut down, so that another router takes over its addresses at once.
+//
+// If routing is false, only the virtual routers are changed.
 func gracefulShutdown(text string, routing bool) string {
 	var b strings.Builder
 	for line := range strings.Lines(text) {
-		// A fallback config may indent its commands as FRR's parser takes them.
+		// A fallback config may use any indentation and spacing that FRR's parser accepts.
 		cmd := strings.Join(strings.Fields(line), " ")
 		if routing && strings.HasPrefix(cmd, "ipv6 ospf6 cost ") {
 			continue
@@ -132,7 +143,7 @@ func gracefulShutdown(text string, routing bool) string {
 		case strings.HasPrefix(cmd, "vrrp ") && strings.HasSuffix(cmd, " version 3"):
 			hold = " vrrp " + strings.Fields(cmd)[1] + " shutdown\n"
 		}
-		// A fallback's last line may lack its newline, which has to end its command first.
+		// The last line of a fallback config may lack its newline.
 		if hold != "" && !strings.HasSuffix(line, "\n") {
 			b.WriteString("\n")
 		}
@@ -141,9 +152,10 @@ func gracefulShutdown(text string, routing bool) string {
 	return b.String()
 }
 
-// lowered are the priorities of the virtual routers of the file at path, which the frr output renders
-// beside frr.conf, one of whose links or routes k reports down, by VRID; it logs why. A file or a
-// kernel it cannot read lowers nothing, as tracking must not keep FRR from starting; it logs that.
+// lowered returns the lowered priorities, by VRID, of the virtual routers that track a link or
+// route k reports as down. The file at path lists them; the frr output renders it beside frr.conf.
+// The reasons are logged. If the file or the kernel cannot be read, it logs the error and lowers
+// nothing, because tracking must not keep FRR from starting.
 func lowered(path string, k track.Kernel) map[int]int {
 	if path == "" {
 		return nil
@@ -165,8 +177,8 @@ func lowered(path string, k track.Kernel) map[int]int {
 	return nil
 }
 
-// lowerPriorities is the config with each virtual router of lowered at its lowered priority in
-// place of its own, which the renderer leaves out at vrrpd's default.
+// lowerPriorities returns the config with the priorities of lowered, by VRID. A virtual router
+// without a priority line has vrrpd's default, so the new priority goes after its version line.
 func lowerPriorities(text string, lowered map[int]int) string {
 	var b strings.Builder
 	for line := range strings.Lines(text) {

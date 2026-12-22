@@ -1,7 +1,7 @@
-// Command chalkos-router-frr is what frr.service runs: fill writes the config the daemons load from
-// the rendered frr.conf, with the peers' passwords filled in from the unit's credentials, and
-// reload applies a changed config to the running FRR without restarting it, so that the BGP
-// sessions the change leaves alone stay up.
+// Command chalkos-router-frr is run by frr.service. fill writes the config the daemons load from
+// the rendered frr.conf and fills in the peers' passwords from the unit's credentials. reload
+// applies a changed config to the running FRR without a restart, so that unaffected BGP sessions
+// stay up.
 package main
 
 import (
@@ -75,9 +75,9 @@ func run(args []string, stdout io.Writer) error {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 1 {
 			return errUsage
 		}
-		// A signal, or a reload that outlasts the timeout, kills vtysh and ends the reload with
-		// the plan's file removed, before systemd's TimeoutSec of frr.service, 120 seconds, kills
-		// the helper.
+		// A signal or the timeout kills vtysh, and the reload still removes the plan's file. The
+		// timeout must be shorter than frr.service's TimeoutSec of 120 seconds, after which systemd
+		// kills this helper.
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -90,8 +90,8 @@ func run(args []string, stdout io.Writer) error {
 // timeout bounds a reload.
 const timeout = 90 * time.Second
 
-// reload applies file to the running FRR, or prints the commands that would with dryRun: the plan,
-// then its refresh.
+// reload applies file to the running FRR: first the plan, then its refresh. With dryRun it only
+// prints the commands.
 func reload(ctx context.Context, r tool.Runner, vtysh, file string, dryRun bool, stdout io.Writer) error {
 	text, err := os.ReadFile(file)
 	if err != nil {

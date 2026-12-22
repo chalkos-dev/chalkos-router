@@ -13,13 +13,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/outputs/render"
 )
 
-// RulesetFile is the file RouterNftables writes.
+// RulesetFile is the name of the file that RouterNftables writes.
 const RulesetFile = "ruleset.nft"
 
-// RouterNftables writes the router's firewall to out/ruleset.nft: the nftables table inet
-// router, which loading the file replaces in one transaction. port is chalkd's, which the input
-// chain accepts on the management interfaces. With closed, as for the image's fallback ruleset,
-// the forward chain drops what the protected rules do not accept.
+// RouterNftables writes the router's firewall to out/ruleset.nft. It is the nftables table inet
+// router, and loading the file replaces the table in one transaction. port is chalkd's port, which
+// the input chain accepts on the management interfaces. With closed, which the image's fallback
+// ruleset uses, the forward chain drops everything that the protected rules do not accept.
 func RouterNftables(port string, closed bool, in derive.Input, out string) error {
 	p, err := strconv.ParseUint(port, 10, 16)
 	if err != nil || p == 0 {
@@ -40,7 +40,7 @@ func RouterNftables(port string, closed bool, in derive.Input, out string) error
 	return os.WriteFile(filepath.Join(out, RulesetFile), []byte(text), 0o644)
 }
 
-// firewall is what the ruleset is rendered from.
+// firewall has the data for rendering the ruleset.
 type firewall struct {
 	router   derive.RouterSpec
 	zones    map[string]zoneLinks
@@ -48,20 +48,22 @@ type firewall struct {
 	setNames []string
 	policies []policyChain
 	nat      []derive.Named[derive.NATSpec]
-	// openings are the ports of the router's own services, which the input chain accepts.
+	// openings are the ports of the router's own services that the input chain accepts.
 	openings []opening
-	// ctZones are the VRFs with a conntrack zone and links, by name.
+	// ctZones are the VRFs that have a conntrack zone and links, by name.
 	ctZones []ctZone
-	// nat64 are the NAT64 instances, whose links the forward chain and source NAT treat apart.
-	nat64 []derive.NAT64Instance
-	// vrrp are the virtual routers, whose devices the strict reverse-path filter judges by their
+	// nat64 are the NAT64 instances. The forward chain and source NAT have separate rules for their
 	// links.
+	nat64 []derive.NAT64Instance
+	// vrrp are the virtual routers. The strict reverse-path filter checks packets on their devices
+	// against the routes of their links.
 	vrrp []derive.VRRPRouter
-	// vrfDevices are the VRFs' devices, on which the strict reverse-path filter accepts
-	// neighbour discovery from link-local sources, and the filter a marked packet's second pass.
+	// vrfDevices are the VRFs' devices. On these, the strict reverse-path filter accepts neighbour
+	// discovery from link-local sources, and both filters accept the second pass of a marked
+	// packet.
 	vrfDevices []string
-	// tables are the VRF and NextHop documents' tables, which the PolicyRoute documents' targets
-	// resolve to, targets the tables of the PolicyRoute documents, with their marks, policy the
+	// tables are the tables of the VRF and NextHop documents, which the targets of the PolicyRoute
+	// documents refer to. targets are the tables that need a mark, with their marks. policy are the
 	// lines of the chain policy-routing and output those of the route chain output-routing.
 	tables  derive.PolicyTables
 	targets []routeTarget
@@ -71,7 +73,7 @@ type firewall struct {
 	closed  bool
 }
 
-// ctZone is a VRF's conntrack zone and the links whose connections take it.
+// ctZone is a VRF's conntrack zone and the links whose connections belong to it.
 type ctZone struct {
 	vrf   string
 	zone  int
@@ -171,7 +173,7 @@ func newFirewall(d derive.Model, port int, closed bool) (*firewall, error) {
 	if f.output, err = f.outputLines(d); err != nil {
 		return nil, err
 	}
-	// The rules refuse a policy from local, which no zone is: MustGet finds none.
+	// The rules refuse a policy from local. local is not a zone, so MustGet would not find it.
 	for _, p := range d.Policies {
 		if p.Spec.To != "local" {
 			if _, err := render.MustGet(f.zones, "FirewallZone", p.Spec.To); err != nil {
@@ -192,8 +194,9 @@ func newFirewall(d derive.Model, port int, closed bool) (*firewall, error) {
 	return f, nil
 }
 
-// checkInterfaces guards the interface names and globs l, which the ruleset writes in sets: what
-// names them holds one at least, and each matches InterfaceName.
+// checkInterfaces checks again the interface names and globs in l, which the ruleset writes in
+// sets. There must be at least one, and each must match InterfaceName. what names their document in
+// the error.
 func checkInterfaces(what string, l []string) error {
 	if len(l) == 0 {
 		return render.InternalErrorf("%s names no interface", what)
@@ -206,12 +209,12 @@ func checkInterfaces(what string, l []string) error {
 	return nil
 }
 
-// zoneLinks are where the hooks see a zone's connections. The input and forward hooks see a
-// packet from a VRF's link with the VRF's device as iifname and the link as sdifname; prerouting,
-// postrouting and forward's oifname see the links themselves, and prerouting a packet from a
-// VRF's link first with the link, the pass that decides its conntrack zone and translation.
+// zoneLinks are the interfaces by which the hooks recognise a zone's connections. For a packet from
+// a VRF's link, the input and forward hooks see the VRF's device as iifname and the link as
+// sdifname. prerouting, postrouting and forward's oifname see the links themselves. prerouting sees
+// such a packet twice. The first pass has the link and decides the conntrack zone and translation.
 type zoneLinks struct {
-	// in are the zone's interfaces that may be links of no VRF, and the devices of its VRFs.
+	// in are the zone's interfaces that may be outside all VRFs, and the devices of its VRFs.
 	in []string
 	// sdif are the zone's interfaces that may be links of a VRF.
 	sdif []string
@@ -219,7 +222,7 @@ type zoneLinks struct {
 	links []string
 }
 
-// entries are the matches of the zone's connections in the input and forward hooks.
+// entries returns the matches for the zone's connections in the input and forward hooks.
 func (z zoneLinks) entries() []string {
 	var out []string
 	if len(z.in) > 0 {
@@ -231,10 +234,10 @@ func (z zoneLinks) entries() []string {
 	return out
 }
 
-// zoneLinksOf finds where the hooks see each zone's connections. Without VRFs a zone's interfaces
-// are its in and its links. A VRF a zone holds is the zone's own, whose device covers its links.
-// The devices of the virtual routers vrrp serves the zone's interfaces or VRFs with are the
-// zone's too, as the connections to their addresses come in through them.
+// zoneLinksOf returns the zoneLinks of each zone. Without VRFs, a zone's interfaces are both its in
+// and its links. If a zone has a VRF, the VRF's device covers all of its links. The devices of the
+// virtual routers on the zone's interfaces or in its VRFs also belong to the zone, because
+// connections to the virtual addresses arrive on them.
 func zoneLinksOf(d derive.Model, vrrp []derive.VRRPRouter) (map[string]zoneLinks, error) {
 	declared := map[string]bool{}
 	for _, v := range d.VRFs {
@@ -309,9 +312,9 @@ func zoneLinksOf(d derive.Model, vrrp []derive.VRRPRouter) (map[string]zoneLinks
 	return out, nil
 }
 
-// withDevices is the interfaces and globs names with the devices of the virtual routers whose link
-// one of them matches, as a host's packets to a virtual MAC address come in through the device,
-// and the router's to the link's prefix may leave through it.
+// withDevices returns the interfaces and globs in names and the devices of the virtual routers
+// whose link matches one of them. Packets from hosts to a virtual MAC address arrive on the device,
+// and the router's packets to the link's prefix may leave through it.
 func (f *firewall) withDevices(names []string) []string {
 	out := slices.Clone(names)
 	for _, r := range f.vrrp {
@@ -324,7 +327,7 @@ func (f *firewall) withDevices(names []string) []string {
 	return out
 }
 
-// appendNew appends s to l unless l holds it.
+// appendNew appends s to l unless l already contains it.
 func appendNew(l []string, s string) []string {
 	if slices.Contains(l, s) {
 		return l
@@ -332,8 +335,9 @@ func appendNew(l []string, s string) []string {
 	return append(l, s)
 }
 
-// The ICMP and ICMPv6 types the protected rules accept: errors, echo requests, and on IPv6
-// neighbour discovery, router solicitations and advertisements and multicast listener discovery.
+// The ICMP and ICMPv6 types that the protected rules accept are errors and echo requests. For IPv6,
+// they also include neighbour discovery, router solicitations and advertisements, and multicast
+// listener discovery.
 const (
 	icmpErrors   = "destination-unreachable, time-exceeded, parameter-problem"
 	icmpv6Errors = "destination-unreachable, packet-too-big, time-exceeded, parameter-problem"
@@ -341,7 +345,7 @@ const (
 )
 
 // ruleset renders the table: the AddressSets, a chain per FirewallPolicy, the conntrack zones, the
-// reverse-path filter, the chain policy-routing, input, forward and the NAT chains.
+// reverse-path filter, and the chains policy-routing, input, forward and those for NAT.
 func (f *firewall) ruleset() (string, error) {
 	var b strings.Builder
 	b.WriteString("# The router's firewall, rendered by chalkos-router render router-nftables. Loading the file\n" +
@@ -369,8 +373,8 @@ func (f *firewall) ruleset() (string, error) {
 	return b.String(), nil
 }
 
-// writeChain writes the chain name with its lines. A base chain's header gives its type, hook and
-// policy; a regular chain has the empty header.
+// writeChain writes the chain name with its lines. header has a base chain's type, hook and policy,
+// and is empty for a regular chain.
 func writeChain(b *strings.Builder, name, header string, lines []string) {
 	b.WriteString("\tchain " + name + " {\n")
 	if header != "" {
@@ -382,11 +386,11 @@ func writeChain(b *strings.Builder, name, header string, lines []string) {
 	b.WriteString("\t}\n")
 }
 
-// conntrackZones puts the connections through the links of each VRF with a conntrack zone in its
-// zone, at the raw priority before conntrack sees them. Prerouting sees a packet from a VRF's link
-// first with the link as iifname, which decides its zone; output sees a packet the router sends in
-// a VRF first with the VRF's device, untracked, then with the link. Without zones there is neither
-// chain.
+// conntrackZones puts connections through the links of a VRF with a conntrack zone in that zone.
+// This happens at the raw priority, before conntrack sees them. prerouting first sees a packet from
+// a VRF's link with the link as iifname, and this pass decides its zone. output first sees a packet
+// that the router sends in a VRF with the VRF's device, untracked, and then with the link. Without
+// zones, neither chain is rendered.
 func (f *firewall) conntrackZones(b *strings.Builder) {
 	if len(f.ctZones) == 0 {
 		return
@@ -400,12 +404,14 @@ func (f *firewall) conntrackZones(b *strings.Builder) {
 	}
 }
 
-// prerouting is the reverse-path filter, which NixOS's firewall applies on every other image. fib
-// passes ICMPv6 from :: to link-scope addresses: duplicate address detection's solicitations and
-// MLD reports. A VRF's link passes neighbour discovery through prerouting a second time with the
-// VRF's device as iif, where the strict check of a link-local source fails, so neighbour discovery
-// from link-local sources on the VRFs' devices is accepted first. The hop limit of 255, which no
-// router forwards, keeps it to the link.
+// prerouting renders the reverse-path filter, which NixOS's firewall applies on other images.
+//
+// fib accepts ICMPv6 from :: to link-scope addresses, such as the solicitations of duplicate
+// address detection and MLD reports. Neighbour discovery on a VRF's link passes prerouting a second
+// time with the VRF's device as iif. The strict check of a link-local source would fail there, so
+// neighbour discovery from link-local sources on the VRFs' devices is accepted before it. Only
+// packets with a hop limit of 255 are accepted. No router forwards such packets, so they come from
+// the link.
 func (f *firewall) prerouting(b *strings.Builder) {
 	var fib string
 	switch f.router.RPFilter {
@@ -417,9 +423,9 @@ func (f *firewall) prerouting(b *strings.Builder) {
 		fib = "fib saddr . mark . iif oif exists accept"
 	}
 	var lines []string
-	// A packet from a VRF's link passes prerouting a second time with the VRF's device. The
-	// chain policy-routing marked it after the first pass, which the filter judged; judged again,
-	// it would be judged by its policy's table.
+	// A packet from a VRF's link passes prerouting a second time with the VRF's device. The filter
+	// already checked it in the first pass, and policy-routing then marked it. A second check would
+	// wrongly use the table of its policy.
 	if len(f.policy) > 0 && len(f.vrfDevices) > 0 {
 		lines = append(lines, fmt.Sprintf("iifname %s meta mark & 0x%08x != 0 accept", interfaceSet(f.vrfDevices), policyMarkMask))
 	}
@@ -428,9 +434,10 @@ func (f *firewall) prerouting(b *strings.Builder) {
 		lines = append(lines, "iifname "+interfaceSet(f.vrfDevices)+" ip6 saddr fe80::/10 ip6 hoplimit 255 "+
 			"icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept")
 	}
-	// A virtual router's device takes the packets to its virtual MAC address, from sources its link
-	// reaches, which the strict filter would refuse: a lookup finds the link's route, not the
-	// device's. Sources the device reaches itself, as its link-local ones, pass below.
+	// A virtual router's device receives the packets to its virtual MAC address. The strict filter
+	// would refuse their sources, because a lookup returns the link's route and not the device's.
+	// Sources with a route on the device itself, such as link-local ones, are accepted by the rule
+	// below.
 	if f.router.RPFilter == "strict" {
 		for _, r := range f.vrrp {
 			for _, d := range r.Devices {
@@ -441,9 +448,9 @@ func (f *firewall) prerouting(b *strings.Builder) {
 	writeChain(b, "prerouting", "type filter hook prerouting priority mangle + 10; policy drop;", append(lines, fib))
 }
 
-// vrfLinks are the links of a VRF: its members, the links of its NAT64s, which carry its
-// connections into and out of their namespaces and join it at runtime, and the devices of its
-// virtual routers, which take the connections to their addresses.
+// vrfLinks returns the links of a VRF: its members, the links of its NAT64s and the devices of its
+// virtual routers. A NAT64's link carries the VRF's connections into and out of its namespace and
+// joins the VRF at runtime. A virtual router's device receives the connections to its addresses.
 func (f *firewall) vrfLinks(d derive.Model, vrf string) ([]string, error) {
 	links, err := d.Membership.Links(vrf)
 	if err != nil {
@@ -464,12 +471,14 @@ func (f *firewall) vrfLinks(d derive.Model, vrf string) ([]string, error) {
 	return links, nil
 }
 
-// policyRouting is the chain policy-routing, after the reverse-path filter, which judges a packet
-// by the table of the link it came in on: marked before, it would be judged by its policy's
-// table. The routing decision follows every prerouting chain, so the mark decides it. The route
-// chain output-routing, outside the namespace of the FirewallPolicy documents' chains, marks the
-// router's own packets and routes them again. A ruleset without
-// PolicyRoute documents and NextHops that route replies has neither chain.
+// policyRouting renders the chain policy-routing, which marks packets for the routing decision
+// after all prerouting chains. It runs after the reverse-path filter, which must check a packet
+// with the table of the link where it arrived. If the packet were already marked, the filter would
+// use its policy's table.
+//
+// The route chain output-routing marks the router's own packets and routes them again. Its name
+// cannot conflict with the chains of the FirewallPolicy documents. Without PolicyRoute documents
+// and NextHops that route replies, neither chain is rendered.
 func (f *firewall) policyRouting(b *strings.Builder) {
 	if len(f.policy) > 0 {
 		writeChain(b, "policy-routing", "type filter hook prerouting priority mangle + 20; policy accept;", f.policy)
@@ -479,9 +488,8 @@ func (f *firewall) policyRouting(b *strings.Builder) {
 	}
 }
 
-// input accepts the protected traffic, chalkd's port on the management interfaces and the
-// openings, then hands each connection from a zone to the policy to local of that zone, and drops
-// the rest.
+// input accepts the protected traffic, chalkd's port on the management interfaces and the openings.
+// It then sends each connection from a zone to that zone's policy to local, and drops the rest.
 func (f *firewall) input(b *strings.Builder) {
 	api := fmt.Sprintf("tcp dport %d accept", f.port)
 	if f.router.Management.Interfaces != nil {
@@ -509,10 +517,10 @@ func (f *firewall) input(b *strings.Builder) {
 	writeChain(b, "input", "type filter hook input priority filter; policy drop;", lines)
 }
 
-// forward accepts everything while no policy goes between two zones and the ruleset is not closed.
-// Otherwise it accepts the protected traffic, the NAT64s' translated traffic, which no policy
-// filters, and destination-translated connections, hands each connection to its zones' policy, and
-// drops the rest, also to or from an interface in no zone.
+// forward accepts everything if there is no policy between two zones and the ruleset is not closed.
+// Otherwise it accepts the protected traffic, the translated traffic of the NAT64s, which no policy
+// filters, and destination-translated connections. It then sends each connection to its zones'
+// policy and drops the rest, including traffic to or from an interface without a zone.
 func (f *firewall) forward(b *strings.Builder) {
 	var between []policyChain
 	for _, p := range f.policies {
@@ -530,13 +538,14 @@ func (f *firewall) forward(b *strings.Builder) {
 		"icmpv6 type { " + icmpv6Errors + " } accept",
 		"icmp type { " + icmpErrors + " } accept",
 	}
-	// A NAT64's link carries what Jool translated: out of it IPv6 from the prefix and IPv4 from
-	// the pool or, for an own pool, the inner address; into it IPv6 to the prefix and IPv4 to an
-	// explicit pool. An own pool's IPv4 comes back to the masqueraded connections alone. Anything
-	// else on the link goes on to the zones, which hold no NAT64's link, and is dropped.
+	// A NAT64's link carries translated packets. Packets from it are IPv6 from the prefix, or IPv4
+	// from the pool, which is the inner address if the document has no pool. Packets to it are IPv6
+	// to the prefix, or IPv4 to an explicit pool. Without an explicit pool, IPv4 packets only
+	// return for masqueraded connections. Other packets on the link continue to the zones' rules.
+	// No zone has a NAT64's link, so they are dropped.
 	for _, n := range f.nat64 {
 		link, c := strconv.Quote(derive.NAT64LinkPrefix+n.Name), strconv.Quote("NAT64 "+n.Name)
-		// The forward hook sees a packet from a VRF's link with the VRF's device as iifname.
+		// For a packet from a VRF's link, the forward hook sees the VRF's device as iifname.
 		from := "iifname " + link
 		if n.VRF != derive.DefaultVRF {
 			from = "meta sdifname " + link
@@ -569,9 +578,10 @@ func (f *firewall) forward(b *strings.Builder) {
 	writeChain(b, "forward", "type filter hook forward priority filter; policy drop;", lines)
 }
 
-// translation renders the NATRule documents, in the order of their names: dnat in dstnat after the
-// NAT64s' links and pools, masquerade and snat in srcnat after the NAT64s' lines. A ruleset without
-// NAT rules and without an own pool of a NAT64 has neither chain.
+// translation renders the NATRule documents, sorted by name. dnat rules are in dstnat, after the
+// lines for the NAT64s' links and pools. masquerade and snat rules are in srcnat, after the NAT64s'
+// lines. Neither chain is rendered without NAT rules and without a NAT64 that uses its inner
+// address as pool.
 func (f *firewall) translation(b *strings.Builder) error {
 	var dst, src []string
 	for _, n := range f.nat {
@@ -585,9 +595,9 @@ func (f *firewall) translation(b *strings.Builder) error {
 			src = append(src, line)
 		}
 	}
-	// No rule translates the destination of a connection out of a NAT64's link, which Jool
-	// translated already, or to its prefix or explicit pool, whose addresses belong to the NAT64
-	// whole.
+	// No rule may translate the destination of a connection from a NAT64's link, because the NAT64
+	// has already translated it. The same applies to connections to its prefix or explicit pool,
+	// whose addresses belong entirely to the NAT64.
 	if len(dst) > 0 {
 		var exempt []string
 		for _, n := range f.nat64 {
@@ -616,10 +626,12 @@ func (f *firewall) translation(b *strings.Builder) error {
 	return nil
 }
 
-// nat64Lines are the source NAT lines of the NAT64s, ahead of the NATRules': no rule translates a
-// connection into a NAT64's link, from its prefix, which IPv4 hosts open towards IPv6 through it,
-// or from its explicit pool, and the main namespace masquerades an own pool's inner address to the
-// address of the link a connection leaves through, within the ports Jool takes of it.
+// nat64Lines returns the source NAT lines of the NAT64s, which come before those of the NATRules.
+// No rule translates a connection into a NAT64's link, from its prefix (which IPv4 hosts open to
+// IPv6 through the NAT64) or from its explicit pool.
+//
+// Without an explicit pool, the router's namespace masquerades the inner address as the address of
+// the outgoing link. It uses the ports that the NAT64 uses of the inner address.
 func (f *firewall) nat64Lines() []string {
 	var lines []string
 	for _, n := range f.nat64 {
@@ -638,8 +650,8 @@ func (f *firewall) nat64Lines() []string {
 	return lines
 }
 
-// natLine renders a NATRule. It guards a rule without its place or to, and a zone without links,
-// whose empty set nftables would not load.
+// natLine renders a NATRule. A rule without its place or to, or a zone without links, is an
+// internal error. nftables would not load the empty set of such a zone.
 func (f *firewall) natLine(doc derive.Named[derive.NATSpec]) (string, error) {
 	n := doc.Spec
 	family := familyWords[n.Family]
@@ -697,7 +709,7 @@ func (f *firewall) natLine(doc derive.Named[derive.NATSpec]) (string, error) {
 	return strings.Join(parts, " "), nil
 }
 
-// familyWords are nftables's words for the address families: ip and ip6.
+// familyWords are the keywords for the address families in nftables: ip and ip6.
 var familyWords = map[derive.Family]string{derive.IPv4: "ip", derive.IPv6: "ip6"}
 
 func (p policyChain) lines() []string {
@@ -705,7 +717,7 @@ func (p policyChain) lines() []string {
 	for i, r := range p.rules {
 		verdict := verdictOf(r.Action)
 		if r.Log {
-			// A log prefix holds 127 bytes at most.
+			// A log prefix can have at most 127 bytes.
 			verdict = fmt.Sprintf("log prefix %q %s", fmt.Sprintf("%.100s %d: ", p.name, r.number), verdict)
 		}
 		lines[i] = joinWords(matchLine(r.TrafficMatch, r.ICMPTypes, nil), verdict)
@@ -713,8 +725,8 @@ func (p policyChain) lines() []string {
 	return lines
 }
 
-// matchLine serializes an expanded match. Addresses, DSCP and ICMP types
-// already identify the packet family, so only other matches need nfproto.
+// matchLine renders an expanded match. Addresses, DSCP and ICMP types already determine the
+// packet's family, so only other matches need nfproto.
 func matchLine(m derive.TrafficMatch, icmpTypes []derive.ICMPType, dscp []string) string {
 	var parts []string
 	if m.Family != nil {
@@ -757,8 +769,8 @@ func joinWords(parts ...string) string {
 	return strings.Join(kept, " ")
 }
 
-// rangeMatch is the match of the address ranges of the family fam among ranges on the side dir,
-// saddr or daddr. ok is false when ranges hold none of fam.
+// rangeMatch returns the match for the address ranges of the family fam in ranges. dir is saddr or
+// daddr. ok is false if ranges has none of that family.
 func rangeMatch(fam derive.Family, dir string, ranges []netip.Prefix) (match string, ok bool) {
 	mine := prefixesFor(fam, ranges)
 	if len(mine) == 0 {
@@ -767,8 +779,8 @@ func rangeMatch(fam derive.Family, dir string, ranges []netip.Prefix) (match str
 	return familyWords[fam] + " " + dir + " " + set(prefixes(mine)), true
 }
 
-// prefixes are the address ranges l masked as nftables takes them. The rules of AddressSet and
-// NATRule check that they are of the set's or rule's family.
+// prefixes returns the address ranges l masked, as nftables expects them. The rules of AddressSet
+// and NATRule check that they are of the right family.
 func prefixes(l []netip.Prefix) []string {
 	out := make([]string, len(l))
 	for i, p := range l {
@@ -777,13 +789,14 @@ func prefixes(l []netip.Prefix) []string {
 	return out
 }
 
-// protocolNumbers are the protocols nftables names by number, as it reads the others' names
+// protocolNumbers are the protocols that need a number, because nftables does not know their names
 // without /etc/protocols.
 var protocolNumbers = map[derive.Protocol]string{"gre": "47", "esp": "50", "ah": "51", "ospf": "89", "vrrp": "112"}
 
 // protocolMatch matches the protocol with its ports or ICMP types. The rules of FirewallPolicy,
-// PolicyRoute and NATRule check that ports go with tcp, udp or sctp, ICMP types with icmp or
-// icmpv6 and packet-too-big with icmpv6, so each protocol reads what it takes alone.
+// PolicyRoute and NATRule only allow ports with tcp, udp or sctp, ICMP types with icmp or icmpv6,
+// and packet-too-big with icmpv6. protocolMatch therefore only uses the arguments that fit the
+// protocol.
 func protocolMatch(protocol derive.Protocol, sourcePorts, destinationPorts []derive.PortRange, icmpTypes []derive.ICMPType) string {
 	switch protocol {
 	case "tcp", "udp", "sctp":
@@ -809,7 +822,7 @@ func protocolMatch(protocol derive.Protocol, sourcePorts, destinationPorts []der
 	return "meta l4proto " + protocolNumbers[protocol]
 }
 
-// texts are the values of a string type as strings.
+// texts returns the values of a string type as strings.
 func texts[T ~string](l []T) []string {
 	out := make([]string, len(l))
 	for i, v := range l {
@@ -818,8 +831,8 @@ func texts[T ~string](l []T) []string {
 	return out
 }
 
-// verdictOf is nftables's statement of an action: reject answers with an administratively
-// prohibited error of the packet's family.
+// verdictOf returns nftables's statement for an action. reject answers with an "administratively
+// prohibited" error of the packet's family.
 func verdictOf(action derive.Verdict) string {
 	if action == "reject" {
 		return "reject with icmpx admin-prohibited"
@@ -827,7 +840,7 @@ func verdictOf(action derive.Verdict) string {
 	return string(action)
 }
 
-// interfaceSet is a set of interface names and globs as nftables writes it.
+// interfaceSet returns the interface names and globs as an nftables set.
 func interfaceSet(names []string) string {
 	quoted := make([]string, len(names))
 	for i, n := range names {
@@ -836,32 +849,32 @@ func interfaceSet(names []string) string {
 	return set(quoted)
 }
 
-// set is the anonymous nftables set of the items.
+// set returns the items as an anonymous nftables set.
 func set(items []string) string {
 	return "{ " + strings.Join(items, ", ") + " }"
 }
 
 // An opening is a port of one of the router's services, which the input chain accepts after the
-// protected rules: from the interfaces and source ranges, and to the destination addresses, the
-// service's documents scope it to, empty for any, with a comment that names the document.
+// protected rules. The service's documents limit it to interfaces, source ranges and destination
+// addresses; an empty field means any. The rule's comment names the document.
 type opening struct {
 	comment    string
 	protocol   derive.Protocol
 	ports      []derive.PortRange
 	interfaces []string
-	// vrf is the VRF of the service, "" for the default VRF. The input hook sees a packet from a
-	// VRF's link with the VRF's device as iifname and the link as sdifname.
+	// vrf is the VRF of the service, or "" for the default VRF. For a packet from a VRF's link, the
+	// input hook sees the VRF's device as iifname and the link as sdifname.
 	vrf          string
 	sources      []netip.Prefix
 	destinations []netip.Prefix
-	// family keeps the opening to one family; "" opens both.
+	// family limits the opening to one family. "" opens both.
 	family derive.Family
 }
 
-// bgpOpenings are the ports of each BGPPeer, on its interfaces, in its VRF, or from its address or
-// listen range: TCP 179 and, with BFD, UDP 3784 and 3785 for single-hop sessions plus 4784 for
-// multi-hop ones from an address or listen range, which may hold neighbours beyond the link. A peer
-// on a link is one hop away.
+// bgpOpenings returns the openings of each BGPPeer in its VRF, on its interfaces or from its
+// address or listen range. They are TCP 179 and, with BFD, UDP 3784 and 3785 for single-hop
+// sessions. An address or listen range may have neighbours beyond the link, so it also gets UDP
+// 4784 for multi-hop sessions. A peer on a link is always one hop away.
 func bgpOpenings(peers []derive.Named[derive.PeerSpec]) ([]opening, error) {
 	var out []opening
 	for _, p := range peers {
@@ -905,10 +918,10 @@ func bgpOpenings(peers []derive.Named[derive.PeerSpec]) ([]opening, error) {
 	return out, nil
 }
 
-// ospfOpenings are, on each OSPF document's interfaces that are not passive, in its VRF and the
-// families it carries, OSPF's packets, IP protocol 89, and on those with bfd BFD's single-hop
-// UDP ports 3784 and 3785. A glob stands for the links it matches, as in frr.conf. The renderer
-// of frr.conf refuses an interface of another VRF than the document's.
+// ospfOpenings returns OSPF's packets, IP protocol 89, on each OSPF document's interfaces that are
+// not passive, in its VRF and for its families. Interfaces with bfd also get BFD's single-hop UDP
+// ports 3784 and 3785. A glob covers the links it matches, as in frr.conf. The renderer of frr.conf
+// refuses an interface in another VRF than the document's.
 func ospfOpenings(docs []derive.Named[derive.OSPFSpec]) ([]opening, error) {
 	var out []opening
 	for _, o := range docs {
@@ -952,8 +965,9 @@ func ospfOpenings(docs []derive.Named[derive.OSPFSpec]) ([]opening, error) {
 	return out, nil
 }
 
-// vrrpOpenings are VRRP's advertisements, IP protocol 112, on each virtual router's link, in the
-// link's VRF and the families of its addresses, where vrrpd receives them.
+// vrrpOpenings returns VRRP's advertisements, IP protocol 112, on each virtual router's link, where
+// vrrpd receives them. They are limited to the link's VRF and the families of the virtual router's
+// addresses.
 func vrrpOpenings(routers []derive.VRRPRouter) []opening {
 	out := make([]opening, 0, len(routers))
 	for _, r := range routers {
@@ -966,7 +980,7 @@ func vrrpOpenings(routers []derive.VRRPRouter) []opening {
 	return out
 }
 
-// conntrackSyncOpenings are conntrackd's UDP port on the ConntrackSync's link, from the other
+// conntrackSyncOpenings returns conntrackd's UDP port on the ConntrackSync's link, from the other
 // router.
 func conntrackSyncOpenings(syncs []derive.Named[derive.ConntrackSyncSpec]) []opening {
 	out := make([]opening, 0, len(syncs))
@@ -983,9 +997,9 @@ func conntrackSyncOpenings(syncs []derive.Named[derive.ConntrackSyncSpec]) []ope
 	return out
 }
 
-// wireGuardOpenings are the UDP ports of the WireGuards, from anywhere: a peer may send from any
-// address, as a laptop behind NAT does, and the tunnel's packets travel in the default VRF
-// whatever VRF holds the interface.
+// wireGuardOpenings returns the UDP ports of the WireGuards, open from anywhere, because a peer may
+// send from any address, for example a laptop behind NAT. The tunnel's packets are in the default
+// VRF, even if the interface is in another one.
 func wireGuardOpenings(wgs []derive.Named[derive.WireGuardSpec]) []opening {
 	out := make([]opening, 0, len(wgs))
 	for _, w := range wgs {
@@ -998,8 +1012,9 @@ func wireGuardOpenings(wgs []derive.Named[derive.WireGuardSpec]) []opening {
 	return out
 }
 
-// resolverOpenings are DNS's UDP and TCP port 53 of each Resolver, from its clients' ranges to the
-// addresses it listens on, in its VRF alone; the default VRF's sockets take nothing from VRFs.
+// resolverOpenings returns DNS's UDP and TCP port 53 of each Resolver, from its clients' ranges to
+// the addresses it listens on, only in its VRF. Sockets in the default VRF do not receive packets
+// from other VRFs.
 func resolverOpenings(resolvers []derive.Named[derive.ResolverSpec]) ([]opening, error) {
 	var out []opening
 	for _, r := range resolvers {
@@ -1009,7 +1024,7 @@ func resolverOpenings(resolvers []derive.Named[derive.ResolverSpec]) ([]opening,
 			return nil, render.Within(what, err)
 		}
 		o := opening{comment: what, ports: []derive.PortRange{"53"}}
-		// The input hook sees a packet from a VRF's link with the VRF's device as iifname.
+		// For a packet from a VRF's link, the input hook sees the VRF's device as iifname.
 		vrf, err := derive.VRFName(r.Spec.VRF)
 		if err != nil {
 			return nil, render.Within(what, err)
@@ -1028,17 +1043,22 @@ func resolverOpenings(resolvers []derive.Named[derive.ResolverSpec]) ([]opening,
 	return out, nil
 }
 
-// linkLocal are the IPv6 link-local addresses, which DHCPv6 clients send from, and anyIPv4 every
-// IPv4 address, which a DHCPv4 client without an address sends from as 0.0.0.0.
+// linkLocal are the IPv6 link-local addresses, from which DHCPv6 clients send. anyIPv4 is every
+// IPv4 address, because a DHCPv4 client without an address sends from 0.0.0.0.
 var (
 	linkLocal = netip.MustParsePrefix("fe80::/10")
 	anyIPv4   = netip.MustParsePrefix("0.0.0.0/0")
 )
 
-// dhcpOpenings are the DHCP ports of the DHCPv6 servers and the relays, in their links' VRF: UDP
-// 547 from link-local addresses on an IPv6 DHCPSubnet's link and on a DHCPRelay's links with an
-// IPv6 server, and UDP 67 on a DHCPRelay's links with an IPv4 server. Kea's DHCPv4 server uses raw
-// sockets ahead of the firewall, and the servers' answers to the relay pass as replies.
+// dhcpOpenings returns the DHCP ports of the DHCPv6 servers and the relays, in the VRF of their
+// links:
+//
+//   - UDP 547 from link-local addresses, on the link of an IPv6 DHCPSubnet and on the links of a
+//     DHCPRelay with an IPv6 server.
+//   - UDP 67 on the links of a DHCPRelay with an IPv4 server.
+//
+// Kea's DHCPv4 server needs none, because it uses raw sockets, which receive packets before the
+// firewall. The servers' answers to the relay are accepted as replies.
 func dhcpOpenings(d derive.Model) ([]opening, error) {
 	subnets, err := d.Subnets()
 	if err != nil {
@@ -1076,8 +1096,8 @@ func dhcpOpenings(d derive.Model) ([]opening, error) {
 	return out, nil
 }
 
-// lines renders the opening: a line per family of its sources and destinations, or one without
-// either. A family that one of them names and the other lacks has no line.
+// lines renders the opening with a line for each family of its sources and destinations, or with
+// one line if it has neither. A family that only one of them has gets no line.
 func (o opening) lines() []string {
 	match := protocolMatch(o.protocol, nil, o.ports, nil)
 	if o.family != "" {

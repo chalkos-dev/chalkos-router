@@ -1,19 +1,20 @@
-# Flake checks run on every pull request and push to main. Nightly runs also boot every VM
-# and end-to-end test. Pull requests select those jobs by label, as .github/labels.yml lists.
-# Adding a label runs the workflow again. Every
-# run but a draft's also runs govulncheck, which reads the Go vulnerability database from the
-# network and so runs outside the flake's checks, and the release pull request runs release-pr.
-# The container test, which runs Docker outside the flake's checks too, runs on a push to main, in
-# the nightly run, and on a ready pull request with the label e2e or e2e:container. A
-# pull request's title, which a squash merge makes the subject of its commit on main, must be a
-# Conventional Commit, and each of its commits must carry its author's DCO sign-off. A push to main
-# and the nightly run, which calls this workflow, open or update an issue labelled ci-failure when a
-# check fails. The job result is the one check that branch protection requires.
-# Branch protection does not require a branch to be up to date with main: bringing every open
-# pull request up to date after each merge costs a full run each, and the run of the push to main
-# catches the rare change that breaks only beside another. The release pull request, whose files
-# depend on everything merged before it, instead waits in release-pr for a box that a maintainer
-# ticks once main has settled.
+# The checks of every pull request, every push to main and the nightly run, which calls this
+# workflow. Branch protection requires the job result, which combines the others.
+#
+# Some jobs do not always run:
+#
+# - The VM and end-to-end tests all run at night. A pull request selects them by label, as listed in
+#   .github/labels.yml. Adding a label runs the workflow again.
+# - The container test runs on pushes to main, at night, and on a ready pull request with the label
+#   e2e or e2e:container. It needs Docker, so it is not a flake check.
+# - govulncheck skips draft pull requests. It needs the network, so it is not a flake check.
+#
+# A failure on main or in the nightly run opens or updates the issue labelled ci-failure.
+#
+# Pull requests may merge without being up to date with main, since updating each one after every
+# merge would cost a full run. The push to main catches changes that only break together. The
+# release pull request depends on everything merged before it, so the job release-pr checks that it
+# is current.
 name: ci
 
 on:
@@ -23,7 +24,7 @@ on:
     branches: [main]
   workflow_call:
 
-# A pull request's newer run cancels its older one; every commit on main runs to its end.
+# A new push to a pull request cancels its older run. Runs on main always finish.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -42,8 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Installs Nix with the binary cache in the GitHub Actions cache, which every run reads and
-      # writes what it builds to, in its branch's scope.
+      # Every run reads the binary cache and writes its builds to its own branch's scope.
       - uses: ./.github/actions/nix
       - name: nix flake check
         run: nix flake check --print-build-logs --keep-going
@@ -92,17 +92,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Nix with KVM, which the VMs need, and the binary cache.
+      # Provides KVM, which the VMs need, and the binary cache.
       - uses: ./.github/actions/nix
       - name: Build ${{ matrix.check }}
         env:
           CHECK: ${{ matrix.check }}
         run: nix build --print-build-logs --no-link ".#$CHECK"
 
-  # govulncheck checks the Go code against the Go vulnerability database, which it reads from
-  # vuln.go.dev, and fails when the code calls a function with a known vulnerability; one in a
-  # module the code requires but does not call passes. The database changes every day, so the
-  # nightly run also finds a new advisory against main.
+  # Fails when the code calls a function with a known vulnerability; unused vulnerable code in a
+  # required module passes. It reads vuln.go.dev, which changes every day, so the nightly run also
+  # finds new advisories against main.
   govulncheck:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
@@ -119,11 +118,9 @@ jobs:
       - name: Check for vulnerabilities the Go code calls
         run: nix run .#govulncheck
 
-  # The container test runs the image router-container in Docker, which the Nix sandbox cannot
-  # reach, so it runs on the runner as the app container-test: the containerlab example's two
-  # routers and its client, unprivileged, with Docker networks for the example's links.
-  # It runs on a push to main, in the nightly run, and on a ready pull request
-  # with the label e2e or e2e:container.
+  # Runs the image router-container in Docker, which the Nix sandbox cannot reach. The test starts
+  # the containerlab example's two routers and its client as unprivileged containers, with Docker
+  # networks for the links.
   container:
     if: >-
       ${{ !github.event.pull_request.draft && (github.event_name != 'pull_request'
@@ -140,25 +137,27 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/nix
-      # A container loads no kernel module, so the host loads those of the example's features:
-      # macvlan for VRRP's devices and tun for TAYGA.
+      # Containers cannot load kernel modules, so the host has to. VRRP's devices need macvlan and
+      # TAYGA needs tun.
       - name: Load the routers' kernel modules
         run: sudo modprobe -a macvlan tun nf_tables nf_nat
       - name: Run the routers and the client
         run: nix run .#container-test
 
-  # The release pull request holds exactly one commit, release-please's, on the tip of its base.
-  # Its versioned files and changelog are then those of every pull request merged before it.
-  # Branch protection does not require branches to be up to date, and GitHub runs no check again
-  # when main moves, so a passed run can belong to an older main. release-please rebuilds the pull
-  # request within about a minute of a push to main, as one commit on the new tip, and writes its
-  # description again, which leaves the checkbox of its footer unticked. A maintainer ticks the box
-  # once main has settled; the edit runs the workflow again, and this job then checks, at run time
-  # rather than from the event, that the box is ticked, that the head is release-please's commit on
-  # main's current tip, and that the release workflow of that tip has finished, so release-please
-  # has nothing left to rebuild. "Update branch" adds a merge commit with main's changes but none of
-  # the release's, which this job refuses. Every other pull request skips it, and so does the
-  # release pull request while it is a draft.
+  # Checks that the release pull request matches the current main before it merges. Its changelog
+  # and versions must cover every change merged so far, but GitHub does not rerun checks when main
+  # moves.
+  #
+  # release-please rebuilds the pull request about a minute after each push to main and unticks the
+  # box in its description. A maintainer ticks the box once main has settled, which starts this job.
+  # It then checks that:
+  #
+  # - the box is ticked,
+  # - the head is release-please's single commit on top of main,
+  # - the release workflow for that commit of main has finished.
+  #
+  # Do not use "Update branch": it adds a merge commit without the release's changes, and the job
+  # fails.
   release-pr:
     if: github.event_name == 'pull_request' && github.head_ref == 'release-please--branches--main' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
@@ -166,7 +165,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      # The release workflow's runs of main's tip.
+      # To look up the release workflow's runs.
       actions: read
     steps:
       - name: Check that main has settled under the release pull request
@@ -176,14 +175,13 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           BASE: ${{ github.base_ref }}
-          # The commits of release-please, which acts as the release GitHub App's bot.
+          # The author of release-please's commits.
           RELEASE_BOT: 365722850+chalkos-releaser[bot]@users.noreply.github.com
-          # The checkbox of pull-request-footer in release-please-config.json.
+          # Must match pull-request-footer in release-please-config.json.
           SETTLED: "main has settled:"
         run: |
           failed=0
-          # The description as it is now: the event's copy is older when the box was ticked after
-          # the run was queued.
+          # Read the description now, because the event's copy may predate the ticked box.
           body=$(gh api "repos/$GH_REPO/pulls/$NUMBER" --jq .body | tr -d '\r')
           if ! grep -qiF -- "- [x] $SETTLED" <<<"$body"; then
             echo "::error title=Box not ticked::once $BASE has settled and the release workflow of its tip has finished, tick the box \"$SETTLED ...\" in the description of the release pull request; the edit runs CI again"
@@ -211,7 +209,7 @@ jobs:
           fi
           exit "$failed"
 
-  # A squash merge makes the pull request's title the subject of its commit on main.
+  # The title becomes the commit subject on main when the pull request is squashed.
   pr-title:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -228,8 +226,7 @@ jobs:
           TITLE: ${{ github.event.pull_request.title }}
         run: .github/scripts/pr-title.sh "$TITLE"
 
-  # Each commit of a pull request carries a Signed-off-by trailer of its author, which certifies
-  # the Developer Certificate of Origin; Renovate's commits need none.
+  # Every commit needs its author's Signed-off-by trailer. Renovate's commits are exempt.
   dco:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -247,8 +244,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: .github/scripts/dco.sh "$BASE" "$HEAD"
 
-  # The jobs of pull requests alone pass on a push or the nightly run when skipped, govulncheck
-  # on a draft pull request, and container on a pull request without its labels.
+  # A skipped job counts as passed where it does not apply: pull request jobs on a push or at night,
+  # govulncheck on a draft, and container on a pull request without its labels.
   result:
     needs: [check, e2e-checks, e2e, govulncheck, container, release-pr, pr-title, dco]
     if: always()
@@ -270,7 +267,8 @@ jobs:
         run: |
           echo "checks: $CHECK, e2e: $E2E_CHECKS $E2E, govulncheck: $GOVULNCHECK, container: $CONTAINER, release pull request: $RELEASE_PR, title: $PR_TITLE, sign-offs: $DCO"
           passed() { [ "$1" = success ] || { [ "$EVENT" != pull_request ] && [ "$1" = skipped ]; }; }
-          # Require every selected check, including the complete nightly matrix.
+          # The nightly run must have run the whole matrix, and a pull request every check its
+          # labels select.
           case "$EVENT" in
             push)
               [ "$E2E_CHECKS" = skipped ]
@@ -287,8 +285,7 @@ jobs:
             { [ "$CONTAINER" = success ] || { [ "$EVENT" = pull_request ] && [ "$CONTAINER" = skipped ]; }; } &&
             { [ "$RELEASE_PR" = success ] || [ "$RELEASE_PR" = skipped ]; }
 
-  # A failed check on a push to main or in the nightly run opens the issue labelled ci-failure, or
-  # comments on the open one.
+  # Opens the issue labelled ci-failure, or comments on it if it is already open.
   report:
     needs: result
     if: always() && github.event_name != 'pull_request' && needs.result.result == 'failure'

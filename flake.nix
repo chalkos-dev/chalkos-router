@@ -1,8 +1,8 @@
 {
   description = "chalkos-router: the router flavor of chalkos, a network OS built from NixOS modules";
 
-  # chalkos pinned to a release tag, and its nixpkgs, which chalkos-router's images and programs
-  # build with. go.mod requires the same release; the two move together.
+  # Pinned to a release tag. chalkos-router's images and programs also use its nixpkgs. go.mod must
+  # require the same release.
   inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.38.0";
   inputs.nixpkgs.follows = "chalkos/nixpkgs";
 
@@ -21,8 +21,7 @@
       frr = pkgs.callPackage ./nix/packages/frr.nix { };
       # The documentation site, published at router.chalkos.dev.
       docs = import ./nix/docs { inherit pkgs chalkos; };
-      # The router image of each platform the flavor is built for, router-<platform>, as mkImages
-      # takes it.
+      # One router image per platform, router-<platform>, in the format mkImages expects.
       imageList =
         map
           (platform: {
@@ -36,16 +35,16 @@
             "container"
           ];
       images = chalkos.lib.mkImages {
-        # The test secrets' cluster CA as the Bootstrap CA, so the e2e tests install the nodes with
-        # the secrets' admin certificate.
+        # The e2e tests install the nodes with the test secrets' admin certificate, so their cluster
+        # CA has to be the Bootstrap CA.
         bootstrapCA = ./test/fixtures/secrets/bootstrap-ca.pem;
         revision = self.rev or self.dirtyRev or null;
         images = imageList;
       };
     in
     {
-      # nix flake init -t github:chalkos-dev/chalkos-router#router-lab: a router and a client that
-      # chalklab runs as VMs.
+      # nix flake init -t github:chalkos-dev/chalkos-router#router-lab creates a lab with a router
+      # and a client, which chalklab runs as VMs.
       templates.router-lab = {
         path = ./templates/router-lab;
         description = "A chalkos-router router and a client on its LAN that chalklab runs on this machine";
@@ -73,12 +72,11 @@
           ;
       };
 
-      # The image's evaluated NixOS system, whose parts build on their own, such as its schemas:
-      # nix build .#nixosConfigurations.router-kvm.config.system.build.chalkosSchemas
+      # Each image's evaluated NixOS system. It lets you build parts of an image, such as its
+      # schemas: nix build .#nixosConfigurations.router-kvm.config.system.build.chalkosSchemas
       nixosConfigurations = chalkos.lib.nixosOf images;
 
-      # The images a release publishes, as nix/release.nix describes them: every image of the
-      # flake.
+      # The images a release publishes: every image of the flake, described by nix/release.nix.
       releaseImages.${system} = import ./nix/release.nix {
         inherit self chalkos;
         inherit (pkgs) lib;
@@ -86,11 +84,10 @@
       };
 
       apps.${system} = {
-        # nix run .#govulncheck: chalkos's govulncheck, with the Go release chalkos's go.mod names,
-        # which go.mod here follows; it checks the Go code of the working directory.
+        # nix run .#govulncheck checks the Go code in the working directory. It is chalkos's
+        # govulncheck and uses the Go release that chalkos builds with, which go.mod here follows.
         govulncheck = chalkos.apps.${system}.govulncheck;
-        # nix run .#container-test: the containerlab example's routers and client in Docker,
-        # nix/container-test.nix.
+        # nix run .#container-test runs the containerlab example's routers and client in Docker.
         container-test = {
           type = "app";
           program = pkgs.lib.getExe (
@@ -105,8 +102,8 @@
         };
       };
 
-      # nix flake check: the image's tests, the Go tests, the lint, the strict docs build and the
-      # release images' checks, nix/checks/release.nix.
+      # nix flake check runs the image's tests, the Go tests, the lint, the strict docs build and
+      # the checks of the release images.
       checks.${system} =
         chalkos.lib.testsOf images
         // {
@@ -124,9 +121,9 @@
           images = self.releaseImages.${system};
         };
 
-      # The checks that boot a VM, which nix flake check leaves out: nix build .#vmChecks.frr,
-      # .#vmChecks.dataplane or .#vmChecks.dhcp, and the end-to-end checks of nix/e2e.nix, such as
-      # nix build .#e2e.router-pair
+      # Checks that boot a VM, which nix flake check leaves out. Run them with nix build
+      # .#vmChecks.frr, .#vmChecks.dataplane or .#vmChecks.dhcp. The end-to-end checks are in
+      # nix/e2e.nix, such as nix build .#e2e.router-pair
       legacyPackages.${system} = {
         vmChecks.frr = import ./nix/checks/frr {
           inherit pkgs;

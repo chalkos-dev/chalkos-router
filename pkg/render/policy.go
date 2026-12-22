@@ -15,55 +15,61 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// Policy routing: the PolicyRoute documents' rules mark the packets they match in the chain
-// policy-routing of the firewall, a mark per target table, and a rule of the kernel per mark sends
-// the marked packets to the table. networkd keeps the kernel's rules and the NextHops' tables:
-// router-networkd renders the rules and each NextHop table's unreachable default routes into the
-// Network of lo, which never goes down, and the default route through a next hop into the Network
-// of the next hop's link, which networkd adds again each time the link comes up.
+// Policy routing: in the firewall's chain policy-routing, the rules of the PolicyRoute documents
+// mark the packets they match. There is one mark per target table, and for each mark a kernel rule
+// that sends the packets to that table.
+//
+// networkd manages the kernel's rules and the tables of the NextHops. router-networkd renders the
+// rules and the unreachable default routes of each NextHop's table into the Network of lo, which
+// never goes down. The default route through a next hop is in the Network of the next hop's link,
+// so networkd adds it again each time the link comes up.
 
 const (
-	// policyMarkMask are the bits of the packet mark that say a packet's target; Kubernetes,
-	// which never shares an image with the router flavor, takes single bits outside them.
+	// policyMarkMask are the bits of the packet mark that contain a packet's target. Kubernetes
+	// uses single bits outside them, although it never shares an image with the router flavor.
 	policyMarkMask = 0x00ff0000
-	// policyMarkShift places a target's number in the mask.
+	// policyMarkShift is the position of a target's number in the mask.
 	policyMarkShift = 16
-	// probeDiverted is set, outside the mask, in the packet mark of a connection's first packet
-	// whose target router-probe took off, so the pass with a VRF's device meets no rule again.
+	// probeDiverted is set, outside the mask, in the packet mark of a connection's first packet if
+	// router-probe has removed its target. The pass with a VRF's device then does not apply the
+	// rules again.
 	probeDiverted = 0x01000000
-	// policyRulePriority places the kernel's rules of the targets before the l3mdev rule of the
-	// VRFs, 1000, so that a policy sends traffic into and out of a VRF.
+	// policyRulePriority puts the kernel's rules for the targets before the VRFs' l3mdev rule at
+	// 1000, so that a policy can send traffic into and out of a VRF.
 	policyRulePriority = 900
-	// policyUnit names the Network that holds the rules and the unreachable defaults when no
-	// Network of the config matches lo.
+	// policyUnit is the Network with the rules and the unreachable defaults, if no Network of the
+	// config matches lo.
 	policyUnit = "00-policy-routing"
-	// connChose is set in the mark of a connection that the chain saw and no rule routed; its other
-	// bits are the table of the NextHop that routes its replies, or 0. A rule keeps its target's
-	// table, below the bit, as the mark of the connection it routes.
+	// connChose is set in the mark of a connection that the chain has seen but no rule has routed.
+	// The other bits are the table of the NextHop that routes its replies, or 0. For a connection
+	// that a rule has routed, the mark is the target's table, without this bit.
 	connChose = 0x80000000
-	// localZone is the zone of a PolicyRoute's in that is the router itself, whose own traffic the
-	// route chain output-routing routes.
+	// localZone is the zone in a PolicyRoute's in that stands for the router itself. Its own
+	// traffic is routed by the route chain output-routing.
 	localZone = "local"
 )
 
-// routeTarget is a table the PolicyRoute documents or a NextHop's replies send traffic to, the mark
-// that sends it, and whether a rule targets it.
+// routeTarget is a table to which the PolicyRoute documents or a NextHop's replies send traffic,
+// with its mark and whether a rule targets it.
 type routeTarget struct {
 	table uint32
 	mark  uint32
 	ruled bool
 }
 
-// policyTargets gives each distinct table of the PolicyRoute documents' targets and of the NextHops
-// that route replies, sorted by number, its mark, (index+1)<<16; rules that name one table share
-// it. Other NextHops that no rule names take no mark. It refuses more than 255 tables, which the
-// mark's 8 bits cannot tell apart, naming the rule whose target is the 256th table, a table whose
-// highest bit, connChose, a connection's mark keeps for itself, two NextHops that route the
-// replies on one link and family or on a VRF's link, and the router's own traffic to a VRF.
+// policyTargets returns the distinct tables of the PolicyRoute documents' targets and of the
+// NextHops that route replies, sorted by number. Each has the mark (index+1)<<16, which all rules
+// with the same table share. Other NextHops without a rule get no mark. policyTargets refuses:
+//
+//   - more than 255 tables, which the mark's 8 bits cannot distinguish. The refusal is for the rule
+//     whose target is the 256th table.
+//   - a table with the highest bit, connChose, which is reserved in a connection's mark.
+//   - two NextHops that route the replies on the same link and family, or one on a VRF's link.
+//   - the router's own traffic to a VRF.
 func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error) {
-	// tables tells whether a rule targets each table.
+	// tables tells for each table whether a rule targets it.
 	tables := map[uint32]bool{}
-	// past and pastRule name the rule whose target is the 256th table, if any.
+	// past and pastRule are the document and the rule whose target is the 256th table, if any.
 	past, pastRule := "", -1
 	for _, p := range d.PolicyRoutes {
 		for i, r := range p.Spec.Rules {
@@ -126,8 +132,8 @@ func policyTargets(d derive.Model, t derive.PolicyTables) ([]routeTarget, error)
 	return targets, nil
 }
 
-// targetVRF is the VRF a rule's target sends traffic into: its VRF, its NextHop link's VRF, or
-// DefaultVRF for a table.
+// targetVRF returns the VRF into which a rule's target sends traffic: the target's VRF, the VRF of
+// its NextHop's link, or DefaultVRF for a table.
 func targetVRF(d derive.Model, t derive.PolicyTables, r derive.PolicyRule) (string, error) {
 	to := r.To
 	switch {
@@ -143,7 +149,7 @@ func targetVRF(d derive.Model, t derive.PolicyTables, r derive.PolicyRule) (stri
 	return derive.DefaultVRF, nil
 }
 
-// family is the nfproto of an address.
+// family returns the nfproto of an address.
 func family(a netip.Addr) string {
 	if a.Is6() {
 		return "ipv6"
@@ -151,7 +157,7 @@ func family(a netip.Addr) string {
 	return "ipv4"
 }
 
-// markOf is the mark of the table of a rule's target among the targets.
+// markOf returns the mark of the given table in targets.
 func markOf(targets []routeTarget, table uint32) uint32 {
 	for _, t := range targets {
 		if t.table == table {
@@ -161,32 +167,38 @@ func markOf(targets []routeTarget, table uint32) uint32 {
 	return 0
 }
 
-// policyLines are the lines of the chain policy-routing. A packet another pass marked keeps its
-// mark, and so, on a VRF device's pass, does one whose target router-probe took off. A packet of
-// a connection whose first packet a rule routed takes that rule's target again in the original
-// direction, a reply to a connection that came in on the link of a NextHop that routes replies
-// takes the NextHop's, and other replies take no mark. A connection with a mark
-// takes no mark past its first packet, also while conntrack still calls it new for want of a
-// reply; only the second pass of the first packet, with a VRF's device, before conntrack confirmed
-// the connection, meets the rules again. A connection opened before the chain existed has no mark and meets the rules once. A
-// new connection keeps connChose, with the table of the NextHop that routes the replies on its
-// link and family, if any; connChose is set only on a connection without a mark, so the VRF
-// device's pass keeps the link's NextHop. A packet to an address of the router in the VRF of its
-// link takes no mark; the line follows the NextHops' replies, as a port forward's packets are
-// still to an address of the router before DNAT. Then each rule of each PolicyRoute document in
-// order marks the packets it matches with the mark of its target, keeps the target's table as the
-// connection's mark, and ends the chain, counting them. A document's in matches the links
-// themselves, the pass whose mark the routing decision after the VRF's pass keeps.
+// policyLines returns the lines of the chain policy-routing, in this order:
 //
-// The connection's mark is the target's table, not its packet mark, which a delivery that adds or
-// removes a target renumbers: a connection keeps its table, and one whose table no rule targets
-// any longer takes the main table. Nothing else on the router marks connections.
+//   - A packet that is already marked keeps its mark. The pass with a VRF's device also ends here for
+//     a packet whose target router-probe has removed.
+//   - A packet of a connection that a rule has routed gets that rule's target again in the original
+//     direction. A reply to a connection that arrived on the link of a NextHop that routes replies
+//     gets the NextHop's target. Other replies get no mark.
+//   - Later packets of a connection that has a mark get no packet mark, even while conntrack still
+//     calls it new because there was no reply. Only the first packet's second pass, with a VRF's
+//     device, continues to the rules, because conntrack has not confirmed the connection yet. A
+//     connection that is older than the chain has no mark, so the rules apply to it once.
+//   - A new connection gets the mark connChose. If a NextHop routes the replies on its link and
+//     family, that NextHop's table is added. connChose is only set on a connection without a mark, so
+//     the pass with the VRF's device keeps the link's NextHop.
+//   - A packet to an address of the router in the VRF of its link gets no mark. This line comes after
+//     the NextHops' replies, because before DNAT the packets of a port forward are still addressed to
+//     the router.
+//   - The rules of the PolicyRoute documents follow in order. Each counts and marks the packets it
+//     matches, stores the target's table as the connection's mark and ends the chain. A document's in
+//     matches the links themselves, so the mark is set in the first pass. The routing decision after
+//     the VRF's pass uses it.
 //
-// The kernel puts the local routes of a VRF's links and device into the VRF's table, where the
-// rule of the local table at priority 0 does not see them, and a mark's rule at 900 would send
-// the packet past the VRF's rule at 1000. fib without iif looks the address up in the table of
-// the VRF of the packet's link, on the link's pass and on the VRF device's alike; with iif it
-// would find local only an address of that very link.
+// The connection's mark is the target's table and not its packet mark, because the packet marks
+// change when a delivery adds or removes a target. A connection therefore keeps its table. If no
+// rule targets that table any more, it uses the main table. Nothing else on the router sets
+// connection marks.
+//
+// The kernel puts the local routes of a VRF's links and device into the VRF's table, where the rule
+// for the local table at priority 0 does not find them. A mark's rule at 900 would then route the
+// packet before the VRF's rule at 1000. fib without iif looks up the address in the table of the
+// VRF of the packet's link, in both passes. With iif, it would only accept addresses of that link
+// as local.
 func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 	lines := []string{fmt.Sprintf("meta mark & 0x%08x != 0 return", policyMarkMask)}
 	if len(f.vrfDevices) > 0 && slices.ContainsFunc(f.tables.Hops, func(h derive.NextHop) bool { return len(h.Probes) > 0 }) {
@@ -220,14 +232,19 @@ func (f *firewall) policyLines(d derive.Model) ([]string, error) {
 	return append(lines, rules...), nil
 }
 
-// outputLines are the lines of the route chain output-routing, which routes the router's own
-// packets again when it changes their mark: the replies of a NextHop that routes replies, the later
-// packets of a connection whose table a rule of any document targets, and, with PolicyRoute
-// documents from local, the rules of those documents for the first packet of the router's own
-// connections, which conntrack has not confirmed yet, except the probes of router-probe; a later
-// packet, of a connection opened before the chain too, keeps its path. A packet from a socket in a
-// VRF passes output with the VRF's device, untracked, then with the link; neither pass meets the
-// rules, whose mark would send it past the VRF's rule.
+// outputLines returns the lines of the route chain output-routing. The kernel routes the router's
+// own packets again if this chain changes their mark. It marks:
+//
+//   - the replies for a NextHop that routes replies.
+//   - later packets of a connection whose table a rule of any document targets.
+//   - the first packet of the router's own connections, by the rules of the PolicyRoute documents from
+//     local. conntrack has not confirmed these connections yet. The probes of router-probe are
+//     excluded. Later packets keep their path, also those of connections that are older than the
+//     chain.
+//
+// A packet from a socket in a VRF passes output twice, first with the VRF's device, untracked, and
+// then with the link. The rules apply to neither pass, because a mark would route the packet before
+// the VRF's rule.
 func (f *firewall) outputLines(d derive.Model) ([]string, error) {
 	local := slices.DeleteFunc(slices.Clone(d.PolicyRoutes), func(p derive.Named[derive.PolicyRouteSpec]) bool { return !fromRouter(p) })
 	replies, originals := f.replyMarks(), f.originalMarks()
@@ -268,9 +285,9 @@ func (f *firewall) outputLines(d derive.Model) ([]string, error) {
 	return append(lines, rules...), nil
 }
 
-// probeLines end output-routing for the probes of router-probe, a line per family with probe
-// addresses, so the main table's route through their next hop takes them and no rule from local
-// sends them through another uplink.
+// probeLines end output-routing for the probes of router-probe, with a line per family that has
+// probe addresses. The probes then use the main table's route through their next hop, and no rule
+// from local sends them through another uplink.
 func (f *firewall) probeLines() []string {
 	var v4, v6 []string
 	for _, h := range f.tables.Hops {
@@ -292,14 +309,14 @@ func (f *firewall) probeLines() []string {
 	return lines
 }
 
-// fromRouter tells whether a PolicyRoute routes the router's own traffic.
+// fromRouter reports whether a PolicyRoute applies to the router's own traffic.
 func fromRouter(p derive.Named[derive.PolicyRouteSpec]) bool {
 	return p.Spec.In != nil && p.Spec.In.Zone != nil && *p.Spec.In.Zone == localZone
 }
 
-// policyRuleLines are the lines of the documents' rules in order: each marks the packets it
-// matches with the mark of its target, keeps the target's table as the connection's mark, and ends
-// the chain, counting them.
+// policyRuleLines returns the lines of the documents' rules in order. Each counts the packets it
+// matches, sets their mark to that of its target, stores the target's table as the connection's
+// mark and ends the chain.
 func (f *firewall) policyRuleLines(docs []derive.Named[derive.PolicyRouteSpec]) ([]string, error) {
 	var lines []string
 	for _, p := range docs {
@@ -327,9 +344,9 @@ func (f *firewall) policyRuleLines(docs []derive.Named[derive.PolicyRouteSpec]) 
 	return lines, nil
 }
 
-// policyHead matches where a PolicyRoute's traffic comes in, as prerouting sees it: the links of
-// its zone, its interfaces or, without in or from local, every packet. It guards a zone of no
-// link, whose empty set nftables would not load.
+// policyHead returns the match for where a PolicyRoute's traffic arrives, as prerouting sees it:
+// the links of its zone, its interfaces, or every packet without in or with from local. A zone
+// without links is an internal error, because nftables would not load its empty set.
 func (f *firewall) policyHead(p derive.Named[derive.PolicyRouteSpec]) (string, error) {
 	what := "PolicyRoute " + p.Name
 	in := p.Spec.In
@@ -353,10 +370,10 @@ func (f *firewall) policyHead(p derive.Named[derive.PolicyRouteSpec]) (string, e
 	}
 }
 
-// policyMatches are a rule's matches, one per family as a firewall rule's, with its DSCP values
-// in front, which nftables matches in each family by its own word. A rule with a next hop matches
-// the NextHop's family alone. The kind's rules check that the match has a term, that it leaves a
-// family, and that the NextHop's family is one the match leaves.
+// policyMatches returns a rule's matches, one per family like for a firewall rule. DSCP values come
+// first, because nftables has a separate keyword for them in each family. A rule with a next hop
+// only matches the NextHop's family. The kind's rules check that the match has a term, that at
+// least one family remains, and that the NextHop's family is one of them.
 func (f *firewall) policyMatches(r derive.PolicyRule) ([]string, error) {
 	m := r.Match
 	match := m.TrafficMatch
@@ -383,14 +400,20 @@ func (f *firewall) policyMatches(r derive.PolicyRule) ([]string, error) {
 	return out, nil
 }
 
-// withPolicyRoutes is docs with the kernel's rules of the PolicyRoute targets, every NextHop
-// table's unreachable defaults and an unreachable route of each probe address in the Network of lo,
-// and each NextHop's default route and the routes of its probe addresses through it in its link's
-// Network. A NextHop that no rule names gets its table too, so the units do not depend on the
-// rules. A Network that matches lo or the link alone by Name= takes them; without one for lo, a
-// Network 00-policy-routing holds them. It refuses a NextHop link no Network matches, a Network
-// that may match it or lo by other [Match] keys or matches other links too, and a Network document
-// named 00-policy-routing. Without PolicyRoute and NextHop documents it changes nothing.
+// withPolicyRoutes returns docs with the units for policy routing. The Network of lo gets the
+// kernel's rules for the PolicyRoute targets, the unreachable defaults of every NextHop's table and
+// an unreachable route for each probe address. The Network of each NextHop's link gets the default
+// route through the next hop and the routes to its probe addresses. A NextHop without a rule also
+// gets its table, so the units do not depend on the rules.
+//
+// The sections go into a Network whose Name= only matches lo or the link. If there is none for lo,
+// they go into a new Network 00-policy-routing. withPolicyRoutes refuses:
+//
+//   - a NextHop's link that no Network matches,
+//   - a Network that may match the link or lo by other [Match] keys, or that also matches other links,
+//   - a Network document named 00-policy-routing.
+//
+// Without PolicyRoute and NextHop documents, it changes nothing.
 func withPolicyRoutes(d derive.Model, docs map[string]any) (map[string]any, error) {
 	tables, err := d.PolicyTables()
 	if err != nil {
@@ -409,7 +432,7 @@ func withPolicyRoutes(d derive.Model, docs map[string]any) (map[string]any, erro
 	}
 	networks, _ := docs["Network"].([]any)
 	networks = slices.Clone(networks)
-	// add appends the sections, if any, to the key of the Network document of that name.
+	// add appends the sections, if any, to the key of the Network document with the given name.
 	add := func(name, key string, sections []any) {
 		if len(sections) == 0 {
 			return
@@ -433,8 +456,8 @@ func withPolicyRoutes(d derive.Model, docs map[string]any) (map[string]any, erro
 	}
 	for _, h := range tables.Hops {
 		unreachable = append(unreachable, unreachableDefaults(h.Table)...)
-		// A probe address loses its route through the next hop while the link is down; this keeps
-		// its probes from answering through another uplink then.
+		// While the link is down, a probe address has no route through the next hop. This route
+		// then prevents its probes from being answered through another uplink.
 		for _, a := range h.Probes {
 			unreachable = append(unreachable, map[string]any{
 				"type":        "unreachable",
@@ -494,9 +517,9 @@ func withPolicyRoutes(d derive.Model, docs map[string]any) (map[string]any, erro
 	return out, nil
 }
 
-// policyDocuments names the documents whose sections go into the Network of lo: the PolicyRoute
-// documents with rules, whose targets' rules go there, and the NextHop documents, whose tables'
-// unreachable defaults do, as "PolicyRoute a, b and NextHop c".
+// policyDocuments names the documents whose sections go into the Network of lo, as "PolicyRoute a,
+// b and NextHop c". These are the PolicyRoute documents with rules, because of the rules for their
+// targets, and the NextHop documents, because of their tables' unreachable defaults.
 func policyDocuments(d derive.Model) string {
 	var routes, hops []string
 	for _, p := range d.PolicyRoutes {
@@ -517,10 +540,11 @@ func policyDocuments(d derive.Model) string {
 	return strings.Join(parts, " and ")
 }
 
-// loNetwork is the Network that networkd picks for lo, "" when the policy-routing unit holds its
-// sections. Without a Network that matches lo by Name= alone, that unit joins the units in
-// networkd's order, so a Network of other [Match] keys refuses only when it sorts first, which it
-// may shadow, or when its Name= matches lo. A device named lo is a VRF's of that name.
+// loNetwork returns the Network that networkd uses for lo, or "" if the policy-routing unit is
+// needed for its sections. That unit is needed if no Network matches lo by Name= only. It is then
+// added to the units in networkd's order. A Network with other [Match] keys is therefore only
+// refused if it sorts first and may match lo before the unit, or if its Name= matches lo. If a
+// device named lo is refused, it belongs to a VRF with that name.
 func loNetwork(units []derive.Unit) (string, error) {
 	if slices.ContainsFunc(units, func(u derive.Unit) bool { return !u.Narrowed && u.Match.Matches("lo") }) {
 		return soleNetwork(units, "lo", "VRF", "lo", "metadata.name")
@@ -539,10 +563,13 @@ func loNetwork(units []derive.Unit) (string, error) {
 	return "", nil
 }
 
-// soleNetwork is the Network document networkd picks for the link, "" when none matches it. It
-// refuses a VRF's device, as a refusal of the field path of the document kind/name that names the
-// link, a Network that other [Match] keys may keep from the link, and one whose Name= may match
-// other links, which would get what the link gets, both as refusals of the Network.
+// soleNetwork returns the Network document that networkd uses for the link, or "" if none matches
+// it. It refuses:
+//
+//   - a VRF's device, as a refusal for the field path of the document kind/name that contains the link,
+//   - a Network whose other [Match] keys may not match the link, as a refusal for the Network,
+//   - a Network whose Name= may match other links, which would get the same settings, also as a refusal
+//     for the Network.
 func soleNetwork(units []derive.Unit, link, kind, name, path string) (string, error) {
 	cs := derive.Candidates(units, link)
 	if len(cs) == 0 {
@@ -563,7 +590,8 @@ func soleNetwork(units []derive.Unit, link, kind, name, path string) (string, er
 	return u.Name, nil
 }
 
-// withSections is a copy of the Network document doc with the sections after those of its key.
+// withSections returns a copy of the Network document doc with the sections added after the
+// existing ones of the key.
 func withSections(doc map[string]any, key string, sections []any) map[string]any {
 	spec, _ := doc["spec"].(map[string]any)
 	spec = maps.Clone(spec)
@@ -580,8 +608,8 @@ func withSections(doc map[string]any, key string, sections []any) map[string]any
 	return out
 }
 
-// originalMarks maps the table a rule keeps as a connection's mark to the table's packet mark, or
-// is empty without rules.
+// originalMarks returns the map from the table that a rule stores as a connection's mark to the
+// table's packet mark. It is empty without rules.
 func (f *firewall) originalMarks() string {
 	var originals []string
 	for _, t := range f.targets {
@@ -595,10 +623,10 @@ func (f *firewall) originalMarks() string {
 	return "ct mark map { " + strings.Join(originals, ", ") + " }"
 }
 
-// replyMarks maps the mark of a connection that came in on the link of a NextHop that routes
-// replies to the NextHop's packet mark, or is empty without such NextHops. The restores set the
-// whole packet mark: nftables cannot merge a map's value into it, and nothing else on the router
-// marks packets.
+// replyMarks returns the map from the mark of a connection that arrived on the link of a NextHop
+// that routes replies to the NextHop's packet mark. It is empty without such NextHops. The lines
+// that use these maps set the whole packet mark, because nftables cannot combine a map's value with
+// the existing mark. Nothing else on the router marks packets.
 func (f *firewall) replyMarks() string {
 	var replies []string
 	for _, h := range f.tables.Hops {

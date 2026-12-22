@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// credentialsConfig holds a peer group's password placeholder, which the fill replaces, and
-// placeholders the renderers never write outside one, which stay.
+// credentialsConfig has a placeholder in a peer group's password line, which Fill replaces. It also
+// has placeholders in other places, where the renderers never write them. Those must stay.
 const credentialsConfig = "frr defaults traditional\n" +
 	"router bgp 65001\n" +
 	" neighbor peer-fabric password @secret_bgp.fabric@\n" +
@@ -16,7 +16,7 @@ const credentialsConfig = "frr defaults traditional\n" +
 	" neighbor 203.0.113.254 password @secret_bgp.fabric@\n" +
 	"exit\n"
 
-// fillDirs returns the config's source, the filled config's path and the credentials directory.
+// fillDirs returns the paths of the config, the filled config and the credentials directory.
 func fillDirs(t *testing.T, config string) (src, out, creds string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -39,7 +39,7 @@ func setPassword(t *testing.T, creds, value string) {
 	}
 }
 
-// read returns path's content and fails unless out's directory holds the filled config alone.
+// read returns the content of path. It fails if the directory contains any other file.
 func read(t *testing.T, path string) string {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Dir(path))
@@ -56,7 +56,7 @@ func read(t *testing.T, path string) string {
 	return string(data)
 }
 
-// The fill replaces the peer group's placeholder alone, writes the config for its owner alone
+// Fill only replaces the peer group's placeholder. It writes a file that only its owner can read
 // and leaves no temporary file.
 func TestFill(t *testing.T) {
 	src, out, creds := fillDirs(t, credentialsConfig)
@@ -77,7 +77,7 @@ func TestFill(t *testing.T) {
 	}
 }
 
-// A config without a trailing line break is filled with one, as each line is.
+// If the config does not end with a line break, Fill adds one.
 func TestFillEndsLines(t *testing.T) {
 	src, out, _ := fillDirs(t, "frr defaults traditional\n\nexit")
 	if err := Fill(src, out, ""); err != nil {
@@ -88,8 +88,8 @@ func TestFillEndsLines(t *testing.T) {
 	}
 }
 
-// A password FRR would not take, a missing credential, and a placeholder without a credentials
-// directory fail the fill and leave the filled config as it was.
+// Fill fails and keeps the old file if FRR would refuse the password, a credential is missing, or
+// there is a placeholder but no credentials directory.
 func TestFillRefuses(t *testing.T) {
 	src, out, creds := fillDirs(t, credentialsConfig)
 	setPassword(t, creds, "example-password")
@@ -141,8 +141,8 @@ func TestFillRefuses(t *testing.T) {
 	}
 }
 
-// The fill replaces the placeholders of an OSPF interface's key lines, which take a key of 16
-// characters at most.
+// Fill replaces the placeholders in an OSPF interface's key lines. A key may have at most 16
+// characters.
 func TestFillOSPFKeys(t *testing.T) {
 	const config = "interface eth1\n" +
 		" ip ospf message-digest-key 1 md5 @secret_bgp.fabric@\n" +

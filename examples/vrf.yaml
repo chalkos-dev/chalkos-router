@@ -1,15 +1,18 @@
-# An edge with three VRFs besides the default one. internet holds the uplink eth1 and peers with a
-# transit provider at an address, to which it announces 198.51.100.0/24 alone; tenant holds eth2
-# and the swp links and peers unnumbered with a tenant's leaves on each swp link the Network
-# documents name, with BFD. tenant and internet import each other's IPv4 routes, so the tenant
-# reaches the internet through internet's masquerade. The default VRF imports tenant's IPv6 routes
-# through a policy, so that it routes them, but no FirewallPolicy forwards between its zone mgmt
-# and tenant. guest holds a guest LAN on eth3 and its own uplink on eth4, with the addresses of
-# eth0 and of eth1 and a default route through the uplink's gateway; its conntrack zone keeps its
-# connections apart from theirs, and it masquerades and forwards a port of its own. Its IPv6-only
-# guests reach the IPv4 internet through guest's own NAT64, which leaves from the uplink's
-# address, and ask guest's own resolver, with DNS64. The default VRF keeps the management link eth0 and
-# the node API.
+# An edge with three VRFs besides the default one:
+#
+# - internet has the uplink eth1. It peers with a transit provider and only announces
+#   198.51.100.0/24 to it.
+# - tenant has eth2 and the swp links. It peers unnumbered, with BFD, with a tenant's leaves on each
+#   swp link that the Network documents name.
+# - guest has a guest LAN on eth3 and its own uplink on eth4. Their addresses overlap with those of
+#   eth0 and eth1, so a separate conntrack zone keeps the connections apart. It has its own default
+#   route, masquerading and port forwarding. IPv6-only guests reach the IPv4 internet through
+#   guest's own NAT64, which uses the uplink's address, and guest's own resolver with DNS64.
+# - The default VRF keeps the management link eth0 and the node API.
+#
+# tenant and internet import each other's IPv4 routes, so the tenant reaches the internet through
+# internet's masquerading. The default VRF imports tenant's IPv6 routes through a policy. No
+# FirewallPolicy forwards between its zone mgmt and tenant.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

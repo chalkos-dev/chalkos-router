@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// The specs of the router flavor's kinds, as Build decodes them: with the defaults of their
-// schemas, which give each field the type of its Go field.
+// This file has the specs of the router flavor's kinds. Build decodes them with the defaults of
+// their schemas. The schemas also guarantee that each value fits the type of its Go field.
 
 // RouterSpec is a Router document's spec.
 type RouterSpec struct {
@@ -25,7 +25,7 @@ type RouterSpec struct {
 	ECMPHash     ECMPHash `json:"ecmpHash"`
 	ConntrackMax *int64   `json:"conntrackMax"`
 	Management   struct {
-		// Interfaces is nil for every interface.
+		// Interfaces is nil if the node API is reachable on every interface.
 		Interfaces []string `json:"interfaces"`
 	} `json:"management"`
 }
@@ -63,8 +63,8 @@ type TrafficMatch struct {
 	Destination      *Addresses  `json:"destination"`
 }
 
-// Addresses are a rule's source or destination: an AddressSet or address ranges, one of them; nil
-// matches every address.
+// Addresses are a rule's source or destination, either an AddressSet or address ranges. nil matches
+// every address.
 type Addresses struct {
 	Set   *string        `json:"set"`
 	CIDRs []netip.Prefix `json:"cidrs"`
@@ -94,14 +94,15 @@ type NATSpec struct {
 	} `json:"to"`
 }
 
-// NATPlace is where a NATRule translates: out of or into a zone or an interface.
+// NATPlace is where a NATRule translates: a zone or an interface.
 type NATPlace struct {
 	Zone      *string `json:"zone"`
 	Interface *string `json:"interface"`
 }
 
-// PortRange is a port from 1, or a range "<first>-<last>", as nftables writes both. UnmarshalJSON
-// checks it again, though the schemas' format does, because the ruleset writes it unquoted.
+// PortRange is a port of at least 1, or a range "<first>-<last>", as nftables writes them.
+// UnmarshalJSON checks it again although the schemas do too, because the ruleset writes it
+// unquoted.
 type PortRange string
 
 func (p *PortRange) UnmarshalJSON(data []byte) error {
@@ -124,8 +125,8 @@ func (p *PortRange) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// bounds are the first and last port of p, which UnmarshalJSON has read as a port or a range
-// "<first>-<last>" from 1 to 65535 that runs forwards.
+// bounds returns the first and last port of p. UnmarshalJSON has already checked that both are from
+// 1 to 65535 and in order.
 func (p PortRange) bounds() (first, last int) {
 	a, b, isRange := strings.Cut(string(p), "-")
 	if !isRange {
@@ -138,7 +139,7 @@ func (p PortRange) bounds() (first, last int) {
 
 // BGPSpec is a BGP document's spec.
 type BGPSpec struct {
-	// VRF names the instance's VRF document, or is default; VRFOf reads it.
+	// VRF is the name of the instance's VRF document, or default. Use VRFOf to read it.
 	VRF       *string    `json:"vrf"`
 	ASN       uint32     `json:"asn"`
 	RouterID  netip.Addr `json:"routerID"`
@@ -161,15 +162,15 @@ type BGPSpec struct {
 		IPv4 *LeakSpec `json:"ipv4"`
 		IPv6 *LeakSpec `json:"ipv6"`
 	} `json:"import"`
-	// RouteSource is the source address of the routes the instance installs, by family; nil
-	// leaves the kernel's choice.
+	// RouteSource is the source address of the routes the instance installs, by family. nil leaves
+	// the choice to the kernel.
 	RouteSource struct {
 		IPv4 *netip.Addr `json:"ipv4"`
 		IPv6 *netip.Addr `json:"ipv6"`
 	} `json:"routeSource"`
 }
 
-// LeakSpec is what a BGP instance imports of one family from other VRFs' instances.
+// LeakSpec is what a BGP instance imports from other VRFs in one address family.
 type LeakSpec struct {
 	VRFs   []string `json:"vrfs"`
 	Policy *string  `json:"policy"`
@@ -177,13 +178,13 @@ type LeakSpec struct {
 
 // PeerSpec is a BGPPeer document's spec.
 type PeerSpec struct {
-	// VRF names the peer's VRF document, or is default; VRFOf reads it.
+	// VRF is the name of the peer's VRF document, or default. Use VRFOf to read it.
 	VRF       *string     `json:"vrf"`
 	Address   *netip.Addr `json:"address"`
 	Interface *string     `json:"interface"`
-	// Interfaces is nil when the peer names an address, an interface or a listen range.
+	// Interfaces is nil if the peer uses an address, an interface or a listen range.
 	Interfaces []string `json:"interfaces"`
-	// Listen is nil unless the peer accepts the neighbours of a prefix.
+	// Listen is nil unless the peer accepts sessions from a range.
 	Listen          *PeerListen `json:"listen"`
 	RemoteAS        PeerAS      `json:"remoteAS"`
 	LocalAS         *uint32     `json:"localAS"`
@@ -198,7 +199,7 @@ type PeerSpec struct {
 	Shutdown    bool    `json:"shutdown"`
 }
 
-// PeerListen is a BGPPeer's listen: the prefix whose neighbours may open a session.
+// PeerListen is a BGPPeer's listen: the range whose neighbours may open a session.
 type PeerListen struct {
 	Range netip.Prefix `json:"range"`
 }
@@ -208,23 +209,25 @@ type PeerFamily struct {
 	Import           *string `json:"import"`
 	Export           *string `json:"export"`
 	DefaultOriginate bool    `json:"defaultOriginate"`
-	// DefaultOriginateWhen is the PrefixList whose routes in the peer's VRF send the default
-	// route; nil sends it whatever the table holds.
+	// DefaultOriginateWhen is a PrefixList. The peer only gets the default route while the peer's
+	// VRF has a route of this list. nil always sends it.
 	DefaultOriginateWhen *string `json:"defaultOriginateWhen"`
 	MaxPrefix            *uint32 `json:"maxPrefix"`
-	// Conditional sends the routes of a PrefixList while the peer's VRF holds a route of another.
+	// Conditional sends the routes of a PrefixList depending on whether the peer's VRF has a route
+	// of another list.
 	Conditional *Conditional `json:"conditional"`
 }
 
-// Conditional is a peer family's conditional: the PrefixList whose routes the router sends the
-// peer while the peer's VRF holds a route of When, or holds none of Unless, one of the two.
+// Conditional is a peer family's conditional. The router sends the peer the routes of a PrefixList
+// while the peer's VRF has a route of When, or while it has none of Unless. Only one of the two is
+// set.
 type Conditional struct {
 	Routes string  `json:"routes"`
 	When   *string `json:"when"`
 	Unless *string `json:"unless"`
 }
 
-// PeerAS is a BGPPeer's remoteAS as FRR's remote-as takes it: external, internal or a number.
+// PeerAS is a BGPPeer's remoteAS in the format of FRR's remote-as: external, internal or a number.
 type PeerAS string
 
 func (a *PeerAS) UnmarshalJSON(data []byte) error {
@@ -279,7 +282,7 @@ type RoutingPolicySpec struct {
 
 // NAT64Spec is a NAT64 document's spec.
 type NAT64Spec struct {
-	// VRF names the NAT64's VRF document, or is default; VRFOf reads it.
+	// VRF is the name of the NAT64's VRF document, or default. Use VRFOf to read it.
 	VRF    *string      `json:"vrf"`
 	Prefix netip.Prefix `json:"prefix"`
 	Pool4  []PoolEntry  `json:"pool4"`
@@ -287,7 +290,7 @@ type NAT64Spec struct {
 
 // OSPFSpec is an OSPF document's spec.
 type OSPFSpec struct {
-	// VRF names the instance's VRF document, or is default; VRFOf reads it.
+	// VRF is the name of the instance's VRF document, or default. Use VRFOf to read it.
 	VRF      *string    `json:"vrf"`
 	RouterID netip.Addr `json:"routerID"`
 	Families struct {
@@ -303,19 +306,20 @@ type OSPFSpec struct {
 	Interfaces []OSPFInterface `json:"interfaces"`
 }
 
-// OSPFFamily is what an OSPF instance announces in one family besides its interfaces' prefixes.
+// OSPFFamily is what an OSPF instance announces in one address family besides its interfaces'
+// prefixes.
 type OSPFFamily struct {
 	Redistribute []struct {
 		// From is connected, kernel or bgp.
 		From   string  `json:"from"`
 		Policy *string `json:"policy"`
 	} `json:"redistribute"`
-	// DefaultOriginate is always, present or nil.
+	// DefaultOriginate is "always", "present" or nil.
 	DefaultOriginate *string `json:"defaultOriginate"`
 }
 
-// OSPFInterface is an interface OSPF runs on, by name or glob. Area is an area ID, written as an
-// IPv4 address.
+// OSPFInterface is an interface OSPF runs on, given by name or glob. Area is an area ID in the
+// format of an IPv4 address.
 type OSPFInterface struct {
 	Name           string     `json:"name"`
 	Area           netip.Addr `json:"area"`
@@ -326,8 +330,8 @@ type OSPFInterface struct {
 	Authentication *SecretRef `json:"authentication"`
 }
 
-// VRRPSpec is a VRRP document's spec. Addresses are the virtual addresses with the prefix length
-// of their link's network.
+// VRRPSpec is a VRRP document's spec. Addresses are the virtual addresses with the prefix length of
+// the link's network.
 type VRRPSpec struct {
 	Interface               string         `json:"interface"`
 	VRID                    int            `json:"vrid"`
@@ -339,16 +343,16 @@ type VRRPSpec struct {
 	Track                   *VRRPTrack     `json:"track"`
 }
 
-// VRRPTrack names the links and routes a virtual router follows: while one of them is down, the
-// router runs the virtual router at Priority.
+// VRRPTrack has the links and routes a virtual router tracks. While one of them is down, the
+// virtual router runs with Priority.
 type VRRPTrack struct {
 	Links    []string       `json:"links"`
 	Routes   []netip.Prefix `json:"routes"`
 	Priority int            `json:"priority"`
 }
 
-// ShaperSpec is a Shaper document's spec. Upload and Download are rates of bits per second with
-// the suffix K, M or G, as networkd's Bandwidth= takes them.
+// ShaperSpec is a Shaper document's spec. Upload and Download are rates in bits per second with the
+// suffix K, M or G, as in networkd's Bandwidth=.
 type ShaperSpec struct {
 	Interface string  `json:"interface"`
 	Upload    string  `json:"upload"`
@@ -363,7 +367,7 @@ type ConntrackSyncSpec struct {
 	Peer      netip.Addr `json:"peer"`
 }
 
-// SecretRef names a key of a Secret, which a unit reads as its credential secret_<name>.<key>.
+// SecretRef refers to a key of a Secret. A unit reads it as its credential secret_<name>.<key>.
 type SecretRef struct {
 	SecretRef struct {
 		Name string `json:"name"`
@@ -377,7 +381,7 @@ type WireGuardSpec struct {
 	Addresses  []netip.Prefix `json:"addresses"`
 	MTU        *uint32        `json:"mtu"`
 	PrivateKey SecretRef      `json:"privateKey"`
-	// VRF names the WireGuard's VRF document, or is default; VRFOf reads it.
+	// VRF is the name of the WireGuard's VRF document, or default. Use VRFOf to read it.
 	VRF *string `json:"vrf"`
 }
 
@@ -400,7 +404,7 @@ type PoolEntry struct {
 
 // ResolverSpec is a Resolver document's spec.
 type ResolverSpec struct {
-	// VRF names the resolver's VRF document, or is default; VRFOf reads it.
+	// VRF is the name of the resolver's VRF document, or default. Use VRFOf to read it.
 	VRF        *string        `json:"vrf"`
 	Listen     []netip.Addr   `json:"listen"`
 	Allow      []netip.Prefix `json:"allow"`
@@ -436,7 +440,7 @@ type LocalZone struct {
 type VRFSpec struct {
 	Table      uint32   `json:"table"`
 	Interfaces []string `json:"interfaces"`
-	// ConntrackZone is nil for a VRF that shares zone 0 with the default VRF.
+	// ConntrackZone is nil if the VRF shares zone 0 with the default VRF.
 	ConntrackZone *int `json:"conntrackZone"`
 }
 
@@ -448,7 +452,7 @@ type DHCPSubnetSpec struct {
 		First netip.Addr `json:"first"`
 		Last  netip.Addr `json:"last"`
 	} `json:"pools"`
-	// Gateway, Domain and Boot are nil when the document leaves them out.
+	// Gateway, Domain and Boot are nil if the document does not set them.
 	Gateway      *netip.Addr  `json:"gateway"`
 	DNS          []netip.Addr `json:"dns"`
 	Domain       *string      `json:"domain"`
@@ -464,7 +468,7 @@ type DHCPSubnetSpec struct {
 		UEFI   *string     `json:"uefi"`
 		IPXE   *string     `json:"ipxe"`
 	} `json:"boot"`
-	// PrefixDelegation is nil for a subnet that delegates no prefixes, as an IPv4 one.
+	// PrefixDelegation is nil if the subnet delegates no prefixes. It is always nil for IPv4.
 	PrefixDelegation *struct {
 		Prefix netip.Prefix `json:"prefix"`
 		Length int          `json:"length"`
@@ -479,7 +483,7 @@ type DHCPRelaySpec struct {
 
 // PolicyRouteSpec is a PolicyRoute document's spec.
 type PolicyRouteSpec struct {
-	// In is nil for traffic from every link.
+	// In is nil if the policy applies to traffic from every link.
 	In *struct {
 		Zone       *string  `json:"zone"`
 		Interfaces []string `json:"interfaces"`
@@ -496,7 +500,7 @@ type PolicyRule struct {
 	To struct {
 		VRF   *string `json:"vrf"`
 		Table *uint32 `json:"table"`
-		// NextHop names a NextHop document.
+		// NextHop is the name of a NextHop document.
 		NextHop *string `json:"nextHop"`
 	} `json:"to"`
 }
@@ -512,8 +516,8 @@ type NextHopSpec struct {
 	} `json:"probe"`
 }
 
-// Each enum's UnmarshalJSON refuses a value its schema lacks; the outputs write some enums
-// unquoted.
+// Each enum's UnmarshalJSON refuses values that are not in its schema, because the outputs write
+// some enums unquoted.
 
 // Family is an address family.
 type Family string
@@ -526,7 +530,7 @@ const (
 
 func (f *Family) UnmarshalJSON(data []byte) error { return decodeEnum(data, f, IPv4, IPv6) }
 
-// FamilyOf is the family of the address a.
+// FamilyOf returns the family of the address a.
 func FamilyOf(a netip.Addr) Family {
 	if a.Is4() {
 		return IPv4
@@ -541,7 +545,7 @@ func (r *RPFilter) UnmarshalJSON(data []byte) error {
 	return decodeEnum(data, r, "off", "loose", "strict")
 }
 
-// ECMPHash is what a Router hashes to pick an equal-cost route: l3 or l4.
+// ECMPHash is what a Router hashes to choose an equal-cost route: l3 or l4.
 type ECMPHash string
 
 func (h *ECMPHash) UnmarshalJSON(data []byte) error { return decodeEnum(data, h, "l3", "l4") }
@@ -561,8 +565,8 @@ func (p *Protocol) UnmarshalJSON(data []byte) error {
 	return decodeEnum(data, p, "tcp", "udp", "sctp", "icmp", "icmpv6", "gre", "esp", "ah")
 }
 
-// ICMPType is an ICMP or ICMPv6 type a firewall rule matches, which nftables names alike for both
-// protocols; packet-too-big is ICMPv6's alone.
+// ICMPType is an ICMP or ICMPv6 type that a firewall rule matches. nftables uses the same names for
+// both protocols. packet-too-big only exists in ICMPv6.
 type ICMPType string
 
 func (t *ICMPType) UnmarshalJSON(data []byte) error {
@@ -576,7 +580,8 @@ func (t *NATType) UnmarshalJSON(data []byte) error {
 	return decodeEnum(data, t, "masquerade", "snat", "dnat")
 }
 
-// ListAction is whether a route a PrefixList entry matches matches the list: permit or deny.
+// ListAction is whether a route that matches a PrefixList entry is part of the list: permit or
+// deny.
 type ListAction string
 
 func (a *ListAction) UnmarshalJSON(data []byte) error { return decodeEnum(data, a, "permit", "deny") }
@@ -588,15 +593,15 @@ func (a *RouteAction) UnmarshalJSON(data []byte) error {
 	return decodeEnum(data, a, "accept", "reject")
 }
 
-// LocalZoneType is how a Resolver answers the names of a local zone, as Unbound's local-zone
-// types name it.
+// LocalZoneType is how a Resolver answers the names of a local zone, with the names of Unbound's
+// local-zone types.
 type LocalZoneType string
 
 func (t *LocalZoneType) UnmarshalJSON(data []byte) error {
 	return decodeEnum(data, t, "static", "transparent", "typetransparent", "redirect", "refuse", "deny", "always_nxdomain")
 }
 
-// decodeEnum decodes data, a JSON string, into v when it is one of values.
+// decodeEnum decodes the JSON string data into v if it is one of values, and fails otherwise.
 func decodeEnum[T ~string](data []byte, v *T, values ...T) error {
 	var s string
 	if err := json.Unmarshal(data, &s); err != nil || !slices.Contains(values, T(s)) {
@@ -610,9 +615,9 @@ func decodeEnum[T ~string](data []byte, v *T, values ...T) error {
 	return nil
 }
 
-// Community is a BGP community as FRR writes it: <AS>:<value> of 16-bit numbers, or a large one,
-// <AS>:<value>:<value> of 32-bit numbers, in decimal without leading zeros. Another form fails to
-// decode, as frr.conf writes it unquoted.
+// Community is a BGP community in FRR's format: <AS>:<value> with 16-bit numbers, or a large one,
+// <AS>:<value>:<value>, with 32-bit numbers. The numbers are decimal without leading zeros. Other
+// formats fail to decode, because frr.conf writes the community unquoted.
 type Community struct {
 	Value string
 	Large bool
@@ -642,7 +647,7 @@ func (c Community) MarshalText() ([]byte, error) { return []byte(c.Value), nil }
 
 func (c Community) String() string { return c.Value }
 
-// The types checkDecoded reads: the decoders of a value, and the addresses and address ranges.
+// The types that checkDecoded handles: values with their own decoder, addresses and address ranges.
 var (
 	jsonUnmarshaler = reflect.TypeFor[json.Unmarshaler]()
 	textUnmarshaler = reflect.TypeFor[encoding.TextUnmarshaler]()
@@ -650,18 +655,21 @@ var (
 	prefixType      = reflect.TypeFor[netip.Prefix]()
 )
 
-// decodes reports whether a field of type t decodes itself: an enum, a Community, a PeerAS, a
-// PortRange, an address or an address range.
+// decodes reports whether a field of type t has its own decoder. Those are the enums, Community,
+// PeerAS, PortRange, addresses and address ranges.
 func decodes(t reflect.Type) bool {
 	p := reflect.PointerTo(t)
 	return t.Kind() != reflect.Pointer && (p.Implements(jsonUnmarshaler) || p.Implements(textUnmarshaler))
 }
 
-// checkDecoded refuses, in the decoded spec v at path, a self-decoding value that is missing and
-// an address with a zone. JSON leaves a missing field at its zero value, and netip decodes "" or
-// null into an invalid address and takes any zone, which the outputs would write; the schemas
-// refuse each. A nil pointer is an optional field left out. It walks structs, pointers and slices
-// and refuses any other kind that holds a value.
+// checkDecoded checks the decoded spec v at path. It refuses a missing value of a type with its own
+// decoder, and an address with a zone.
+//
+// The schemas refuse these too, but decoding does not. JSON leaves a missing field at its zero
+// value. netip decodes "" and null into an invalid address and accepts any zone, and the outputs
+// would write both. A nil pointer is an optional field that is not set. checkDecoded walks structs,
+// pointers and slices. It refuses a non-zero value of any other container kind, because it cannot
+// check inside.
 func checkDecoded(path string, v reflect.Value) error {
 	if t := v.Type(); decodes(t) {
 		switch {

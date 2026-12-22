@@ -1,6 +1,5 @@
-# The container test, which runs the containerlab example's topology with the image
-# router-container in Docker, out of the Nix sandbox's reach: nix run .#container-test. Its
-# arguments go to the test program.
+# The container test: nix run .#container-test. It runs the containerlab example with the image
+# router-container in Docker, which the Nix sandbox cannot reach. Arguments go to the test program.
 {
   pkgs,
   lib,

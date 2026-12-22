@@ -1,8 +1,8 @@
-// Package hooks holds the router flavor's hooks, which cmd/chalkos-router-hooks serves: the
-// router's facts, its status in the display schema, its routes, whether its BGP sessions are up,
-// whether it carries the routes while another router reboots, and the graceful shutdown of its BGP
-// sessions around its own reboot. They read FRR through vtysh and the kernel through netlink, as
-// the router's daemons hold the state, with no service of the flavor's own in between.
+// Package hooks has the router flavor's hooks, which cmd/chalkos-router-hooks serves. They return
+// the router's facts, its status in the display schema and its routes, and check whether its BGP
+// sessions are up and whether it carries the routes while another router reboots. They also
+// announce and end the graceful shutdown of its BGP sessions around its own reboot. The hooks read
+// FRR through vtysh and the kernel through netlink, without a service of the flavor in between.
 package hooks
 
 import (
@@ -14,70 +14,72 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Options are where the hooks read the router's state.
+// Options tell the hooks where to read the router's state.
 type Options struct {
 	// Run runs vtysh.
 	Run tool.Runner
-	// Vtysh is FRR's vtysh; empty on an image that runs no FRR, whose hooks ask FRR nothing.
+	// Vtysh is the path of FRR's vtysh. It is empty on an image without FRR, where the hooks do not
+	// ask FRR anything.
 	Vtysh string
-	// KernelRoutes lists the kernel's routes the filter keeps, at most limit of them; nil reads
-	// them through netlink.
+	// KernelRoutes lists at most limit of the kernel's routes that match the filter. If nil, they
+	// are read through netlink.
 	KernelRoutes func(f kernel.Filter, limit int) ([]*kernel.KernelRoute, error)
-	// OSPF tells whether FRR runs ospfd and ospf6d, whose neighbours the hooks ask about.
+	// OSPF is set if FRR runs ospfd and ospf6d. The hooks then ask for their neighbours.
 	OSPF bool
-	// VRRP tells whether FRR runs vrrpd, whose virtual routers the hooks ask about.
+	// VRRP is set if FRR runs vrrpd. The hooks then ask for its virtual routers.
 	VRRP bool
-	// Links lists the node's network devices, whose VRF devices name the VRFs OSPF may run in and
-	// whose VRFs are those of the virtual routers on them; nil reads them through netlink.
+	// Links lists the node's network devices. The hooks use them to find the VRFs that OSPF may run
+	// in and the VRFs of the virtual routers. If nil, they are read through netlink.
 	Links func() ([]kernel.Link, error)
-	// Systemctl is systemd's systemctl, which reloads frr.service and tells the DHCP relays' units'
-	// states.
+	// Systemctl is the path of systemd's systemctl. It reloads frr.service and shows the states of
+	// the DHCP relays' units.
 	Systemctl string
-	// Marker is the file whose presence has chalkos-router-frr fill announce a graceful shutdown;
-	// DefaultMarker when empty.
+	// Marker is a file. While it exists, chalkos-router-frr fill announces a graceful shutdown. If
+	// empty, DefaultMarker is used.
 	Marker string
-	// VRRPHold is the file, on storage that outlives a reboot, whose presence has chalkos-router-frr
-	// fill keep each virtual router shut down; Shutdown writes it with the marker, and Restore
-	// removes it once the router routes again after its reboot. Empty without vrrpd.
+	// VRRPHold is a file on storage that survives a reboot. While it exists, chalkos-router-frr
+	// fill keeps each virtual router shut down. Shutdown writes it with the marker, and Restore
+	// removes it once the router routes again after its reboot. It is empty without vrrpd.
 	VRRPHold string
-	// BootID holds the ID of the running boot, which Shutdown records in the VRRP hold and the
-	// status compares with; DefaultBootID when empty.
+	// BootID is a file with the ID of the running boot. Shutdown records the ID in the VRRP hold,
+	// and the status compares the two. If empty, DefaultBootID is used.
 	BootID string
-	// Jool is Jool's tool, run in each NAT64 instance's namespace through Nsenter, and NAT64Dir the
-	// output jool's directory, which holds <name>.json per NAT64 document; empty on an image
-	// without NAT64, whose status shows none.
+	// Jool is the path of Jool's tool, which runs in each NAT64 instance's namespace through
+	// Nsenter. NAT64Dir is the directory of the output jool, with a file <name>.json per NAT64
+	// document. They are empty on an image without NAT64, whose status then has no NAT64 block.
 	Jool, Nsenter, NAT64Dir string
-	// KeaDir is the output kea's directory; empty on an image without DHCP, whose status shows no
-	// DHCP servers. RunDir holds the servers' control sockets below kea/; DefaultRunDir when
-	// empty.
+	// KeaDir is the directory of the output kea. It is empty on an image without DHCP, whose status
+	// then has no DHCP servers. RunDir has the servers' control sockets in kea/. If empty,
+	// DefaultRunDir is used.
 	KeaDir, RunDir string
-	// NetDir holds the node's network devices, whose state opens the DHCP servers' gates;
-	// DefaultNetDir when empty.
+	// NetDir has the node's network devices, whose state opens the DHCP servers' gates. If empty,
+	// DefaultNetDir is used.
 	NetDir string
-	// RelayDir is the output dhcp-relay's directory; empty on an image without DHCP relays, whose
-	// status shows none.
+	// RelayDir is the directory of the output dhcp-relay. It is empty on an image without DHCP
+	// relays, whose status then shows none.
 	RelayDir string
-	// Networkctl is networkd's networkctl, which lists the LLDP neighbours the status shows; empty
-	// shows none.
+	// Networkctl is the path of networkctl, which lists the LLDP neighbours for the status. If
+	// empty, the status shows none.
 	Networkctl string
 }
 
-// DefaultRunDir holds the runtime directories of the router's services.
+// DefaultRunDir has the runtime directories of the router's services.
 const DefaultRunDir = "/run"
 
-// DefaultNetDir holds the node's network devices.
+// DefaultNetDir has the node's network devices.
 const DefaultNetDir = "/sys/class/net"
 
-// DefaultMarker is the marker of a graceful shutdown, in /run, which a reboot clears.
+// DefaultMarker is the marker of a graceful shutdown. It is in /run, so a reboot removes it.
 const DefaultMarker = "/run/router/bgp-shutdown"
 
-// DefaultBootID is the kernel's ID of the running boot, which changes with every boot.
+// DefaultBootID is the kernel's file with the ID of the running boot, which changes with every
+// boot.
 const DefaultBootID = "/proc/sys/kernel/random/boot_id"
 
 // Hooks are the router's hooks.
 type Hooks struct{ o Options }
 
-// New is the router's hooks of o.
+// New returns the router's hooks with the options o.
 func New(o Options) *Hooks {
 	if o.KernelRoutes == nil {
 		o.KernelRoutes = kernel.KernelRoutes
@@ -92,22 +94,22 @@ func New(o Options) *Hooks {
 	return &Hooks{o: o}
 }
 
-// Reasons a hook denies with.
+// These are the reasons with which a hook denies.
 const (
-	// PeerDown: a BGP session is not established, an OSPF adjacency is not up, or a virtual router
-	// is not running; release-hold denies it while the router does not route yet.
+	// PeerDown means that a BGP session is not established, an OSPF adjacency is not up, or a
+	// virtual router is not running. release-hold also uses it while the router does not route yet.
 	PeerDown = "PEER_DOWN"
-	// ShutDown: the router announces a graceful shutdown of its own, so it carries no routes for
-	// another router.
+	// ShutDown means that the router announces its own graceful shutdown and therefore does not
+	// carry routes for another router.
 	ShutDown = "SHUT_DOWN"
-	// BadArgs: the arguments ask for what the router does not have.
+	// BadArgs means that the arguments ask for something the router does not have.
 	BadArgs = "BAD_ARGS"
 )
 
-// retryAfter is how long a caller waits before asking again when FRR did not answer.
+// retryAfter is how long a caller waits before asking again if FRR did not answer.
 const retryAfter = 2 * time.Second
 
-// Handlers are the hooks, by name.
+// Handlers returns the hooks with their names.
 func (h *Hooks) Handlers() []hook.Handler {
 	return []hook.Handler{
 		hook.Read("facts", h.Facts),

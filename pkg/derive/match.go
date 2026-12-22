@@ -10,13 +10,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// The Name= of a Network's [Match] sections, as networkd reads it, and the globs the model
-// compares: fnmatch globs of Name=, and the names or prefixes and * of the router kinds'
-// interfaces, both as path.Match takes them.
+// This file reads the Name= of a Network's [Match] sections like networkd does, and compares globs.
+// The globs are fnmatch globs of Name= and the router kinds' interfaces, a name or a prefix
+// followed by *. Both are converted to the syntax of path.Match.
 
-// matchLinks are the interface names in the [Match] sections' Name= of a Network document's
-// spec, as parseNameMatch reads it: the words that are neither globs nor negated. A Name= that
-// parseNameMatch refuses names the links of the words before the one it refuses.
+// matchLinks returns the interface names in Name= of the [Match] sections of a Network document's
+// spec: the words that are neither globs nor negated. If parseNameMatch refuses a word, only the
+// words before it count.
 func matchLinks(spec map[string]any) []string {
 	m, _ := parseNameMatch("", spec)
 	var links []string
@@ -28,26 +28,32 @@ func matchLinks(spec map[string]any) []string {
 	return links
 }
 
-// NameMatch is the Name= of a Network document's [Match] sections as systemd-networkd reads it.
-// It matches a link that no negated word matches and, when there is a word that is not negated,
-// that one of those matches; without words it matches every link.
+// NameMatch is the Name= of a Network document's [Match] sections as systemd-networkd reads it. A
+// link matches if no negated word matches it and at least one other word does. If there are no
+// other words, every link that is not negated matches.
 type NameMatch struct {
 	Words []NameWord
 }
 
-// NameWord is a word of Name=: Glob is the word as path.Match takes it, Text as Name= gives it,
-// and Path the field of the Network document's value that holds it, such as spec.match.name or
-// spec.match[1].name[0], which a refusal of the word names.
+// NameWord is a word of Name=. Glob is the word in the syntax of path.Match, and Text is the
+// original. Path is the field of the Network document that contains it, such as spec.match.name or
+// spec.match[1].name[0], for use in refusals.
 type NameWord struct {
 	Glob, Text, Path string
 	Negated          bool
 }
 
-// parseNameMatch reads the Name= of the Network's [Match] sections as systemd does: words split at
-// whitespace, a value of whitespace alone resetting the words before it, a first word with !
-// negating its whole value and a later one itself, and words that are no interface name dropped.
-// It refuses a backslash, an escape to systemd, and a word path.Match cannot match as fnmatch
-// does. networkd also matches alternative names, which the documents do not give.
+// parseNameMatch reads the Name= of the Network's [Match] sections like systemd does:
+//
+//   - Words are split at whitespace.
+//   - A value of only whitespace discards the words before it.
+//   - A ! before the first word of a value negates all its words. Before a later word, it only
+//     negates that word.
+//   - Words that are not interface names are dropped.
+//
+// It refuses a backslash, which systemd reads as an escape, and words that path.Match reads
+// differently from fnmatch. networkd also matches alternative names, but the documents do not
+// contain them.
 func parseNameMatch(network string, spec map[string]any) (NameMatch, error) {
 	var m NameMatch
 	for si, s := range render.OneOrMany(spec["match"]) {
@@ -90,8 +96,8 @@ func parseNameMatch(network string, spec map[string]any) (NameMatch, error) {
 	return m, nil
 }
 
-// systemdIfname reports whether systemd takes a word of Name= for an interface name or glob; it
-// drops the others with a warning.
+// systemdIfname reports whether systemd accepts a word of Name= as an interface name or glob. It
+// drops others with a warning.
 func systemdIfname(word string) bool {
 	if word == "" || ifindex(word) || len(word) >= 128 || word == "." || word == ".." || word == "all" || word == "default" {
 		return false
@@ -107,8 +113,8 @@ func systemdIfname(word string) bool {
 	return !numeric
 }
 
-// ifindex reports whether systemd reads a word as an interface index: an integer from 1 that
-// fits an int, as strtol reads it in base 0, after a prefix 0b or 0o that sets base 2 or 8.
+// ifindex reports whether systemd reads a word as an interface index: an integer of at least 1 that
+// fits an int. It uses strtol with base 0 and also accepts the prefixes 0b and 0o for base 2 and 8.
 func ifindex(word string) bool {
 	base := uint64(0)
 	if len(word) > 2 && word[0] == '0' {
@@ -163,15 +169,14 @@ func ifindex(word string) bool {
 	return !negative && n > 0
 }
 
-// goGlob is the fnmatch glob as path.Match takes it, which negates a bracket expression with ^
-// where fnmatch takes !.
+// goGlob converts an fnmatch glob to the syntax of path.Match, which negates a bracket expression
+// with ^ and not with !.
 func goGlob(glob string) string {
 	return strings.ReplaceAll(glob, "[!", "[^")
 }
 
-// bracketHolds reports whether a bracket expression of the glob holds c. The bracket
-// expressions of fnmatch read [ as the start of a class such as [:digit:], which path.Match
-// takes for the characters themselves.
+// bracketHolds reports whether a bracket expression of the glob contains c. In fnmatch, [ inside
+// brackets starts a class such as [:digit:]; path.Match reads it as plain characters.
 func bracketHolds(glob string, c byte) bool {
 	in := false
 	for i := 0; i < len(glob); i++ {
@@ -210,8 +215,8 @@ func (m NameMatch) Matches(link string) bool {
 	return !positive || matched
 }
 
-// Positives are the words that are not negated, or a word * when there are none, as the Name=
-// then matches every link the negated words leave.
+// Positives returns the words that are not negated. If there are none, it returns the word *,
+// because Name= then matches every link that is not negated.
 func (m NameMatch) Positives() []NameWord {
 	var p []NameWord
 	for _, w := range m.Words {
@@ -225,9 +230,9 @@ func (m NameMatch) Positives() []NameWord {
 	return p
 }
 
-// MayMatch reports whether the Name= may match a link the glob matches. It reads the negated
-// words of the Name= only against a literal glob, so it may say so of a glob whose links the
-// negated words exclude.
+// MayMatch reports whether Name= may match a link that the glob matches. It only considers negated
+// words if the glob is a literal name, so it can return true although the negated words exclude all
+// the glob's links.
 func (m NameMatch) MayMatch(glob string) bool {
 	if isLiteral(glob) {
 		return m.Matches(glob)
@@ -235,7 +240,8 @@ func (m NameMatch) MayMatch(glob string) bool {
 	return slices.ContainsFunc(m.Positives(), func(w NameWord) bool { return globsOverlap(w.Glob, glob) })
 }
 
-// Covers reports whether the Name= matches every link the glob matches, as globContains finds.
+// Covers reports whether Name= matches every link that the glob matches, as far as globContains can
+// tell.
 func (m NameMatch) Covers(glob string) bool {
 	if isLiteral(glob) {
 		return m.Matches(glob)
@@ -248,7 +254,7 @@ func (m NameMatch) Covers(glob string) bool {
 	return slices.ContainsFunc(m.Positives(), func(w NameWord) bool { return globContains(w.Glob, glob) })
 }
 
-// globPrefix is the part of a glob, as path.Match takes it, before its first special character.
+// globPrefix returns the part of a path.Match glob before its first special character.
 func globPrefix(glob string) string {
 	if i := strings.IndexAny(glob, `*?[\`); i >= 0 {
 		return glob[:i]
@@ -261,9 +267,9 @@ func isLiteral(glob string) bool {
 	return globPrefix(glob) == glob
 }
 
-// globsOverlap reports whether two globs may match one name: two literal ones when they are
-// equal, a literal and a glob when the glob matches it, and two globs unless their literal
-// beginnings differ.
+// globsOverlap reports whether two globs may match the same name. Two literals overlap if they are
+// equal, and a literal overlaps with a glob that matches it. Two globs overlap unless their literal
+// prefixes differ.
 func globsOverlap(a, b string) bool {
 	switch {
 	case isLiteral(a):
@@ -277,9 +283,9 @@ func globsOverlap(a, b string) bool {
 	return strings.HasPrefix(pa, pb) || strings.HasPrefix(pb, pa)
 }
 
-// globContains reports whether outer matches every name inner matches: a literal inner that
-// outer matches, an inner that is outer, or an inner that starts with what an outer of a literal
-// beginning and * starts with. Other globs it takes for not contained.
+// globContains reports whether outer matches every name that inner matches. It recognises three
+// cases: inner is a literal that outer matches, both are equal, or outer is a literal prefix
+// followed by * and inner starts with that prefix. For other globs it returns false.
 func globContains(outer, inner string) bool {
 	if isLiteral(inner) {
 		ok, _ := path.Match(outer, inner)
@@ -289,8 +295,8 @@ func globContains(outer, inner string) bool {
 	return outer == inner || outer == prefix+"*" && strings.HasPrefix(globPrefix(inner), prefix)
 }
 
-// MatchesGlob reports whether an interface name or glob of the router kinds, a name or a prefix
-// and *, matches the link.
+// MatchesGlob reports whether an interface name or glob of the router kinds matches the link. Such
+// a glob is a prefix followed by *.
 func MatchesGlob(glob, link string) bool {
 	if prefix, ok := strings.CutSuffix(glob, "*"); ok {
 		return strings.HasPrefix(link, prefix)
@@ -298,8 +304,7 @@ func MatchesGlob(glob, link string) bool {
 	return glob == link
 }
 
-// deviceMatch returns the first VRF device of devices, as Model.Devices finds them, that the
-// interface or glob matches.
+// deviceMatch returns the first of devices, the VRFs' devices, that the interface or glob matches.
 func deviceMatch(glob string, devices []string) (string, bool) {
 	for _, dev := range devices {
 		if MatchesGlob(glob, dev) {

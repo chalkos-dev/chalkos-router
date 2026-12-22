@@ -15,30 +15,30 @@ import (
 // NAT64LinkPrefix starts the name of a NAT64's link in its VRF, n64-<name>.
 const NAT64LinkPrefix = "n64-"
 
-// NAT64Peer is the end of a NAT64's veth pair in its namespace.
+// NAT64Peer is the name of the veth pair's end in the NAT64's namespace.
 const NAT64Peer = "nat64"
 
-// TaygaPool is the dynamic pool of every TAYGA instance, from which TAYGA gives each IPv6 host an
-// IPv4 address of its own. The addresses stay in the instance's namespace, whose source NAT
-// translates them to the inner address or the explicit pool, so every instance takes the same.
-// TAYGA's own address is the pool's first host, and its IPv6 address that one in the prefix.
-// IPv4 hosts of the pool are out of the NAT64's reach.
+// TaygaPool is the dynamic pool from which TAYGA gives each IPv6 host its own IPv4 address. The
+// addresses stay in the instance's namespace, whose source NAT translates them to the inner address
+// or the explicit pool. All instances can therefore use the same pool. TAYGA's own IPv4 address is
+// the pool's first host, and its IPv6 address is that address in the prefix. IPv4 hosts with
+// addresses in this pool cannot be reached through the NAT64.
 var TaygaPool = netip.MustParsePrefix("198.18.0.0/16")
 
-// TaygaDevice is the TUN device TAYGA translates through, in the instance's namespace.
+// TaygaDevice is TAYGA's TUN device in the instance's namespace.
 const TaygaDevice = "tayga"
 
-// nat64Range holds a /30 per NAT64 for the ends of its veth pair: the outer one in the VRF and the
-// inner one in the namespace, whose address an empty pool4 takes.
+// nat64Range has one /30 per NAT64 for its veth pair: the outer address in the VRF and the inner
+// address in the namespace. An empty pool4 uses the inner address.
 var nat64Range = netip.MustParsePrefix("169.254.64.0/18")
 
-// nat64Slots are the /30s of nat64Range.
+// nat64Slots is the number of /30s in nat64Range.
 const nat64Slots = 1 << (30 - 18)
 
-// mainTable is the kernel's main routing table, the default VRF's.
+// mainTable is the kernel's main routing table, which the default VRF uses.
 const mainTable = 254
 
-// vrfTables are the routing tables of the VRFs by name, the default VRF's included.
+// vrfTables returns the routing table of each VRF by name, including the default VRF.
 func (d Model) vrfTables() map[string]uint32 {
 	tables := map[string]uint32{DefaultVRF: mainTable}
 	for _, v := range d.VRFs {
@@ -47,44 +47,43 @@ func (d Model) vrfTables() map[string]uint32 {
 	return tables
 }
 
-// The kernel's ephemeral ports, which the router's own connections take and Jool refuses in a
+// The kernel's ephemeral ports. The router's own connections use them, and Jool refuses them in a
 // pool.
 const (
 	ephemeralFirst = 32768
 	ephemeralLast  = 60999
 )
 
-// PoolProtocols are the protocols of a pool entry, in the order Jool's entries take them.
+// PoolProtocols are the protocols of a pool entry, in the order of Jool's entries.
 var PoolProtocols = []string{"tcp", "udp", "icmp"}
 
-// NAT64Instance is a NAT64 document as chalkos-nat64 runs it, Jool takes it and the firewall sees
-// it: its link n64-<name> in its VRF, the addresses of the link's ends and its pools.
+// NAT64Instance is a NAT64 document as the translator and the firewall need it: its link n64-<name>
+// in its VRF, the addresses of the link's ends and its pools.
 type NAT64Instance struct {
 	Name, VRF string
 	// Table is the routing table of the VRF.
 	Table uint32
-	// Prefix is the NAT64's prefix, masked: Jool's pool6.
+	// Prefix is the NAT64's masked prefix, Jool's pool6.
 	Prefix netip.Prefix
-	// Pool4 are the entries of an explicit pool4, none for an empty one, which takes the inner
-	// address.
+	// Pool4 are the entries of an explicit pool4. If it is empty, the inner address is used.
 	Pool4 []PoolRange
-	// Outer and Inner are the addresses of the link's outer end, in the VRF, and of its inner end,
-	// in the namespace, with the length of their /30.
+	// Outer and Inner are the addresses of the link's end in the VRF and of its end in the
+	// namespace, with the prefix length 30.
 	Outer, Inner netip.Prefix
-	// Pools are the prefixes of an explicit pool4, each once, in the order of its entries.
+	// Pools are the distinct prefixes of an explicit pool4, in the order of its entries.
 	Pools []netip.Prefix
 }
 
-// PoolRange is an entry of a NAT64's pool4: its prefix, masked, its first and last port, and the
-// protocols of the entry that Jool takes, in Jool's order.
+// PoolRange is an entry of a NAT64's pool4: its masked prefix, its first and last port, and its
+// protocols in Jool's order.
 type PoolRange struct {
 	Prefix      netip.Prefix
 	First, Last int
 	Protocols   []string
 }
 
-// NAT64Instances are the NAT64 documents as chalkos-nat64 runs them. It refuses what nat64Pools
-// refuses and each NAT64 whose name's hash picks the link of one before it.
+// NAT64Instances returns the instances of the NAT64 documents. It refuses what nat64Pools refuses,
+// and a NAT64 whose name's hash gives the same link addresses as an earlier one.
 func (d Model) NAT64Instances() ([]NAT64Instance, error) {
 	out, err := nat64Pools(d.NAT64)
 	if err != nil {
@@ -92,7 +91,7 @@ func (d Model) NAT64Instances() ([]NAT64Instance, error) {
 	}
 	var errs []error
 	tables := d.vrfTables()
-	// The NAT64 of each slot taken.
+	// taken has the NAT64 of each slot in use.
 	taken := map[int]string{}
 	for i := range out {
 		n := &out[i]
@@ -108,7 +107,7 @@ func (d Model) NAT64Instances() ([]NAT64Instance, error) {
 		} else {
 			taken[slot] = n.Name
 		}
-		// Each prefix of the pool once, as several entries may share it.
+		// Several entries may have the same prefix.
 		for _, e := range n.Pool4 {
 			if !slices.Contains(n.Pools, e.Prefix) {
 				n.Pools = append(n.Pools, e.Prefix)
@@ -121,16 +120,16 @@ func (d Model) NAT64Instances() ([]NAT64Instance, error) {
 	return out, nil
 }
 
-// nat64Slot is the /30 of nat64Range that the NAT64 name takes, that of the FNV-1a hash of the
-// name alone: a NAT64 keeps its link's addresses, and with them the connections its pool's
-// masquerade tracks, while other NAT64s come and go.
+// nat64Slot returns the slot in nat64Range of the NAT64 name, from the FNV-1a hash of the name. It
+// does not depend on other NAT64s. A NAT64 therefore keeps its link's addresses, and the
+// connections tracked by its masquerading, when others are added or removed.
 func nat64Slot(name string) int {
 	h := fnv.New32a()
 	h.Write([]byte(name))
 	return int(h.Sum32() % nat64Slots)
 }
 
-// nat64LinkAddresses are the addresses of the outer and the inner end of the link of slot s, the
+// nat64LinkAddresses returns the addresses of the outer and inner end of the link in slot s, the
 // first and second host of its /30.
 func nat64LinkAddresses(s int) (outer, inner netip.Prefix) {
 	base := nat64Range.Addr().As4()
@@ -138,19 +137,19 @@ func nat64LinkAddresses(s int) (outer, inner netip.Prefix) {
 	return netip.PrefixFrom(first.Next(), 30), netip.PrefixFrom(first.Next().Next(), 30)
 }
 
-// nat64Pools are the NAT64 documents' names, VRFs, prefixes and pools as Jool takes them. They
-// refuse NAT64s of one VRF with overlapping prefixes and NAT64s whose pools share an address,
-// which the rules would have to compare in pairs. They guard what jool file check passes but the
-// kernel refuses once chalkos-nat64 loads the instance.
+// nat64Pools returns the NAT64 documents' names, VRFs, prefixes and pools in Jool's format. It
+// refuses NAT64s in one VRF with overlapping prefixes, and NAT64s whose pools share an address. The
+// rules cannot check these cheaply, because they compare documents in pairs. It returns an internal
+// error for values that jool file check accepts but the kernel refuses when the instance is loaded.
 func nat64Pools(docs []Named[NAT64Spec]) ([]NAT64Instance, error) {
 	var out []NAT64Instance
 	var errs []error
-	// The pools' prefixes of the documents before the one at hand.
+	// pools are the pool prefixes of the previous documents.
 	var pools []Named[netip.Prefix]
 	for _, n := range docs {
 		what := "NAT64 " + n.Name
-		// chalkos-nat64 creates the link n64-<name>, whose name the kernel refuses past 15
-		// characters. decodeKind has refused every character an interface's name lacks.
+		// The kernel refuses a link name n64-<name> with more than 15 characters. decodeKind has
+		// already refused characters that are invalid in an interface name.
 		if link := NAT64LinkPrefix + n.Name; !PlainInterface.MatchString(link) {
 			return nil, render.InternalErrorf("%s: its link %s is longer than an interface name's 15 characters", what, link)
 		}
@@ -176,8 +175,8 @@ func nat64Pools(docs []Named[NAT64Spec]) ([]NAT64Instance, error) {
 					errs = append(errs, refusals.Errorf("NAT64", n.Name, fmt.Sprintf("spec.pool4[%d]", i), "the entry shares addresses with the pool of NAT64 %s; give each NAT64 a pool of its own", o.Name))
 				}
 			}
-			// The entry's protocols in Jool's order. The schema takes no other protocol; an entry
-			// of none would drop out, and a pool of no entries masquerade on the link's address.
+			// The schema only accepts protocols that Jool knows. An entry without any would be
+			// dropped, and a pool without entries would masquerade with the link's address.
 			r := PoolRange{Prefix: prefix, First: first, Last: last}
 			for _, proto := range PoolProtocols {
 				if slices.Contains(e.Protocols, proto) {
@@ -200,10 +199,10 @@ func nat64Pools(docs []Named[NAT64Spec]) ([]NAT64Instance, error) {
 	return out, nil
 }
 
-// poolEntryRange is the masked prefix and the first and last port of e. It guards a prefix that is
-// no IPv4 range of at most 65536 addresses, as Jool's module adds an entry per address, and ports
-// in the kernel's ephemeral range, 32768 to 60999, which the module refuses in a namespace that
-// keeps it.
+// poolEntryRange returns the masked prefix and the first and last port of e. It returns an internal
+// error if the prefix is not an IPv4 range of at most 65536 addresses, because Jool's module adds
+// an entry per address. The same goes for ports in the kernel's ephemeral range, 32768 to 60999,
+// which the module refuses in a namespace with that range.
 func poolEntryRange(e PoolEntry) (netip.Prefix, int, int, error) {
 	p := e.Prefix
 	if !p.Addr().Is4() || p.Bits() < 16 {

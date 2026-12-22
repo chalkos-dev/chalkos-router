@@ -10,10 +10,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// CheckListeners refuses, each document at its first fault, an address of listen of a Resolver
-// that Network documents give only to links of other VRFs than the resolver's: its sockets are
-// bound to its VRF and never see its queries. An address the documents do not give, such as one
-// from DHCP, passes. The set check has refused two resolvers of one VRF.
+// CheckListeners refuses a listen address of a Resolver that Network documents only give to links
+// of other VRFs. The resolver's sockets are bound to its VRF and would never receive the queries.
+// An address that is in no document, such as one from DHCP, is accepted. Each document is refused
+// at its first fault. A rule already refuses two resolvers in one VRF.
 func (d Model) CheckListeners() error {
 	var errs []error
 	for _, r := range d.Resolvers {
@@ -22,9 +22,8 @@ func (d Model) CheckListeners() error {
 	return errors.Join(errs...)
 }
 
-// CheckTimeServerListeners refuses, as CheckListeners does for a Resolver, an address of listen
-// of a TimeServer that Network documents give only to links of VRFs: chrony runs in the default
-// VRF.
+// CheckTimeServerListeners does the same as CheckListeners for a TimeServer. chrony runs in the
+// default VRF, so an address that only links of other VRFs have is refused.
 func (d Model) CheckTimeServerListeners() error {
 	var errs []error
 	for _, s := range d.TimeServers {
@@ -33,9 +32,9 @@ func (d Model) CheckTimeServerListeners() error {
 	return errors.Join(errs...)
 }
 
-// CheckRouteSources refuses, each document at its first fault, an address of a BGP document's
-// routeSource that no Network document gives to a link of its VRF, as the kernel refuses a route
-// whose source the VRF does not hold.
+// CheckRouteSources refuses an address in a BGP document's routeSource that no Network document
+// gives to a link of its VRF. The kernel refuses a route whose source address is not in the VRF.
+// Each document is refused at its first fault.
 func (d Model) CheckRouteSources() error {
 	var errs []error
 	for _, g := range d.BGP {
@@ -53,8 +52,8 @@ func (d Model) CheckRouteSources() error {
 	return errors.Join(errs...)
 }
 
-// checkListen refuses the first address of listen, of the service of the document kind/name in
-// the VRF vrf, that Network documents give only to links of other VRFs.
+// checkListen refuses the first address in listen that Network documents only give to links of VRFs
+// other than vrf. kind, name and service describe the document in the message.
 func (d Model) checkListen(kind, name, service, vrf string, listen []netip.Addr) error {
 	for i, a := range listen {
 		var others []string

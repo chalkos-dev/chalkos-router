@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Pushes the local commits of BASE..HEAD to the branch BRANCH of the repository GITHUB_REPOSITORY,
-# which must point at BASE, as commits that GitHub makes and signs:
+# Pushes the local commits BASE..HEAD to BRANCH of the repository GITHUB_REPOSITORY as commits
+# signed by GitHub:
 #
 #   push-signed.sh BRANCH BASE
 #
-# Each local commit becomes one createCommitOnBranch of GitHub's GraphQL API with its message and
-# its changed files, made with the GitHub App token in GH_TOKEN. GitHub authors such a commit as
-# the App's bot and signs it, so it shows as verified, which a commit that git pushes does not
-# without a signing key. The API sets no file modes, so the script refuses a change to a file
-# that is not a regular, non-executable file, and a merge. It fails unless the last commit's tree
-# is HEAD's.
+# BRANCH must point at BASE. The script creates each commit with createCommitOnBranch of GitHub's
+# GraphQL API, using the GitHub App token in GH_TOKEN. GitHub makes the App's bot the author and
+# signs the commit, so it shows as verified. Commits pushed with git would need a signing key for
+# that.
+#
+# The API cannot set file modes, so the script refuses executable files, other files that are not
+# regular, and merges. It fails unless the last commit's tree equals HEAD's.
 set -euo pipefail
 
 branch=$1 base=$2
@@ -21,7 +22,7 @@ fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# The GraphQL variable stays as it is.
+# $input is a GraphQL variable, so the shell must not expand it.
 # shellcheck disable=SC2016
 query='mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }'
 head=$(git rev-parse "$base")

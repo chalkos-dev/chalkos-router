@@ -6,14 +6,17 @@ import (
 	"strings"
 )
 
-// WithoutMissingSources is the config without each protocol line that applies a route-map whose
-// source address held, by VRF, "" for the default one, lacks in the line's VRF, and those
-// addresses, each once in the config's order. zebra installs no route whose source its VRF does
-// not hold, and does not install it again once the VRF does; without the line, it installs the
-// routes from the address the kernel picks. A route-map that does more than set the source, as a
-// filter does, keeps its line, though its source counts as missing. It reads the config as Parse
-// does; a config Parse refuses, which the reload could not apply either, stays whole with Parse's
-// error, as its sources cannot be checked.
+// WithoutMissingSources returns the config without the protocol lines whose route-map sets a source
+// address that is missing in the line's VRF. held has the addresses of each VRF, with "" for the
+// default one. It also returns the missing addresses, each once, in the config's order.
+//
+// zebra does not install a route if its source address is missing in the VRF, and does not retry
+// when the address appears. Without the line, it installs the routes and the kernel picks the
+// source address. If a route-map does more than set the source, for example filter routes, its line
+// stays, but its source still counts as missing.
+//
+// The config is read with Parse. If Parse refuses it, the sources cannot be checked, and the whole
+// config is returned with Parse's error. The reload could not apply such a config either.
 func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, []netip.Addr, error) {
 	c, err := Parse(text)
 	if err != nil {
@@ -21,8 +24,8 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 	}
 	sources := map[string][]netip.Addr{}
 	more := map[string]bool{}
-	// Parse keeps an entry's first header, but a later one of the same sequence number changes its
-	// action.
+	// Parse keeps an entry's first header, but a later one with the same sequence number changes
+	// its action.
 	for line := range strings.Lines(text) {
 		if f := strings.Fields(line); len(f) == 4 && f[0] == "route-map" && f[2] != "permit" {
 			more[f[1]] = true
@@ -34,7 +37,7 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 		}
 		name := strings.Fields(ctx.Keys[0])[1]
 		more[name] = more[name] || len(ctx.Lines) == 0
-		// An entry's last set src replaces the ones before it.
+		// In an entry, the last set src replaces the ones before it.
 		var last netip.Addr
 		for _, l := range ctx.Lines {
 			a, ok := setSource(l.Text)
@@ -98,7 +101,7 @@ func WithoutMissingSources(text string, held map[string][]netip.Addr) (string, [
 	return b.String(), missing, nil
 }
 
-// setSource is the address of a route-map's set src command.
+// setSource returns the address of a route-map's set src command.
 func setSource(cmd string) (netip.Addr, bool) {
 	f := strings.Fields(cmd)
 	if len(f) != 3 || f[0] != "set" || f[1] != "src" {

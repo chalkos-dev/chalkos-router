@@ -11,15 +11,14 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/derive"
 )
 
-// nat64UnitPrefix starts the name of the files of a NAT64 link's .network of networkd,
-// 00-n64-<name>.
+// nat64UnitPrefix starts the names of the networkd units for a NAT64's link, 00-n64-<name>.
 const nat64UnitPrefix = "00-n64-"
 
-// ownPorts are the ports of the inner address that a NAT64 of an empty pool4 takes, those Jool
-// takes of a node's own addresses; the firewall masquerades them within the same range.
+// ownPorts are the ports of the inner address that a NAT64 with an empty pool4 uses. They are the
+// ports that Jool uses for a node's own addresses. The firewall masquerades within the same range.
 const ownPorts = "61001-65535"
 
-// joolInstance is a NAT64 document as jool file handle reads it.
+// joolInstance is a NAT64 document in the format that jool file handle reads.
 type joolInstance struct {
 	Instance  string      `json:"instance"`
 	Framework string      `json:"framework"`
@@ -37,10 +36,10 @@ type joolPool4 struct {
 	PortRange string `json:"port range"`
 }
 
-// Jool writes Jool's out/<name>.json per NAT64 document, an instance in netfilter mode with
-// the document's prefix as pool6 and an entry per protocol of its pool as pool4, and
-// out/<name>.veth, from which router-nat64.service joins the instance's namespace to its VRF.
-// Without NAT64 documents it writes nothing.
+// Jool writes two files for each NAT64 document. out/<name>.json is Jool's instance in netfilter
+// mode, with the document's prefix as pool6 and an entry per protocol of its pool as pool4. From
+// out/<name>.veth, router-nat64.service joins the instance's namespace to its VRF. Without NAT64
+// documents, Jool writes nothing.
 func Jool(in derive.Input, out string) error {
 	d, err := derive.Build(in)
 	if err != nil {
@@ -63,9 +62,9 @@ func Jool(in derive.Input, out string) error {
 	return nil
 }
 
-// joolOf is Jool's instance of the NAT64 n: an entry of its pool4 per protocol of each pool
-// entry, in Jool's order, and for an empty pool4 an entry per protocol of the link's inner
-// address with the ports ownPorts, which the firewall masquerades.
+// joolOf returns Jool's instance of the NAT64 n. Its pool4 has an entry for each protocol of each
+// pool entry, in Jool's order. For an empty pool4, it has an entry per protocol for the link's
+// inner address with the ports ownPorts, which the firewall masquerades.
 func joolOf(n derive.NAT64Instance) joolInstance {
 	inst := joolInstance{Instance: n.Name, Framework: "netfilter", Global: joolGlobal{Pool6: n.Prefix.String()}, Pool4: []joolPool4{}}
 	for _, e := range n.Pool4 {
@@ -82,8 +81,8 @@ func joolOf(n derive.NAT64Instance) joolInstance {
 	return inst
 }
 
-// linkOf is the file of the NAT64 n's link, which names the default VRF by null, as router-nat64
-// reads it.
+// linkOf returns the content of the file for the link of the NAT64 n. The default VRF is null, as
+// router-nat64 expects.
 func linkOf(n derive.NAT64Instance) nat64Link {
 	var vrf *string
 	if n.VRF != derive.DefaultVRF {
@@ -96,9 +95,10 @@ func linkOf(n derive.NAT64Instance) nat64Link {
 	return nat64Link{VRF: vrf, Table: n.Table, Outer: n.Outer.String(), Inner: n.Inner.String(), Routes: routes}
 }
 
-// nat64Link is a NAT64's file <name>.veth: the VRF of its link n64-<name>, null for the default
-// VRF, and that VRF's table; the addresses of the link's outer end and of its inner end in the
-// namespace; and the IPv4 prefixes routed to the inner end, those of an explicit pool4.
+// nat64Link is the file <name>.veth of a NAT64. It has the VRF of the link n64-<name>, which is
+// null for the default VRF, and that VRF's table. It also has the addresses of the link's outer end
+// and of its inner end in the namespace, and the IPv4 prefixes of an explicit pool4, which are
+// routed to the inner end.
 type nat64Link struct {
 	VRF    *string  `json:"vrf"`
 	Table  uint32   `json:"table"`

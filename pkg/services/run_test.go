@@ -20,17 +20,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// fakeSystemd answers systemctl as chalkos-router services asks it, over units whose state and
-// substate it keeps. A unit started or restarted takes the state of next, active (running)
-// without, and a VRF's instance records the index of its VRF's device in its runtime directory,
-// as its ExecStartPre= does. A stopped unit that had not failed is inactive, and reset-failed
-// forgets a failed or inactive unit. A call that fail holds, its arguments joined by spaces, fails.
-// Tests use it in a bubble, where a run's waits for devices and units cost no wall time.
+// fakeSystemd answers the systemctl calls of chalkos-router services and stores each unit's state
+// and substate.
+//
+// A unit that is started or restarted gets the state in next, or active (running) if there is none.
+// A VRF's instance also records the index of its VRF's device in its runtime directory, like
+// ExecStartPre= does. A stopped unit that had not failed becomes inactive, and reset-failed removes
+// a failed or inactive unit. A call listed in fail, with its arguments joined by spaces, fails.
+//
+// Tests run it in a testwait.Bubble, so waiting for devices and units takes no real time.
 type fakeSystemd struct {
 	mu sync.Mutex
 	r  *Host
-	// unbound is the resolvers' service, kea the DHCP servers' and relay the DHCP relays', whose
-	// configs are in directories of the test's.
+	// unbound is the service of the resolvers, kea that of the DHCP servers and relay that of the
+	// DHCP relays. Their configs are in temporary directories.
 	unbound PerVRF
 	kea     PerVRF
 	relay   PerVRF
@@ -116,7 +119,7 @@ func (f *fakeSystemd) Exec(_ context.Context, c tool.Cmd) ([]byte, error) {
 	return nil, nil
 }
 
-// record writes the index record of the VRF's instance unit, whose VRF has a device.
+// record writes the index record of a VRF's instance unit if the VRF has a device.
 func (f *fakeSystemd) record(unit string) {
 	entries, _ := os.ReadDir(f.r.NetDir)
 	for _, svc := range []Service{Kea4, Kea6, Unbound, Relay} {
@@ -132,8 +135,8 @@ func (f *fakeSystemd) record(unit string) {
 	}
 }
 
-// device makes the device name anew, as networkd does, with the next index, which appears with
-// the device, as in sysfs.
+// device creates the device name again with the next index, like networkd does. As in sysfs, the
+// index appears together with the device.
 func (f *fakeSystemd) device(t *testing.T, name string) {
 	t.Helper()
 	f.mu.Lock()
@@ -156,8 +159,8 @@ func (f *fakeSystemd) device(t *testing.T, name string) {
 	}
 }
 
-// appear makes the device name while the next run waits for it. The tests run in a bubble, where
-// the wait is the bubble's virtual time.
+// appear creates the device name while the next run waits for it. The wait uses the bubble's
+// virtual time.
 func (f *fakeSystemd) appear(t *testing.T, name string) {
 	go func() {
 		time.Sleep(100 * time.Millisecond)
@@ -165,14 +168,14 @@ func (f *fakeSystemd) appear(t *testing.T, name string) {
 	}()
 }
 
-// run runs chalkos-router services unbound, with stop when stop, forgetting the calls of runs
-// before.
+// run runs chalkos-router services unbound, optionally with stop, after clearing the recorded
+// calls.
 func (f *fakeSystemd) run(stop bool) error {
 	return f.runService(f.unbound, stop)
 }
 
-// runService runs chalkos-router services of s, with stop when stop, forgetting the calls of runs
-// before.
+// runService runs chalkos-router services for s, optionally with stop, after clearing the recorded
+// calls.
 func (f *fakeSystemd) runService(s PerVRF, stop bool) error {
 	f.mu.Lock()
 	f.calls = nil
@@ -194,7 +197,7 @@ func (f *fakeSystemd) notCalled(t *testing.T, call string) {
 	}
 }
 
-// before fails unless systemctl a came before b.
+// before fails the test unless the systemctl call a came before b.
 func (f *fakeSystemd) before(t *testing.T, a, b string) {
 	t.Helper()
 	i, j := slices.Index(f.calls, a), slices.Index(f.calls, b)
@@ -210,7 +213,8 @@ func (f *fakeSystemd) running(t *testing.T, unit string) {
 	}
 }
 
-// onDevice fails unless the VRF's instance of svc recorded the VRF's device's index.
+// onDevice fails the test unless the VRF's instance of svc recorded the index of the VRF's current
+// device.
 func (f *fakeSystemd) onDevice(t *testing.T, svc Service, vrf string) {
 	t.Helper()
 	if stale := f.r.staleDevice(vrf, filepath.Join(f.r.RunDir, svc.IndexRecord(vrf))); stale != "" {
@@ -228,7 +232,7 @@ func touch(t *testing.T, file, content string) {
 	}
 }
 
-// failedWith fails unless err names each of the failures want and no other.
+// failedWith fails the test unless err contains exactly the failures in want.
 func failedWith(t *testing.T, err error, want ...string) {
 	t.Helper()
 	var got []string
@@ -245,8 +249,8 @@ func failedWith(t *testing.T, err error, want ...string) {
 	}
 }
 
-// TestServicesUnbound runs the VRFs' resolvers as RunServices says, leaving the default VRF's
-// to unbound.service.
+// TestServicesUnbound checks RunServices with the VRFs' resolvers. unbound.service runs the default
+// VRF's.
 func TestServicesUnbound(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		f, r := newFakeSystemd(t)
@@ -277,8 +281,8 @@ func TestServicesUnbound(t *testing.T) {
 			f.notCalled(t, "restart --no-block "+Unbound.Unit(vrf))
 		}
 
-		// chalkos-vrf removed tenant and dmz-a: networkd made tenant anew before the run, and makes
-		// dmz-a during it.
+		// router-vrf removed tenant and dmz-a. networkd created tenant again before the run and
+		// creates dmz-a during it.
 		f.device(t, "tenant")
 		if err := os.RemoveAll(filepath.Join(r.NetDir, "dmz-a")); err != nil {
 			t.Fatal(err)
@@ -318,7 +322,7 @@ func TestServicesUnbound(t *testing.T) {
 		}
 		f.notCalled(t, "stop unbound@guest.service")
 
-		// gone has no device and stuck's resolver keeps restarting.
+		// gone has no device, and stuck's resolver keeps restarting.
 		for _, vrf := range []string{"gone", "stuck"} {
 			touch(t, filepath.Join(f.unbound.Dir, Unbound.File(vrf)), "")
 		}
@@ -341,8 +345,8 @@ func TestServicesUnbound(t *testing.T) {
 	})
 }
 
-// A systemctl call that fails fails the run, naming what failed, and the run goes on with the
-// others.
+// If a systemctl call fails, the run continues with the other units and then fails with what went
+// wrong.
 func TestServicesCallsFail(t *testing.T) {
 	for _, tc := range []struct {
 		call, want string
@@ -372,7 +376,7 @@ func TestServicesCallsFail(t *testing.T) {
 	}
 }
 
-// RecordDevice writes the index of the VRF's device to the unit's runtime directory, and fails
+// RecordDevice writes the index of the VRF's device to the unit's runtime directory. It fails
 // without a device or a runtime directory.
 func TestRecordDevice(t *testing.T) {
 	netDir := t.TempDir()
@@ -392,8 +396,8 @@ func TestRecordDevice(t *testing.T) {
 	}
 }
 
-// ResolverVRFsReady holds without resolvers of VRFs and once each one's VRF has its rendered
-// table, asks to wait while one does not, and fails without the VRF's unit or table.
+// ResolverVRFsReady succeeds if there are no resolvers in VRFs or if each one's VRF has its
+// rendered table. Otherwise it returns ErrNotReady. It fails if the VRF's unit or table is missing.
 func TestResolverVRFsReady(t *testing.T) {
 	links := []kernel.Link{{Name: "guest", Kind: "vrf", Table: 300}, {Name: "iot", Kind: "dummy"}}
 	for name, c := range map[string]struct {
@@ -427,14 +431,14 @@ func TestResolverVRFsReady(t *testing.T) {
 	}
 }
 
-// writeKea4 writes the DHCPv4 config of the VRF's server of the links.
+// writeKea4 writes the DHCPv4 config for the VRF's server with the given links.
 func writeKea4(t *testing.T, f *fakeSystemd, vrf string, links ...string) {
 	t.Helper()
 	touch(t, filepath.Join(f.kea.Dir, Kea4.File(vrf)), `{"Dhcp4": {"interfaces-config": {"interfaces": ["`+strings.Join(links, `", "`)+`"]}}}`)
 }
 
-// TestServicesKea runs, reloads, restarts and stops the DHCP servers as RunServices says, and
-// starts router-dhcp6-routes after them.
+// TestServicesKea checks how RunServices starts, reloads, restarts and stops the DHCP servers, and
+// that it starts router-dhcp6-routes after them.
 func TestServicesKea(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		f, r := newFakeSystemd(t)
@@ -472,7 +476,8 @@ func TestServicesKea(t *testing.T) {
 			f.notCalled(t, "restart --no-block "+Kea4.Unit(vrf))
 		}
 
-		// router-vrf removed guest and networkd made it anew; vlan30 comes back during the run.
+		// router-vrf removed guest, and networkd created it again. vlan30 comes back during the
+		// run.
 		f.device(t, "guest")
 		if err := os.RemoveAll(filepath.Join(r.NetDir, "vlan30")); err != nil {
 			t.Fatal(err)
@@ -500,8 +505,8 @@ func TestServicesKea(t *testing.T) {
 		f.onDevice(t, Kea6, "dmz-a")
 		f.before(t, `start --no-block kea-dhcp6@dmz\x2da.service`, "start --no-block router-dhcp6-routes.service")
 
-		// Servers without a config stop before a new server starts, as when a subnet moves from
-		// old's VRF to new's.
+		// Servers without a config stop before a new server starts, for example when a subnet moves
+		// from the VRF old to new.
 		f.state["kea-dhcp4@old.service"] = [2]string{"active", "running"}
 		f.state["kea-dhcp4@stale.service"] = [2]string{"failed", "failed"}
 		f.device(t, "new")
@@ -517,8 +522,8 @@ func TestServicesKea(t *testing.T) {
 		}
 		f.running(t, "kea-dhcp4@new.service")
 
-		// The default VRF's link is gone, gone's VRF has no device, broken's config is no JSON and
-		// stuck's server keeps restarting.
+		// The default VRF's link is missing, gone's VRF has no device, broken's config is not JSON,
+		// and stuck's server keeps restarting.
 		if err := os.RemoveAll(filepath.Join(r.NetDir, "lan0")); err != nil {
 			t.Fatal(err)
 		}
@@ -551,7 +556,8 @@ func TestServicesKea(t *testing.T) {
 	})
 }
 
-// TestServicesRelay restarts the relays on each run, as dnsmasq reads them at start alone.
+// TestServicesRelay checks that each run restarts the relays, because dnsmasq only reads them at
+// start.
 func TestServicesRelay(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		f, _ := newFakeSystemd(t)
@@ -613,8 +619,8 @@ func TestServicesRelay(t *testing.T) {
 	})
 }
 
-// protoDown sets the proto_down of a virtual router's device in the host's sysfs, which networkd
-// has brought up.
+// protoDown sets proto_down for a virtual router's device in the host's sysfs. networkd has already
+// brought the device up.
 func protoDown(t *testing.T, f *fakeSystemd, dev string, down bool) {
 	t.Helper()
 	value := "0\n"
@@ -625,9 +631,9 @@ func protoDown(t *testing.T, f *fakeSystemd, dev string, down bool) {
 	touch(t, filepath.Join(f.r.NetDir, dev, "flags"), "0x1003\n")
 }
 
-// TestServicesGate runs an instance whose gate names a virtual router's devices only while one of
-// them is up, as on the master, and stops it while vrrpd holds them down; an instance without a
-// gate runs either way.
+// TestServicesGate checks that an instance with a gate only runs while one of the gate's devices is
+// up, as on the master, and stops while vrrpd holds them down. An instance without a gate runs in
+// both cases.
 func TestServicesGate(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		f, _ := newFakeSystemd(t)
@@ -645,8 +651,8 @@ func TestServicesGate(t *testing.T) {
 		f.notCalled(t, "start --no-block "+Kea4.Unit("default"))
 		f.called(t, "start --no-block "+Kea4.Unit("guest"))
 
-		// A device that networkd created but has not brought up opens no gate, whatever its
-		// proto_down.
+		// A device that networkd has created but not brought up does not open the gate, whatever
+		// its proto_down.
 		protoDown(t, f, "vrrp6-1", false)
 		touch(t, filepath.Join(f.r.NetDir, "vrrp6-1", "flags"), "0x1002\n")
 		if err := f.runService(f.kea, false); err != nil {
@@ -670,7 +676,7 @@ func TestServicesGate(t *testing.T) {
 	})
 }
 
-// A gate that closes while the run waits for the instance's devices starts nothing.
+// If a gate closes while the run waits for the instance's devices, the instance is not started.
 func TestServicesGateClosesWhileWaiting(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		f, _ := newFakeSystemd(t)
@@ -690,9 +696,10 @@ func TestServicesGateClosesWhileWaiting(t *testing.T) {
 	})
 }
 
-// FRRSourcesReady holds without a rendered config or route sources, without asking the kernel,
-// and once the route-map's VRF holds each source, and asks to wait while it does not, though
-// another VRF holds the address. A kernel it cannot ask fails it only when there are sources.
+// FRRSourcesReady succeeds without a rendered config or route sources, and does not ask the kernel
+// then. It also succeeds if the route-map's VRF has each source. Otherwise it returns ErrNotReady,
+// even if another VRF has the address. If the kernel cannot be asked, it only fails if there are
+// sources.
 func TestFRRSourcesReady(t *testing.T) {
 	const conf = "route-map src-tenant-ipv6 permit 10\n set src 2001:db8::10\nexit\nvrf tenant\n ipv6 protocol bgp route-map src-tenant-ipv6\nexit-vrf\n"
 	src := netip.MustParseAddr("2001:db8::10")
@@ -722,8 +729,8 @@ func TestFRRSourcesReady(t *testing.T) {
 	}
 }
 
-// A config the reload's parser does not read fails the probe rather than passing it or asking to
-// wait: its sources cannot be checked.
+// A config that the reload's parser cannot read fails the probe, because its sources cannot be
+// checked. The probe neither succeeds nor returns ErrNotReady.
 func TestFRRSourcesReadyUnparsed(t *testing.T) {
 	dir := t.TempDir()
 	touch(t, filepath.Join(dir, "frr.conf"), "route-map m permit 10\n set src 192.0.2.10\nexit\nip protocol bgp route-map m\nrouter rip\nexit\n")

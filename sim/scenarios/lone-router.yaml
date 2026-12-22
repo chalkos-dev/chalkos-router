@@ -1,5 +1,5 @@
-# A lone router has no other one to carry its routes: its reboot is refused as disruptive, and
-# passes with --allow-disruption, without the gate's hook.
+# No other router can carry a lone router's routes. Its reboot is refused as disruptive and only
+# allowed with --allow-disruption, which skips the gate's hook.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: lone-router

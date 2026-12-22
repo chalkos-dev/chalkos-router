@@ -10,14 +10,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
-// Shutdown announces a graceful shutdown of the router's BGP sessions (RFC 8326) before it
-// reboots: it writes the marker and reloads frr.service, whose fill adds bgp graceful-shutdown to
-// each BGP instance and the highest cost to each OSPF link, so its peers and neighbours prefer
-// other paths while the sessions and adjacencies stay up, and shuts each virtual router down, so
-// another router of its link takes its addresses. The marker lives in /run, which the reboot
-// clears. The VRRP hold, which it writes first, outlives the reboot and keeps the virtual routers
-// shut down until Restore, after the router routes again, so that a router of a higher priority
-// takes its addresses back only then. A router without FRR has nothing to shut down.
+// Shutdown announces a graceful shutdown of the router's BGP sessions (RFC 8326) before a reboot.
+// It writes the marker and reloads frr.service, whose fill then changes the config:
+//
+//   - It adds bgp graceful-shutdown to each BGP instance and the highest cost to each OSPF link. Peers
+//     and neighbours then prefer other paths while the sessions and adjacencies stay up.
+//   - It shuts down each virtual router, so that another router on its link takes its addresses.
+//
+// The marker is in /run, so the reboot removes it. Shutdown writes the VRRP hold before the marker.
+// The hold survives the reboot and keeps the virtual routers shut down until Restore, which runs
+// once the router routes again. A router with a higher priority therefore does not take its
+// addresses back too early. A router without FRR has nothing to shut down.
 func (h *Hooks) Shutdown(ctx context.Context, c hook.Call, _ hook.None) hook.Result[hook.None] {
 	if h.o.Vtysh == "" {
 		return hook.OK(hook.None{}, "%s runs no BGP", c.Self)
@@ -39,9 +42,9 @@ func (h *Hooks) Shutdown(ctx context.Context, c hook.Call, _ hook.None) hook.Res
 	return hook.OK(hook.None{}, "%s announces a graceful shutdown of its BGP sessions", c.Self)
 }
 
-// Restore ends a graceful shutdown that Shutdown announced and no reboot cleared, as after a run
-// stopped before the reboot, and the VRRP hold, which the reboot keeps. Without either it changes
-// nothing.
+// Restore ends the VRRP hold, which survives a reboot. It also ends a graceful shutdown that no
+// reboot has cleared, for example because the run stopped before the reboot. If there is neither,
+// it changes nothing.
 func (h *Hooks) Restore(ctx context.Context, c hook.Call, _ hook.None) hook.Result[hook.None] {
 	ended, err := h.end(ctx)
 	switch {
@@ -55,16 +58,18 @@ func (h *Hooks) Restore(ctx context.Context, c hook.Call, _ hook.None) hook.Resu
 
 // ReleaseHoldArgs are release-hold's arguments.
 type ReleaseHoldArgs struct {
-	// Force releases the hold while the router does not route yet.
+	// Force releases the hold even if the router does not route yet.
 	Force bool `json:"force"`
 }
 
-// ReleaseHold ends what Restore ends, at an operator's request: the hold of a run that was
-// abandoned and never ends it, which keeps the virtual routers shut down through every later
-// reboot. As a run's ready gate does before its Restore, it waits until the router routes, so a
-// router of a higher priority with preempt takes its addresses back only then: it denies
-// PEER_DOWN while a session, one the config shuts down too, an adjacency or a virtual router is
-// down, unless Force. Without a hold it changes nothing.
+// ReleaseHold does the same as Restore, at an operator's request. It is for the hold of an
+// abandoned run, which would otherwise keep the virtual routers shut down through every later
+// reboot.
+//
+// Like a run's ready gate before Restore, it requires that the router routes, so that a router with
+// a higher priority and preempt does not take its addresses back too early. Without Force, it
+// denies with PEER_DOWN while a session, an adjacency or a virtual router is down. Sessions that
+// the config shuts down count as down too. If there is no hold, it changes nothing.
 func (h *Hooks) ReleaseHold(ctx context.Context, c hook.Call, a ReleaseHoldArgs) hook.Result[hook.None] {
 	pending, err := h.pending()
 	switch {
@@ -92,12 +97,13 @@ func (h *Hooks) ReleaseHold(ctx context.Context, c hook.Call, a ReleaseHoldArgs)
 	return hook.OK(hook.None{}, "%s released its hold: it announces no graceful shutdown, and its virtual routers run again", c.Self)
 }
 
-// end ends a graceful shutdown and the VRRP hold, and reports whether there was any to end: it
-// renames the marker to restoring, which fill does not read, or writes restoring in place of the
-// VRRP hold, reloads frr.service and removes restoring once the reload succeeded, so that an end
-// after a failed reload reloads again.
+// end ends a graceful shutdown and the VRRP hold, and reports whether there was one. It renames the
+// marker to restoring, which the fill does not read, or replaces the VRRP hold by restoring. Then
+// it reloads frr.service and removes restoring if the reload succeeded. After a failed reload, the
+// next call therefore reloads again.
 func (h *Hooks) end(ctx context.Context) (bool, error) {
-	// Recheck the markers after any routing queries before changing files.
+	// Read the markers again before changing files, because the routing queries may have taken
+	// time.
 	state, err := h.restoreState()
 	if err != nil {
 		return false, err
@@ -111,8 +117,8 @@ func (h *Hooks) end(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// restore applies the observed markers in order. Keep the restoring marker
-// until FRR has reloaded successfully, including on a retry after a crash.
+// restore ends what state shows, the marker first. It keeps the restoring marker until FRR has
+// reloaded successfully, also when it is retried after a crash.
 func (h *Hooks) restore(ctx context.Context, state restoreState) error {
 	if state.shutdown {
 		if err := os.Rename(h.o.Marker, h.restoring()); err != nil {

@@ -6,7 +6,7 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/shaper"
 )
 
-// shaperDocs are the Network of wan0 and a Shaper of it, with the line's overhead.
+// shaperDocs returns the Network of wan0 and a Shaper for it with the line's overhead.
 func shaperDocs(t *testing.T) map[string][]any {
 	t.Helper()
 	return map[string][]any{
@@ -15,9 +15,9 @@ func shaperDocs(t *testing.T) map[string][]any {
 	}
 }
 
-// A Shaper puts CAKE at the upload rate on its link's Network, and CAKE at the download rate on
-// its IFB device ifb-<name>, whose units networkd creates and brings up without addresses; both
-// take the line's overhead, the diffserv mode and the hosts before NAT.
+// A Shaper adds CAKE with the upload rate to its link's Network and CAKE with the download rate to
+// its IFB device ifb-<name>. networkd creates that device and brings it up without addresses. Both
+// CAKEs use the line's overhead, the diffserv mode and the hosts' addresses before NAT.
 func TestShaperUnits(t *testing.T) {
 	units, err := unitFiles(t, []string{"router-networkd", networkFixture}, shaperDocs(t))
 	if err != nil {
@@ -43,7 +43,8 @@ func TestRouterShaper(t *testing.T) {
 	}
 }
 
-// A Shaper's link needs a Network of its own, and its device's units their names.
+// A Shaper's link needs its own Network, and no other document may use the names of its device's
+// units.
 func TestShaperRefusals(t *testing.T) {
 	for name, c := range map[string]struct {
 		network map[string]string

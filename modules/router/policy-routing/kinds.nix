@@ -1,10 +1,9 @@
-# Policy routing on images with the router flavor: the PolicyRoute documents' rules, which send
-# what they match to a VRF, a table or a next hop, and the NextHop documents, which the outputs
-# router-nftables and networkd render (default.nix).
+# The policy routing kinds. A PolicyRoute's rules send the traffic they match to a VRF, a table or a
+# NextHop. The outputs router-nftables and networkd render them (default.nix).
 #
-# CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a config's lists. So a
-# rule over a policy route's rules sits on spec.rules, where document() looks up a rule's AddressSet
-# or NextHop at a constant cost.
+# CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a
+# config's lists. Rules over a policy route's rules are therefore on spec.rules, where document()
+# looks up an AddressSet or NextHop at a constant cost.
 {
   chalkosLib,
   lib,
@@ -26,8 +25,8 @@ let
     oneOfSetAndCIDRs
     ;
 
-  # A rule over a PolicyRoute's rules, self: `ok` holds for each rule p. It binds p's match to r,
-  # so that the firewall rules' CEL reads it.
+  # A rule over a PolicyRoute's rules, self. `ok` must be true for each rule p. p's match is bound
+  # to r, so that CEL written for firewall rules works here too.
   policyRulesRule =
     {
       description,
@@ -38,18 +37,19 @@ let
       inherit description message;
       rule = "self.all(p, cel.bind(r, p.match, ${ok}))";
     };
-  # Binds, for body, tables to the VRF documents' tables.
+  # Binds tables to the VRF documents' tables for body.
   vrfTables =
     body: "cel.bind(v, ${delivered "VRF"}, cel.bind(tables, v.map(n, v[n].spec.table), ${body}))";
-  # Binds, for body, h to the NextHop documents and tables to their tables.
+  # Binds h to the NextHop documents and tables to their tables for body.
   nextHopTables =
     body: "cel.bind(h, ${delivered "NextHop"}, cel.bind(tables, h.map(n, h[n].spec.table), ${body}))";
-  # Whether the address a is one a next hop may have: none of the unspecified, loopback, multicast
-  # and broadcast addresses, which netip's IsGlobalUnicast and IsLinkLocalUnicast leave out, and no
-  # IPv4-mapped IPv6 address. A mapped address stands for an IPv4 router, which answers no IPv6
-  # neighbour discovery on the link. ip() keeps a mapped address as IPv6, so the IPv4 ranges below
-  # would not match it; refusing ::ffff:0:0/96 whole keeps every mapped loopback or multicast out.
-  # Link-local addresses are next hops of their link.
+  # Whether a next hop may have the address a. Unspecified, loopback, multicast and broadcast
+  # addresses are refused, as by netip's IsGlobalUnicast and IsLinkLocalUnicast. Link-local
+  # addresses are allowed on their link.
+  #
+  # IPv4-mapped IPv6 addresses are refused too. They stand for an IPv4 router, which does not answer
+  # IPv6 neighbour discovery. ip() treats them as IPv6, so the IPv4 ranges below would not match a
+  # mapped loopback or multicast address.
   nextHopAddress =
     a:
     ''cel.bind(x, ip(${a}), x != ip("0.0.0.0") && x != ip("::") && !cidr("127.0.0.0/8").contains(x) && x != ip("::1") && !cidr("224.0.0.0/4").contains(x) && !cidr("ff00::/8").contains(x) && x != ip("255.255.255.255") && !cidr("::ffff:0:0/96").contains(x))'';
@@ -174,7 +174,7 @@ in
             ok = "(p.to.vrf == null ? 0 : 1) + (p.to.table == null ? 0 : 1) + (p.to.nextHop == null ? 0 : 1) == 1";
             message = "a rule's to names a VRF, a table or a next hop, one of them";
           })
-          # The reference check has found the NextHop, so document() returns it.
+          # The reference check has already found the NextHop, so document() cannot fail.
           (policyRulesRule {
             description = "A rule with a next hop matches packets of the NextHop's family.";
             ok = ''p.to.nextHop == null || (ip(document("NextHop", p.to.nextHop).spec.address).family() == "ipv4" ? ${matchesFamily "ipv4"} : ${matchesFamily "ipv6"})'';

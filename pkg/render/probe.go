@@ -11,9 +11,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// RouterProbe renders the output router-probe: probe.File, the NextHops with a probe by table, and
-// probe.Ruleset, the table of router-probe.service, in out; no file without a probe. It refuses a
-// probe of a table of connChose's bit, whose mark in the set would be another next hop's replies'.
+// RouterProbe renders the output router-probe into out: probe.File with the probed NextHops by
+// table, and probe.Ruleset with the table of router-probe.service. Without a probe there are no
+// files. It refuses a probe whose table has the bit connChose, because its mark in the set would be
+// that of another next hop's replies.
 func RouterProbe(in derive.Input, out string) error {
 	d, err := derive.Build(in)
 	if err != nil {
@@ -45,12 +46,14 @@ func RouterProbe(in derive.Input, out string) error {
 	return os.WriteFile(filepath.Join(out, probe.Ruleset), []byte(probeRuleset()), 0o644)
 }
 
-// probeRuleset is the table of router-probe.service. Its chain runs after the chain
-// policy-routing and sends a connection whose first packet a rule gave the table of a next hop in
-// the set down to the main table: it clears the packet's target, sets probeDiverted for the pass
-// with a VRF's device, and gives the connection connChose, which restores no mark, so the
-// connection stays in the main table once the next hop answers again. Only the first packet's
-// connection is unconfirmed, so a later one keeps its path.
+// probeRuleset returns the nftables table of router-probe.service. Its chain runs after
+// policy-routing. If a rule gave a connection's first packet the table of a next hop in the set
+// down, the chain sends the connection to the main table. For this, it removes the packet's target
+// and sets probeDiverted for the pass with a VRF's device.
+//
+// The connection gets the mark connChose, for which no packet mark is restored. It therefore stays
+// in the main table when the next hop answers again. Only connections that are not confirmed yet
+// are changed, so existing ones keep their path.
 func probeRuleset() string {
 	return fmt.Sprintf(`# The table of router-probe.service, rendered by chalkos-router render router-probe. Loading the
 # file replaces the table inet %[1]s, whose set down router-probe.service fills.

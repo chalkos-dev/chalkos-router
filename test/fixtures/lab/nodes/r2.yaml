@@ -1,5 +1,5 @@
-# r2's system disk and links: its uplink as r1's, and the fabric, over which it routes 10.0.2.100,
-# which chalklab forwards to the test's listener, through r1.
+# r2's system disk and links: an uplink like r1's, and the fabric. Over the fabric, r2 routes
+# 10.0.2.100 through r1. chalklab forwards this address to the test's listener.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}

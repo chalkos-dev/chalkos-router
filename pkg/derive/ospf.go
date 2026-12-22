@@ -8,19 +8,21 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// OSPFLink is a link an OSPF instance runs on, with the settings of the interfaces' entry that
-// names it.
+// OSPFLink is a link that an OSPF instance runs on, with the settings of the matching entry in
+// interfaces.
 type OSPFLink struct {
 	Link string
 	OSPFInterface
 }
 
-// OSPFLinks returns each OSPF document's links by name, in the order of its interfaces: a name,
-// which stands for the link whether or not a Network names it, and the links of the document's VRF
-// that a glob matches among those the Network documents name. It refuses each document at its
-// first fault: an interface that matches a VRF's device, a name of another VRF's link, a glob that
-// matches links of other VRFs alone, and a link that two entries match. It guards an interface
-// that is no name or glob, which frr.conf and the firewall write unquoted.
+// OSPFLinks returns each OSPF document's links by document name, in the order of its interfaces. A
+// plain name counts even if no Network document names the link. A glob matches the links of the
+// document's VRF that Network documents name.
+//
+// Each document is refused at its first fault: an interface that matches a VRF's device, a name of
+// a link in another VRF, a glob that only matches links of other VRFs, or a link that two entries
+// match. An invalid interface name or glob is an internal error, because frr.conf and the firewall
+// write it unquoted.
 func (d Model) OSPFLinks() (map[string][]OSPFLink, error) {
 	out := map[string][]OSPFLink{}
 	devices := d.Devices()
@@ -42,9 +44,9 @@ func (d Model) OSPFLinks() (map[string][]OSPFLink, error) {
 	return out, nil
 }
 
-// ospfLinks are the links of the OSPF document o, whose interfaces devices, the VRFs' devices,
-// may not match: OSPF runs on no VRF's device, and the input hook sees it as the iifname of every
-// packet from the VRF's links, so router-nftables would accept OSPF on all of them.
+// ospfLinks returns the links of the OSPF document o. Its interfaces must not match any of devices,
+// the VRFs' devices. OSPF does not run on such a device. The firewall's input hook sees it as the
+// iifname of every packet from the VRF's links, so OSPF would be accepted on all of them.
 func (d Model) ospfLinks(o Named[OSPFSpec], devices []string) ([]OSPFLink, error) {
 	vrf := VRFOf(o.Spec.VRF)
 	var out []OSPFLink

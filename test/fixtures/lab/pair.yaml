@@ -1,5 +1,5 @@
-# The routers of TestRouterPair: r1 forwards r2's connections to the host and answers chalkd on the
-# fabric, as its firewall's policies accept them.
+# The routers of TestRouterPair. r1's firewall policies allow it to forward r2's connections to the
+# host and to accept chalkd's port from the fabric.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: routers}
@@ -7,7 +7,7 @@ spec:
   flavor: router
   images:
     router-kvm: {source: {directory: images/router-kvm}}
-  # The link to CHALKLAB_SECRETS that labtest.Setup makes in the copy of the fixtures.
+  # labtest.Setup links CHALKLAB_SECRETS here in the copy of the fixtures.
   secrets: {file: {path: secrets.json}}
   files: [cluster/*.yaml]
 ---

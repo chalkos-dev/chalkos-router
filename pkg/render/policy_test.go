@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// policyDocs are policyDocs0 with the NextHop b4 of table 200 on wanb0.
+// policyDocs returns policyDocs0 with the NextHop b4, which has table 200 and is on wanb0.
 func policyDocs(t *testing.T, routes ...string) map[string][]any {
 	t.Helper()
 	docs := policyDocs0(t, routes...)
@@ -16,24 +16,24 @@ func policyDocs(t *testing.T, routes ...string) map[string][]any {
 	return docs
 }
 
-// hopDoc is a NextHop document.
+// hopDoc returns a NextHop document.
 func hopDoc(t *testing.T, name, address, link string, table int) any {
 	t.Helper()
 	b, _ := json.Marshal(map[string]any{"address": address, "interface": link, "table": table})
 	return routerDoc(t, "NextHop", name, string(b))
 }
 
-// nextHopRoute is a PolicyRoute's spec of one rule, for DSCP 46, to the NextHop.
+// nextHopRoute returns a PolicyRoute's spec with one rule that sends DSCP 46 to the NextHop.
 func nextHopRoute(hop string) string {
 	return `{"rules": [{"match": {"dscp": [46]}, "to": {"nextHop": "` + hop + `"}}]}`
 }
 
-// The firewall's renderer refuses more than 255 tables, which its marks cannot tell apart. It
-// guards, with an internal error, values that would add syntax to the ruleset, a zone of no link,
-// whose empty set nftables would not load, a rule of no target, a NextHop the input lacks, a
-// NextHop's address of a zone, table 0 and the reply bit in the table of a NextHop that routes
-// replies, should a document bypass the schemas, the rules, the reference check and the validator
-// router.
+// The firewall's renderer refuses more than 255 tables, which its marks cannot distinguish. Some
+// values are only possible if a document bypasses the schemas, the rules, the reference check and
+// the validator router. These are internal errors: values that would add syntax to the ruleset, a
+// zone without links, whose empty set nftables would not load, a rule without a target, a missing
+// NextHop, a NextHop's address with a zone, table 0, and the reply bit in the table of a NextHop
+// that routes replies.
 func TestPolicyRouteRefusals(t *testing.T) {
 	nft := []string{"router-nftables", "50000"}
 	dscp := `"rules": [{"match": {"dscp": [46]}, "to": {"vrf": "transit"}}]`
@@ -108,12 +108,14 @@ func TestPolicyRouteRefusals(t *testing.T) {
 	}
 }
 
-// The chain policy-routing keeps a mark another pass set, gives a connection's later packets its
-// target again or no mark, and leaves a packet to an address of the router unmarked, and each rule marks with its target table's mark, (index+1)<<16 in the order
-// of the tables, rules of one table alike: two documents' rules that name one NextHop share its
-// mark, and a NextHop no rule names takes none. A NextHop of IPv4 marks IPv4 alone. The VRFs'
-// devices accept a marked packet in the reverse-path filter, and a ruleset without PolicyRoute
-// documents marks nothing.
+// The chain policy-routing keeps an existing mark, gives a connection's later packets their target
+// again or no mark, and does not mark a packet to an address of the router. Each rule sets the mark
+// of its target's table, (index+1)<<16 in the order of the tables. Rules with the same table share
+// the mark, for example two documents with the same NextHop. A NextHop without a rule has no mark.
+// A rule with an IPv4 NextHop only marks IPv4.
+//
+// The reverse-path filter accepts a marked packet on the VRFs' devices. Without PolicyRoute
+// documents, the ruleset marks nothing.
 func TestPolicyRouteChain(t *testing.T) {
 	docs := policyDocs(t,
 		"a", `{"rules": [{"match": {"dscp": [46]}, "to": {"nextHop": "b4"}}, {"match": {"source": {"cidrs": ["192.0.2.0/24"]}}, "to": {"vrf": "transit"}}]}`,
@@ -148,14 +150,14 @@ func TestPolicyRouteChain(t *testing.T) {
 	}
 }
 
-// The units' renderer refuses a NextHop's link that no Network names, or whose Network matches
-// other links too, whether or not a rule names the NextHop, a Network that may match lo by other
-// [Match] keys and that sorts before the policy routing's unit or names lo, and a Network of the
-// name of the policy routing's unit.
+// The units' renderer refuses a NextHop's link that no Network matches or whose Network also
+// matches other links, whether or not a rule uses the NextHop. It refuses a Network that may match
+// lo by other [Match] keys, if it sorts before the policy routing's unit or its Name= matches lo.
+// It also refuses a Network with the name of the policy routing's unit.
 func TestPolicyRouteUnitRefusals(t *testing.T) {
 	networkd := []string{"router-networkd", networkFixture}
 	dscp := `{"rules": [{"match": {"dscp": [46]}, "to": {"vrf": "transit"}}]}`
-	// withoutHops is docs without NextHop documents.
+	// withoutHops returns docs without the NextHop documents.
 	withoutHops := func(d map[string][]any) map[string][]any {
 		delete(d, "NextHop")
 		return d
@@ -215,12 +217,14 @@ func TestPolicyRouteUnitRefusals(t *testing.T) {
 	}
 }
 
-// A Network of the config that matches lo alone takes the kernel's rules and the NextHops'
-// unreachable defaults after its own sections, and a NextHop's route goes into the Network of its
-// link. Two rules that name one NextHop render one rule, one table and one route. Without a
-// Network of lo, 00-policy-routing holds them, also beside a Network that sorts after it and
-// matches by other [Match] keys alone. A NextHop that no rule names keeps its table and route
-// without a rule; without PolicyRoute and NextHop documents the units are those of the VRFs alone.
+// A Network of the config that only matches lo gets the kernel's rules and the NextHops'
+// unreachable defaults after its own sections. A NextHop's route goes into the Network of its link.
+// Two rules with the same NextHop render one rule, one table and one route.
+//
+// Without a Network for lo, 00-policy-routing has these sections, even if there is a Network that
+// sorts after it and only matches by other [Match] keys. A NextHop without a rule keeps its table
+// and route but has no kernel rule. Without PolicyRoute and NextHop documents, only the VRFs' units
+// are added.
 func TestPolicyRouteUnits(t *testing.T) {
 	docs := policyDocs(t,
 		"a", `{"rules": [{"match": {"dscp": [46]}, "to": {"nextHop": "b4"}}, {"match": {"source": {"cidrs": ["192.0.2.0/24"]}}, "to": {"vrf": "transit"}}]}`,
@@ -258,11 +262,14 @@ func TestPolicyRouteUnits(t *testing.T) {
 	}
 }
 
-// A NextHop that routes replies has a mark, also without a rule that names it: the chain gives a
-// new connection that comes in on its link or the link's virtual routers, of its family, its table
-// with connChose, before the line of the router's addresses, which a port forward's packets are to,
-// and gives the replies of such a connection its mark, the router's own in the route chain
-// output-routing. No rule targets its table, so the original direction restores no mark.
+// A NextHop that routes replies has a mark even if no rule uses it. A new connection of its family
+// that arrives on its link, or on the devices of virtual routers there, gets its table with
+// connChose. This line comes before the one for the router's addresses, because the packets of a
+// port forward are addressed to the router.
+//
+// Replies to such a connection get the NextHop's mark. The route chain output-routing does this for
+// the router's own replies. No rule targets the table, so packets in the original direction get no
+// mark.
 func TestPolicyRouteReplies(t *testing.T) {
 	docs := policyDocs0(t)
 	docs["NextHop"] = []any{routerDoc(t, "NextHop", "b4", `{"address": "198.51.100.130", "interface": "wanb0", "table": 200, "routeReplies": true}`)}
@@ -293,9 +300,9 @@ func TestPolicyRouteReplies(t *testing.T) {
 	}
 }
 
-// A PolicyRoute from local routes the router's own traffic in the route chain output-routing, which
-// leaves out the VRFs' devices and links, those of their NAT64s too. policy-routing holds none of
-// its rules, but restores its tables for the forwarded connections that a rule routed before.
+// A PolicyRoute from local routes the router's own traffic in the route chain output-routing. This
+// excludes the VRFs' devices and links, including those of their NAT64s. policy-routing has none of
+// its rules, but still restores its tables for forwarded connections that a rule routed earlier.
 func TestPolicyRouteLocal(t *testing.T) {
 	docs := policyDocs0(t, "router", `{"in": {"zone": "local"}, "rules": [{"match": {"destination": {"cidrs": ["203.0.113.0/24"]}}, "to": {"table": 300}}]}`)
 	docs["NAT64"] = []any{routerDoc(t, "NAT64", "t", `{"vrf": "transit", "prefix": "64:ff9b::/96", "pool4": []}`)}
@@ -317,8 +324,8 @@ func TestPolicyRouteLocal(t *testing.T) {
 	}
 }
 
-// Without a document from local, output-routing still gives the later packets of the router's own
-// connections their table's mark while a rule targets the table.
+// Without a document from local, output-routing still sets the mark of later packets of the
+// router's own connections while a rule targets the connection's table.
 func TestPolicyRouteOutputRestore(t *testing.T) {
 	docs := policyDocs0(t, "a", `{"rules": [{"match": {"dscp": [46]}, "to": {"table": 300}}]}`)
 	ruleset := renderedFile(t, []string{"router-nftables", "50000"}, inputOf(t, docs), RulesetFile)
@@ -330,20 +337,23 @@ func TestPolicyRouteOutputRestore(t *testing.T) {
 	}
 }
 
-// probedHop is a NextHop document with a probe of the addresses.
+// probedHop returns a NextHop document with a probe of the given addresses.
 func probedHop(t *testing.T, name, address, link string, table int, probes ...string) any {
 	t.Helper()
 	b, _ := json.Marshal(map[string]any{"address": address, "interface": link, "table": table, "probe": map[string]any{"addresses": probes}})
 	return routerDoc(t, "NextHop", name, string(b))
 }
 
-// A NextHop's probe addresses take routes through the next hop in the main table of its link's
-// Network and an unreachable route in the Network of lo, and the output router-probe lists the
-// probed NextHops by table, with the table whose chain clears the target of a first packet of a
-// table in the set down and marks it diverted, and no file without a probe. With a VRF, the chain
-// policy-routing returns for a diverted packet, so the pass with the VRF's device meets no rule.
-// A probe of a table of connChose's bit is refused, and one on a link of a VRF, as its routes
-// would go into the VRF's table.
+// A NextHop's probe addresses get routes through the next hop, in the main table and in the Network
+// of its link, and an unreachable route in the Network of lo.
+//
+// The output router-probe lists the probed NextHops by table. It also has the nftables table whose
+// chain removes the target of a first packet if its table is in the set down, and marks the packet
+// as diverted. Without a probe there are no files. With a VRF, the chain policy-routing returns for
+// a diverted packet, so the pass with the VRF's device does not apply the rules.
+//
+// A probe is refused if its table has the bit connChose. It is also refused on a link of a VRF,
+// because its routes would go into the VRF's table.
 func TestNextHopProbe(t *testing.T) {
 	docs := policyDocs(t, "a", nextHopRoute("b4"))
 	docs["NextHop"] = []any{
@@ -402,9 +412,9 @@ func TestNextHopProbe(t *testing.T) {
 	refused(t, []string{"router-networkd", networkFixture}, docs, "NextHop/b4: spec.probe: NextHop b4 probes through vt0, which is in VRF transit, whose table the probes' routes would go into; probe next hops on links outside the VRFs")
 }
 
-// The router's own probes leave output-routing before the rules of the documents from local, of
-// each family that has probe addresses, so a rule that matches a probe address does not send the
-// probes past the route of the main table through their next hop.
+// The router's own probes leave output-routing before the rules of the documents from local, for
+// each family with probe addresses. A rule that matches a probe address therefore does not affect
+// them, and they use the main table's route through their next hop.
 func TestNextHopProbeOutput(t *testing.T) {
 	docs := policyDocs0(t, "router", `{"in": {"zone": "local"}, "rules": [{"match": {"destination": {"cidrs": ["0.0.0.0/0"]}}, "to": {"table": 300}}]}`)
 	docs["NextHop"] = []any{probedHop(t, "b4", "198.51.100.130", "wanb0", 200, "192.0.2.53", "192.0.2.54")}

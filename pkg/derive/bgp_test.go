@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// input is a renderer's input of the documents by kind, each a JSON spec by name.
+// input returns a renderer's input. byKind maps each kind to its documents' specs in JSON, by name.
 func input(t *testing.T, byKind map[string]map[string]string) Input {
 	t.Helper()
 	in := Input{Documents: map[string][]any{}}
@@ -23,13 +23,14 @@ func input(t *testing.T, byKind map[string]map[string]string) Input {
 	return in
 }
 
-// peer is a BGPPeer's spec of the external AS that exchanges IPv6 routes, with more of it in JSON.
+// peer returns the spec of a BGPPeer with an external AS that exchanges IPv6 routes. more adds
+// fields in JSON.
 func peer(more string) string {
 	return `{"remoteAS": "external", "families": {"ipv6": {}}, ` + more + `}`
 }
 
-// The sessions of a peer are its address, its interface or the links its globs match, named as
-// bgpd names them. A peer of a listen range has no sessions.
+// A peer's sessions are its address, its interface or the links its globs match, named as in bgpd.
+// A peer with a listen range has no sessions.
 func TestSessions(t *testing.T) {
 	m, err := Build(input(t, map[string]map[string]string{
 		"Network": {"10-eth": `{"match": {"name": "eth0 eth1"}}`, "20-swp": `{"match": {"name": "swp1"}}`, "30-swp": `{"match": {"name": "swp*"}}`},
@@ -58,8 +59,8 @@ func TestSessions(t *testing.T) {
 	}
 }
 
-// Two peers of one session, and listen ranges that overlap, are refused, and the model guards
-// values frr.conf and the firewall would read as syntax.
+// Two peers with the same session and overlapping listen ranges are refused. Values that frr.conf
+// and the firewall would read as syntax are internal errors.
 func TestSessionRefusals(t *testing.T) {
 	for name, c := range map[string]struct {
 		docs map[string]map[string]string
@@ -71,7 +72,7 @@ func TestSessionRefusals(t *testing.T) {
 			"spec.listen.range: the listen range"},
 		"a link that reads as an address": {map[string]map[string]string{"BGPPeer": {"a": peer(`"interfaces": ["*"]`)}, "Network": {"n": `{"match": {"name": "192.0.2.10"}}`}},
 			`BGPPeer/a: spec.interfaces[0]: interface "192.0.2.10" is an address, which FRR cannot tell from a neighbour's`},
-		// Guards of what frr.conf and the firewall write unquoted.
+		// Values that frr.conf and the firewall write unquoted.
 		"an address that adds an argument": {map[string]map[string]string{"BGPPeer": {"a": peer(`"address": "192.0.2.9 remote-as 64999"`)}},
 			`internal error: BGPPeer a: `},
 		"an interface that adds a command": {map[string]map[string]string{"BGPPeer": {"a": peer(`"interface": "eth1\n neighbor 192.0.2.9 remote-as 64999"`)}},

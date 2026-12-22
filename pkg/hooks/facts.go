@@ -6,12 +6,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
-// Facts are what the orchestration reads of a router.
+// Facts are the facts that the orchestration reads from a router.
 type Facts struct {
-	// BGP tells whether the image runs FRR.
+	// BGP is set if the image runs FRR.
 	BGP bool `json:"bgp"`
-	// Shutdown tells whether the router announces a graceful shutdown, as before its reboot, or
-	// ends one whose reload has not succeeded yet.
+	// Shutdown is set while the router announces a graceful shutdown, for example before its
+	// reboot, and while the reload that ends it has not succeeded.
 	Shutdown bool `json:"shutdown"`
 	// Peers are the BGP sessions.
 	Peers []PeerFact `json:"peers"`
@@ -19,16 +19,16 @@ type Facts struct {
 	VRRP []VRRPFact `json:"vrrp"`
 }
 
-// VRRPFact is a virtual router of one family as the facts give it.
+// VRRPFact is a virtual router of one family in the facts.
 type VRRPFact struct {
 	Interface string `json:"interface"`
 	VRID      int    `json:"vrid"`
 	Family    string `json:"family"`
-	// State is Master, Backup or Initialize, as while it is shut down.
+	// State is Master, Backup or Initialize. A virtual router that is shut down is in Initialize.
 	State string `json:"state"`
 }
 
-// PeerFact is a BGP session as the facts give it, with the router it is a session of.
+// PeerFact is a BGP session in the facts, with its router.
 type PeerFact struct {
 	Node        string `json:"node"`
 	VRF         string `json:"vrf"`
@@ -36,15 +36,15 @@ type PeerFact struct {
 	Neighbor    string `json:"neighbor"`
 	State       string `json:"state"`
 	Established bool   `json:"established"`
-	// Shutdown tells whether the config shuts the session down, so it is down on purpose.
+	// Shutdown is set if the config shuts the session down, so it is down on purpose.
 	Shutdown bool `json:"shutdown"`
-	// EverEstablished tells whether the session was established since bgpd created it: a session
-	// a config just added, whose peer has no config for it yet, was not.
+	// EverEstablished is set if the session was established at least once since bgpd created it. It
+	// is not set for a session that a config just added and whose peer has no config for it yet.
 	EverEstablished bool `json:"everEstablished"`
 }
 
-// Facts reads the router's BGP sessions and virtual routers. While FRR does not answer, it
-// answers RETRY.
+// Facts reads the router's BGP sessions and virtual routers. It returns RETRY while FRR does not
+// answer.
 func (h *Hooks) Facts(ctx context.Context, c hook.Call, _ hook.None) hook.Result[Facts] {
 	peers, err := h.peers(ctx)
 	if err != nil {

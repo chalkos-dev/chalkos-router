@@ -1,5 +1,6 @@
-# WireGuards that the kinds' rules refuse: a name past 15 characters, one that starts as a NAT64's
-# link does, one that a VRF's device has, and keys whose Secret's key is no credential's name.
+# WireGuards that the kinds' rules refuse: a name of more than 15 characters, a name that starts
+# like a NAT64's link, a name that a VRF already has, and keys that are not valid in a credential's
+# name.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

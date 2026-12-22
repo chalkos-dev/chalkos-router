@@ -1,4 +1,4 @@
-// Package firewall loads the router's firewall: the ruleset its output rendered, or a fallback.
+// Package firewall loads the router's rendered firewall ruleset or a fallback.
 package firewall
 
 import (
@@ -11,13 +11,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// ErrRefused is the error of Load when nft refused the rendered ruleset and the fallback is loaded
-// in its place.
+// ErrRefused is returned by Load if nft refused the rendered ruleset and the fallback was loaded
+// instead.
 var ErrRefused = errors.New("nft refused the rendered ruleset; the fallback ruleset is loaded")
 
-// Load loads the rendered ruleset with nft, or the ruleset fallback, which forwards nothing, when
-// the node has none rendered, as in maintenance mode or when its config did not render. A rendered
-// ruleset that nft refuses leaves the fallback in place and fails with ErrRefused.
+// Load loads the rendered ruleset with nft. If there is none, as in maintenance mode or when
+// rendering failed, it loads the ruleset fallback, which forwards nothing. If nft refuses the
+// rendered ruleset, Load loads the fallback and returns ErrRefused.
 func Load(ctx context.Context, run tool.Runner, ruleset, fallback string, stderr io.Writer) error {
 	loadFallback := func() error {
 		if _, err := tool.Run(ctx, run, "nft", "-f", fallback); err != nil {

@@ -1,4 +1,4 @@
-# A virtual router on the LAN, whose link a later delivery may not change.
+# A virtual router on the LAN. A later delivery may not change its link.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 30-lan0}

@@ -1,5 +1,4 @@
-# Traffic shaping on images whose chalkos.router.shaper.enable is true: CAKE on an uplink in both
-# directions (default.nix).
+# The Shaper kind: CAKE on an uplink in both directions (default.nix).
 {
   chalkosLib,
   lib,
@@ -8,9 +7,10 @@
 let
   inherit (lib) mkOption types;
   inherit (routerTypes) group interfaceName;
-  # The longest name whose device ifb-<name> is an interface's name of 15 characters.
+  # The device ifb-<name> must fit in the 15 characters of an interface name.
   maxName = 11;
-  # A rate in bits per second, with the suffix K, M or G of 1000 each, as networkd's Bandwidth=.
+  # A rate in bits per second with the suffix K, M or G, each a factor of 1000, as in networkd's
+  # Bandwidth=.
   rate = types.strMatching "[1-9][0-9]{0,6}[KMG]";
 in
 {

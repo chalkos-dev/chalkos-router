@@ -1,18 +1,17 @@
-# NAT64 on router images whose chalkos.router.nat64.enable is true: the router's stateful NAT64
-# instances, each in a network namespace of its own joined to its VRF, which the output jool or
-# tayga renders for the image's translator (default.nix).
+# The NAT64 kind: stateful NAT64 instances, each in its own network namespace connected to its VRF.
+# The output jool or tayga renders them for the image's translator (default.nix).
 #
 # CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a
-# config's lists. So the rule over two entries of one pool loops over the pool's ranges flattened,
-# and the rules over the Network documents' static addresses bind their sections and their values
-# as flat lists. Checks across documents too costly for CEL live in the model of pkg/derive, which
-# the renderers run.
+# config's lists. The rule that compares two entries of a pool therefore loops over the flattened
+# ranges. The rules over the Network documents' static addresses bind the sections and values as
+# flat lists. Checks across documents that cost too much for CEL are in the model of pkg/derive,
+# which the renderers use.
 {
   chalkosLib,
   lib,
   routerTypes,
-  # The image's translator, chalkos.router.nat64.backend: TAYGA takes a pool of one entry with the
-  # default ports and protocols.
+  # The image's translator, chalkos.router.nat64.backend. TAYGA only supports a pool with one entry
+  # and with the default ports and protocols.
   backend,
 }:
 let
@@ -25,34 +24,36 @@ let
     nat64Prefix
     ;
 
-  # A NAT64's link n64-<name> is an interface's name of 15 characters.
+  # The link n64-<name> must fit in the 15 characters of an interface name.
   maxName = 11;
 
-  # The first and last port of the pool entry a, whose ports are a port or a range "<first>-<last>"
-  # that the schema's format has checked.
+  # The first and last port of the pool entry a. The schema has already checked that ports is a port
+  # or a range "<first>-<last>".
   firstPort = a: "portRange(${a}.ports).first";
   lastPort = a: "portRange(${a}.ports).last";
 
-  # The pool's entries, self, flattened to [protocol, prefix, first port, last port] per protocol.
+  # The pool's entries, self, as a flat list of [protocol, prefix, first port, last port].
   poolRanges = ''self.map(a, ["tcp", "udp", "icmp"].filter(p, p in a.protocols).map(p, [p, a.prefix, ${firstPort "a"}, ${lastPort "a"}])).flatten()'';
-  # Whether the pool ranges x and y share a protocol, addresses and ports. A range shares them
-  # with itself, as the schema's format keeps its ports in order.
+  # Whether the pool ranges x and y overlap in protocol, addresses and ports. A range always
+  # overlaps with itself, because the schema keeps its ports in order.
   sharePool =
     x: y:
     "${x}[0] == ${y}[0] && (cidr(${x}[1]).contains(cidr(${y}[1]).ip(0)) || cidr(${y}[1]).contains(cidr(${x}[1]).ip(0))) && ${x}[2] <= ${y}[3] && ${y}[2] <= ${x}[3]";
-  # A pool entry's prefix holds addresses a connection leaves from: none of them unspecified,
-  # loopback, multicast or broadcast.
+  # Whether connections can leave from the addresses of the pool entry a. Unspecified, loopback,
+  # multicast and broadcast addresses cannot be used.
   sendable = ''cel.bind(c, cidr(a.prefix), c.ip(0).family() != "ipv4" || c.ip(0) != ip("0.0.0.0") && !cidr("127.0.0.0/8").contains(c.ip(0)) && !cidr("224.0.0.0/4").contains(c.ip(0)) && !c.contains(ip("255.255.255.255")))'';
 
-  # An IPv4 address, with or without a length, as chalkos-render reads a link's address: four
-  # numbers of 0 to 255 without leading zeros, which ip() parses.
+  # An IPv4 address with an optional prefix length, as chalkos-render accepts it for a link: four
+  # numbers from 0 to 255 without leading zeros, which ip() can parse.
   ipv4Text = "^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])([.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(/(3[0-2]|[12]?[0-9]))?$";
-  # Binds, for body, statics to the static IPv4 addresses the Network documents give their links,
-  # without their lengths: the values of Address= in the [Network] and [Address] sections and of
-  # ServerAddress= in [DHCPServer], a value or a list of them, that are IPv4 addresses once the
-  # spaces around them go, as chalkos-render reads them. The sections and the values are each
-  # bound as one list before the next loop, which keeps each loop within two nested ones; naming
-  # each address's Network would cost a loop more, so the messages leave the Network out.
+  # Binds statics for body: the static IPv4 addresses in the Network documents, without their prefix
+  # lengths. They come from Address= in [Network] and [Address], and from ServerAddress= in
+  # [DHCPServer]. Each may be one value or a list. Surrounding spaces are ignored, as in
+  # chalkos-render.
+  #
+  # The sections and values are each bound as one list before the next loop, so that no more than
+  # two loops are nested. Tracking the Network of each address would need another loop, so the
+  # messages do not name it.
   staticsBy =
     body:
     let
@@ -64,13 +65,14 @@ let
     ''cel.bind(nets, ${
       cel.documents "config" "networkd.chalkos.dev/v1alpha1" "Network"
     }, cel.bind(net, ${sections "network"}, cel.bind(addr, ${sections "address"}, cel.bind(dhcp, ${sections "dhcpServer"}, cel.bind(values, dyn(${values "address" "net"} + ${values "address" "addr"} + ${values "serverAddress" "dhcp"}), cel.bind(statics, values.filter(v, type(v) == string && v.trim().matches("${ipv4Text}")).map(v, v.trim().split("/")[0]), ${body}))))))'';
-  # The prefixes of every NAT64 document's pool.
+  # The prefixes of all NAT64 documents' pools.
   poolPrefixes = "documents.map(n, documents[n].spec.pool4.map(a, a.prefix)).flatten()";
-  # Whether the pool prefix x holds the address a of statics.
+  # Whether the pool prefix x contains the static address a.
   holds = x: a: "cidr(${x}).contains(ip(${a}))";
   linkRange = "169.254.64.0/18";
 
-  # TAYGA's rules: one pool entry, whose addresses the namespace's source NAT takes whole.
+  # TAYGA only supports one pool entry, because the source NAT in its namespace uses all of the
+  # entry's addresses.
   taygaRules = lib.optionals (backend == "tayga") [
     {
       description = "With TAYGA, a pool has one entry at most.";

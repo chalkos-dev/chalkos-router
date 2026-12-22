@@ -10,39 +10,40 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/services"
 )
 
-// JoolInstancesArgs are jool's arguments that list its instances.
+// JoolInstancesArgs are the arguments with which jool lists its instances.
 var JoolInstancesArgs = []string{"instance", "display", "--csv", "--no-headers"}
 
-// JoolMissingInstance is what jool says, after the kernel module's error, of an instance that does
-// not exist in its network namespace, such as one removed while the status hook asks about it.
+// JoolMissingInstance is in jool's output, after the kernel module's error, if an instance does not
+// exist in its network namespace. This happens if it is removed while the status hook asks about
+// it.
 const JoolMissingInstance = "This namespace lacks an instance named"
 
-// nat64Namespace is the path of the network namespace in which router-nat64 runs the Jool
-// instance of the NAT64 document of the name, which ShortName matched.
+// nat64Namespace returns the path of the network namespace in which router-nat64 runs the Jool
+// instance of a NAT64 document. ShortName has already matched its name.
 func nat64Namespace(instance string) string { return "/run/netns/nat64-" + instance }
 
-// NamespaceMissing is what nsenter says of a namespace that does not exist, such as that of an
-// instance removed while the status hook asks about it.
+// NamespaceMissing is in nsenter's output if a namespace does not exist. This happens if an
+// instance is removed while the status hook asks about it.
 const NamespaceMissing = "nsenter: cannot open /run/netns/"
 
-// InNamespace are nsenter's arguments that run jool, the program of that path, with args in the
+// InNamespace returns the nsenter arguments that run jool, given by its path, with args in the
 // instance's namespace.
 func InNamespace(jool, instance string, args []string) []string {
 	return append([]string{"--net=" + nat64Namespace(instance), jool}, args...)
 }
 
-// JoolStatsArgs are jool's arguments that list all of an instance's statistics, also those that
-// are zero.
+// JoolStatsArgs returns the arguments with which jool lists all of an instance's statistics,
+// including those that are zero.
 func JoolStatsArgs(instance string) []string {
 	return []string{"-i", instance, "stats", "display", "--csv", "--no-headers", "--all"}
 }
 
-// JoolPool4Args are jool's arguments that list an instance's pool of one protocol.
+// JoolPool4Args returns the arguments with which jool lists an instance's pool for one protocol.
 func JoolPool4Args(instance, protocol string) []string {
 	return []string{"-i", instance, "pool4", "display", "--csv", "--no-headers", "--" + protocol}
 }
 
-// joolRows are the records of jool's CSV, whose lines may differ in their number of fields.
+// joolRows returns the records of jool's CSV. Their number of fields may differ.
 func joolRows(data []byte) ([][]string, error) {
 	r := csv.NewReader(bytes.NewReader(data))
 	r.FieldsPerRecord = -1
@@ -53,10 +54,10 @@ func joolRows(data []byte) ([][]string, error) {
 	return rows, nil
 }
 
-// ParseJoolInstances reads the names of jool instance display --csv --no-headers, a line of
-// namespace, name and framework per instance, sorted. Jool lists the instances of every network
-// namespace; a name chalkos would not give an instance is left out, since the names reach jool's
-// command line.
+// ParseJoolInstances reads the output of jool instance display --csv --no-headers and returns the
+// sorted names. Each line has the namespace, name and framework of an instance. Jool lists the
+// instances of all network namespaces. Names that chalkos would not use are left out, because the
+// names are passed to jool's command line.
 func ParseJoolInstances(data []byte) ([]string, error) {
 	rows, err := joolRows(data)
 	if err != nil {
@@ -75,9 +76,9 @@ func ParseJoolInstances(data []byte) ([]string, error) {
 	return slices.Compact(names), nil
 }
 
-// ParseJoolStats reads an instance's counters of session and BIB entries from jool stats display
-// --csv --no-headers --all, a line of name and value per statistic, and an explanation with
-// --explain.
+// ParseJoolStats reads an instance's number of session and BIB entries from the output of jool
+// stats display --csv --no-headers --all. Each line has a statistic's name and value, and with
+// --explain also an explanation.
 func ParseJoolStats(data []byte) (sessions, bindings uint64, err error) {
 	rows, err := joolRows(data)
 	if err != nil {
@@ -105,8 +106,9 @@ func ParseJoolStats(data []byte) (sessions, bindings uint64, err error) {
 	return stats["JSTAT_SESSIONS"], stats["JSTAT_BIB_ENTRIES"], nil
 }
 
-// ParseJoolPool4 reads the size of a pool from jool pool4 display --csv --no-headers: the ports of
-// each address, a line of mark, protocol, address, first and last port and the iterations each.
+// ParseJoolPool4 reads the size of a pool, which is the number of ports of all its addresses, from
+// the output of jool pool4 display --csv --no-headers. Each line has the mark, protocol, address,
+// first port, last port and iterations.
 func ParseJoolPool4(data []byte) (uint64, error) {
 	rows, err := joolRows(data)
 	if err != nil {

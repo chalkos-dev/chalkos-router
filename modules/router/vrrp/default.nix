@@ -1,12 +1,16 @@
-# VRRP on router images whose chalkos.router.vrrp.enable is true, the default, and whose
-# chalkos.router.bgp.enable is true as well: the FRR of the BGP feature runs vrrpd, the output frr
-# renders each VRRP document's virtual router on its link, the output networkd a macvlan device per
-# family of it with its virtual MAC address and its addresses, which vrrpd holds down on a backup,
-# the firewall accepts VRRP on the link and takes the devices into the link's zone, and the kernel
-# settings keep the link from answering ARP for the virtual addresses and a backup from routing
-# through its devices. With DHCP, the output kea gates the DHCP servers of
-# a VRF whose virtual router has dhcp on its master, and router-vrrp-roles has router-dhcp look
-# again whenever vrrpd holds the devices down or lets them up.
+# VRRP on router images with chalkos.router.vrrp.enable, which is on by default, and
+# chalkos.router.bgp.enable. The FRR of the BGP feature runs vrrpd. Several outputs render parts of
+# it:
+#
+# - frr: each VRRP document's virtual router on its link.
+# - networkd: a macvlan device per address family, with the virtual MAC address and the virtual
+#   addresses. vrrpd holds the device down on a backup.
+# - router-nftables: accepts VRRP on the link and puts the devices in the link's zone.
+# - router-sysctl: keeps the link from answering ARP for the virtual addresses, and a backup from
+#   routing through its devices.
+# - kea, with DHCP: a virtual router with dhcp gates the DHCP servers of its VRF, so that they only
+#   run on its master. router-vrrp-roles makes router-dhcp check the gates whenever vrrpd changes the
+#   devices.
 {
   chalkos-router,
   chalkosLib,
@@ -32,21 +36,21 @@ in
       {
         chalkos.kinds = kinds;
         chalkos.router.frr.vrrp = true;
-        # bgp-shutdown writes it before a reboot, which keeps it, and bgp-restore removes it once
-        # the router routes again (hooks.nix).
+        # Written by bgp-shutdown before a reboot. It survives the reboot, and bgp-restore removes
+        # it once the router routes again (hooks.nix).
         chalkos.router.frr.vrrpHold = "/var/lib/router/vrrp-hold";
         chalkos.outputs.frr.inputs = lib.attrNames kinds;
         chalkos.outputs.networkd.inputs = lib.attrNames kinds;
         chalkos.outputs.router-nftables.inputs = lib.attrNames kinds;
         chalkos.outputs.router-sysctl.inputs = lib.attrNames kinds;
 
-        # frr.service's fill lowers the priority of each virtual router of the output frr's
-        # vrrp-track.json one of whose tracked links or routes is down, and router-vrrp-track
-        # reloads frr.service whenever a link or a tracked route changes. It reads the file when it starts, and restarts
-        # when the output changes.
+        # Lists the virtual routers that track links or routes. While one of these is down,
+        # frr.service's fill lowers the virtual router's priority. router-vrrp-track reloads
+        # frr.service whenever a link or tracked route changes. It only reads the file when it
+        # starts, so it restarts when the output changes.
         chalkos.router.frr.vrrpTrack = "${config.chalkos.outputs.frr.dir}/vrrp-track.json";
-        # The fill judges a route by its next hops' flags, which the kernel's dumps of zebra's
-        # routes of nexthop objects carry only in this mode, the kernel's default.
+        # fill needs the next hops' flags to judge a route. zebra's routes use nexthop objects, and
+        # the kernel only includes the flags of those in this mode. It is the kernel's default.
         boot.kernel.sysctl."net.ipv4.nexthop_compat_mode" = 1;
         systemd.services.router-vrrp-track = {
           description = "Reload FRR whenever a link or a virtual router's tracked route changes";
@@ -63,8 +67,7 @@ in
             ];
           };
         };
-        # The tracker ends at once while nothing is tracked, so a delivery that brings tracking
-        # starts it.
+        # The tracker exits if nothing is tracked, so a delivery that adds tracking has to start it.
         chalkos.effects.router-vrrp-track = {
           outputs = [ "frr" ];
           restart = [ "router-vrrp-track.service" ];
@@ -72,15 +75,15 @@ in
           after = [ "frr" ];
         };
 
-        # networkd brings a device up once udev initialized it, so a virtual router's device starts
-        # held down: no router holds the virtual addresses, and no gated server runs, before vrrpd
-        # made it master.
+        # networkd brings a device up once udev has initialised it. Holding a virtual router's
+        # device down here means that no router has the virtual addresses, and no gated server runs,
+        # until vrrpd makes it master.
         services.udev.extraRules = ''
           ACTION=="add", SUBSYSTEM=="net", KERNEL=="vrrp[46]-*", RUN+="${lib.getExe pkgs.chalkos.iproute2-ip} link set %k protodown on"
         '';
 
-        # The rules of the kind, refusals of the renderers, and a case of the kind's schema or rules
-        # per document of tests/refusals.json.
+        # Tests the kind's rules and refusals by the renderers. Each document in tests/refusals.json
+        # is one case.
         chalkos.tests = refusalTests "vrrp" ./tests/refusals.json // {
           vrrp-kept = {
             before = ./tests/base.yaml;
@@ -102,8 +105,8 @@ in
       }
       (lib.mkIf config.chalkos.router.dhcp.enable {
         chalkos.outputs.kea.inputs = lib.attrNames kinds;
-        # router-dhcp starts a gated server only while one of its gate's devices is up, as vrrpd
-        # keeps a master's, and stops it otherwise; this unit has it look again on each change.
+        # router-dhcp only runs a gated server while one of its gate's devices is up, as on the
+        # master. This unit makes router-dhcp check again after each change.
         systemd.services.router-vrrp-roles = {
           description = "Run the DHCP servers of the virtual routers with dhcp on their masters";
           after = [ "router-dhcp.service" ];

@@ -7,12 +7,15 @@ import (
 	"testing"
 )
 
-// The selected paths of show bgp ipv6 unicast detail json, recorded from FRR 10.7 on an inner
-// router behind a fabric edge: the default route over both sessions, the best first, with its
-// local preference and communities, a network the router originates, and no path that lost.
-// The IPv4 paths carry an IPv6 next hop (RFC 8950) and an address peer's AS path and MED.
-// The same paths as show bgp ipv6 unicast ::/0 longer-prefixes json detail prints them, each
-// prefix an object with its paths in paths, as FRR 10.7.1 shapes that answer, read alike.
+// Reads the selected paths of show bgp ipv6 unicast detail json, recorded from FRR 10.7 on an inner
+// router behind a fabric edge. They are the default route over both sessions, with the best first
+// and with its local preference and communities, and a network that the router originates. Paths
+// that were not selected are left out. The IPv4 paths have an IPv6 next hop (RFC 8950) and the AS
+// path and MED of a peer with an address.
+//
+// The same paths are also read in the format of show bgp ipv6 unicast ::/0 longer-prefixes json
+// detail in FRR 10.7.1, where each prefix is an object with its paths in paths. The result must be
+// the same.
 func TestParseBGPRoutes(t *testing.T) {
 	if _, err := ParseRoutes(nil); err == nil || !strings.Contains(err.Error(), "bgpd did not answer") {
 		t.Errorf("err of no paths = %v", err)
@@ -66,9 +69,10 @@ func TestParseBGPRoutes(t *testing.T) {
 	}
 }
 
-// An instance's paths of show bgp ipv6 unicast detail json, recorded from FRR 10.7.1 on a router
-// whose default instance imports the VRF fabric's routes: its own network, and a path FRR marks
-// local but imported from fabric, which keeps its AS path and next hop and names the VRF.
+// Reads the paths of show bgp ipv6 unicast detail json, recorded from FRR 10.7.1 on a router whose
+// default instance imports the routes of the VRF fabric. One is the instance's own network. The
+// other is imported from fabric, although FRR marks it as local. It keeps its AS path and next hop
+// and has the VRF's name.
 func TestParseImportedRoutes(t *testing.T) {
 	routes, err := ParseRoutes(readTestdata(t, "ipv6-detail-imported.json"))
 	if err != nil {
@@ -85,20 +89,20 @@ func TestParseImportedRoutes(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("routes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	// A path FRR imported without naming the VRF of its next hop keeps the route distinguisher it
-	// came from, so it still reads as imported.
+	// If FRR does not print the VRF of an imported path's next hop, the route distinguisher is
+	// used, so the path still counts as imported.
 	unnamed := strings.Replace(string(readTestdata(t, "ipv6-detail-imported.json")), `"nhVrfName":"fabric",`, "", 1)
 	if routes, err := ParseRoutes([]byte(unnamed)); err != nil || len(routes) != 2 || routes[1].ImportedFrom != "192.0.2.1:2" || routes[1].Peer != "" {
 		t.Errorf("an imported path without nhVrfName: %v, %v", routes, err)
 	}
-	// A VRF without an instance answers with a warning and no paths.
+	// For a VRF without an instance, FRR prints a warning and no paths.
 	if routes, err := ParseRoutes([]byte(`{"warning":"View/Vrf is unknown"}`)); err != nil || len(routes) != 0 {
 		t.Errorf("a VRF without an instance: %v, %v", routes, err)
 	}
 }
 
-// A route the instance redistributes from the kernel, as FRR 10.7.1 prints it: sourced but not
-// local, from the peer ::. It reads as the router's own path, with its communities.
+// A route that the instance redistributes from the kernel, as FRR 10.7.1 prints it: sourced but not
+// local, from the peer ::. It is read as the router's own path, with its communities.
 func TestParseRedistributedRoute(t *testing.T) {
 	data := []byte(`{"routes":{"2001:db8:fff0::/48":[{"aspath":{"string":"Local","length":0},"origin":"incomplete",
 		"metric":0,"valid":true,"sourced":true,"community":{"string":"no-advertise","list":["noAdvertise"]},

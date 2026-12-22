@@ -8,16 +8,16 @@
 - name: release
   color: "0e8a16"
   description: Prepares a release
-# release-please finds its open release pull request by autorelease: pending, and marks it
-# autorelease: tagged once it has tagged the release.
+# release-please finds its open pull request by "autorelease: pending" and changes the label to
+# "autorelease: tagged" after the release.
 - name: "autorelease: pending"
   color: "ededed"
   description: The release pull request, which release-please tags once it is merged
 - name: "autorelease: tagged"
   color: "ededed"
   description: A merged release pull request whose release release-please has tagged
-# The end-to-end checks of nix/e2e.nix, which CI runs on a pull request with their label: e2e runs
-# them all, and e2e:<check> one; e2e:container runs the container test, which runs Docker.
+# These labels run the end-to-end checks of nix/e2e.nix on a pull request. e2e runs all of them and
+# e2e:<check> runs one. e2e:container runs the container test, which uses Docker.
 - name: e2e
   color: "5319e7"
   description: Runs every end-to-end check
@@ -27,8 +27,8 @@
 - name: "e2e:container"
   color: "5319e7"
   description: Runs the container test, the containerlab example's routers and client in Docker
-# The VM checks of nix/checks, which CI runs on a pull request with their label: vm runs them all,
-# and vm:<check> one.
+# These labels run the VM checks of nix/checks on a pull request. vm runs all of them and vm:<check>
+# runs one.
 - name: vm
   color: "1d76db"
   description: Runs every VM check

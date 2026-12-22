@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// A NAT64 takes its prefix and its pool entries with their host bits cleared, as the rules
-// compare them.
+// The host bits of a NAT64's prefix and pool entries are cleared, because the rules compare them
+// that way.
 func TestNAT64Masks(t *testing.T) {
 	got, err := nat64Pools([]Named[NAT64Spec]{{Name: "edge", Spec: NAT64Spec{Prefix: netip.MustParsePrefix("64:ff9b::1/96"), Pool4: []PoolEntry{{Prefix: netip.MustParsePrefix("192.0.2.9/30"), Ports: "61001-65535", Protocols: []string{"tcp"}}}}}})
 	if err != nil {
@@ -20,8 +20,8 @@ func TestNAT64Masks(t *testing.T) {
 	}
 }
 
-// A pool entry takes the protocols Jool takes, in Jool's order, whatever else the document
-// names; an entry of none of them is an internal error, not an entry the pool drops.
+// A pool entry has the protocols that Jool knows, in Jool's order. An entry without any of them is
+// an internal error and is not silently dropped.
 func TestNAT64Protocols(t *testing.T) {
 	pools := func(protocols ...string) ([]NAT64Instance, error) {
 		return nat64Pools([]Named[NAT64Spec]{{Name: "edge", Spec: NAT64Spec{Prefix: netip.MustParsePrefix("64:ff9b::/96"), Pool4: []PoolEntry{{Prefix: netip.MustParsePrefix("192.0.2.8/30"), Ports: "61001-65535", Protocols: protocols}}}}})
@@ -39,9 +39,9 @@ func TestNAT64Protocols(t *testing.T) {
 	}
 }
 
-// Each NAT64 gets the /30 of its link from the hash of its name alone, so it keeps the /30 while
-// other NAT64s come and go, and the table of its VRF; an explicit pool's prefixes are its pools,
-// each once, and an empty pool4 has none.
+// A NAT64's /30 only depends on the hash of its name, so it stays the same when others are added or
+// removed. The instance has the table of its VRF. Pools has each prefix of an explicit pool once,
+// and none for an empty pool4.
 func TestNAT64Instances(t *testing.T) {
 	edge := routerDoc(t, "NAT64", "edge", `{"prefix": "64:ff9b::/96", "pool4": [{"prefix": "192.0.2.8/30", "ports": "61001-65535", "protocols": ["tcp", "udp"]}, {"prefix": "192.0.2.8/30", "ports": "1-1000", "protocols": ["icmp"]}]}`)
 	guest := routerDoc(t, "NAT64", "guest", `{"vrf": "guest", "prefix": "64:ff9b::/96", "pool4": []}`)
@@ -75,9 +75,9 @@ func TestNAT64Instances(t *testing.T) {
 	}
 }
 
-// The NAT64s refuse what the rules leave to the model, as they would compare the NAT64 documents
-// in pairs: two NAT64s of one VRF whose prefixes overlap, two NAT64s whose pools share an address
-// and two names whose hashes pick one link.
+// The model refuses two NAT64s of one VRF with overlapping prefixes, two NAT64s whose pools share
+// an address, and two names whose hashes give the same link addresses. The rules leave these checks
+// to the model, because they compare documents in pairs.
 func TestNAT64Refusals(t *testing.T) {
 	nat64 := func(name, spec string) any { return routerDoc(t, "NAT64", name, spec) }
 	pool := func(entries string) any { return nat64("edge", `{"prefix": "64:ff9b::/96", "pool4": [`+entries+`]}`) }

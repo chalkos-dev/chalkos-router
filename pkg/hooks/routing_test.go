@@ -24,7 +24,7 @@ func TestIncompleteRoutingSnapshot(t *testing.T) {
 		"gateway VRFs": {gatewaysErr: interrupted},
 	} {
 		t.Run(name, func(t *testing.T) {
-			// Even healthy-looking partial data cannot authorize a release.
+			// Incomplete data must not allow a release, even if it looks healthy.
 			s.peers = []*status.Peer{{Name: "fabric", State: "Established"}}
 			s.routers = []*status.VRRPRouter{{Interface: "lan0", State: "Backup"}}
 			for _, check := range []routingCheck{readyGate, manualRelease} {

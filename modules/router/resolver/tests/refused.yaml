@@ -1,5 +1,5 @@
-# A resolver that listens on IPv6 alone for IPv4 clients, and a DNS64 prefix of no RFC 6052
-# length.
+# A resolver for IPv4 clients that only listens on IPv6, with a DNS64 prefix whose length RFC 6052
+# does not allow.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Resolver
 metadata: {name: resolver}

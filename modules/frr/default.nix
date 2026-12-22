@@ -1,17 +1,23 @@
-# FRR as a NixOS module of its own, nixosModules.frr, for any chalkos image that runs BGP: the
-# router flavor's BGP feature imports it, and so may another flavor, such as chalkos-k8s for Kubernetes
-# BGP. It runs mgmtd, zebra, staticd, bfdd and bgpd, with ospf ospfd and ospf6d, and with vrrp
-# vrrpd, whose whole config an output of the image renders as frr.conf. frr.service fills the
-# peers' passwords and the OSPF keys in from its credentials into
-# /run/frr/frr.conf with chalkos-router-frr fill before the daemons start, and again on each reload,
-# which applies the changes with chalkos-router-frr reload and keeps the sessions they leave alone.
-# Each daemon runs as a unit of its own, frr-<daemon>.service, which loads the daemon's part of the
-# config once it runs and which systemd restarts when it fails, as FRR's watchfrr would: a failed
-# zebra stops its clients, which frr.service starts again once zebra runs. No unit runs a shell. FRR
-# is chalkos-router's build, without Python, SNMP, Lua or watchfrr in its closure. The image turns
-# it on and names the rendered config, the config of a node without one and, if FRR runs only on
-# nodes whose config holds BGP, the marker that tells them. The peers' passwords reach frr.service
-# as the credentials of the kinds the image grants it, through systemd.services.frr.chalkos.kinds.
+# FRR as a separate NixOS module, nixosModules.frr, for any chalkos image that runs BGP. The router
+# flavor imports it, and other flavors can too, such as chalkos-k8s for Kubernetes BGP.
+#
+# The module runs mgmtd, zebra, staticd, bfdd and bgpd. The option ospf adds ospfd and ospf6d, and
+# vrrp adds vrrpd. An output of the image renders the whole config as frr.conf.
+#
+# Before the daemons start, frr.service runs chalkos-router-frr fill. It fills the peers' passwords
+# and the OSPF keys in from the unit's credentials and writes /run/frr/frr.conf. A reload fills the
+# config again and applies the changes with chalkos-router-frr reload, which keeps unaffected
+# sessions up.
+#
+# Each daemon has its own unit, frr-<daemon>.service, which loads the daemon's part of the config.
+# systemd restarts a failed daemon, like FRR's watchfrr would. If zebra fails, its clients stop too,
+# and frr.service starts them again once zebra runs. No unit runs a shell. FRR is built without
+# Python, SNMP, Lua and watchfrr.
+#
+# The image enables the module and sets the path of the rendered config and the fallback config for
+# a node without one. If FRR should only run on nodes with BGP, the image also sets a marker file.
+# It grants the kinds whose credentials frr.service needs through
+# systemd.services.frr.chalkos.kinds.
 {
   chalkosLib,
   config,
@@ -21,21 +27,23 @@
 }:
 let
   cfg = config.chalkos.router.frr;
-  # FRR and chalkos-router-frr, built from the image's own nixpkgs, so an image of another
-  # architecture gets binaries of its own.
+  # Built from the image's own nixpkgs, so that an image of another architecture gets matching
+  # binaries.
   frr = pkgs.callPackage ../../nix/packages/frr.nix { };
   chalkos-router-frr = pkgs.callPackage ../../nix/packages/chalkos-router-frr.nix { };
   inherit (chalkosLib.sandbox) hardened;
-  # vtysh reads vtysh.conf from its config directory; the check's own holds no more, so vtysh
-  # checks the rendered file alone.
+  # A config directory with only vtysh.conf, so that vtysh checks nothing but the rendered file.
   checkDir = pkgs.writeTextDir "vtysh.conf" "service integrated-vtysh-config\n";
-  # Writes /run/frr/frr.conf, readable by root alone, through a new file that replaces the old: the
-  # rendered config, or the fallback, with the placeholder @secret_<secret>.<key>@ of each peer
-  # group's password line and OSPF interface's key line replaced by the unit's credential of that
-  # name; one elsewhere stays. FRR takes 1 to 80 printable characters without white space, and 1 to
-  # 16 for a key; another, or a missing credential, fails the unit and leaves the file as it was.
-  # The route-map that sets the source of a VRF's routes applies only while the VRF holds the
-  # address, for which a start waits 15 seconds at most and a reload not at all.
+  # Writes /run/frr/frr.conf from the rendered config or the fallback. Only root can read the file,
+  # and it is replaced atomically.
+  #
+  # In password lines of peer groups and key lines of OSPF interfaces, the placeholder
+  # @secret_<secret>.<key>@ is replaced by the unit's credential of that name. Placeholders
+  # elsewhere stay. A password must have 1 to 80 printable characters without white space, and a key
+  # 1 to 16. An invalid or missing credential fails the unit and leaves the old file in place.
+  #
+  # The route-map that sets the source of a VRF's routes is left out while the VRF lacks the
+  # address. A start waits up to 15 seconds for the address; a reload does not wait.
   fill =
     sourceWait:
     lib.concatStringsSep " " (
@@ -62,19 +70,21 @@ let
         "${cfg.fallback}"
       ]
     );
-  # chalkd writes frr.service's credentials once the node has config; in maintenance mode, which
-  # loads none, the node runs no FRR. The image may name a marker besides, which its output writes
-  # when the node runs BGP.
+  # chalkd writes frr.service's credentials once the node has config, so FRR does not run in
+  # maintenance mode. The image can also set a marker file that its output writes when the node runs
+  # BGP.
   condition = {
     ConditionPathIsDirectory = "/run/chalkos/credentials/frr";
   }
   // lib.optionalAttrs (cfg.marker != null) { ConditionPathExists = cfg.marker; };
-  # The daemons, with those each starts after, in the order FRR's scripts start them, their
-  # options and the capabilities each keeps once it runs as frr, which it asks for by name and
-  # without which it does not start: the VTY's TCP port listens on the loopback address alone, as
-  # NixOS's FRR module has it, and zebra's netlink socket takes 90 MB, enough for the routes of a
-  # full table. Every daemon but mgmtd, which holds the config of staticd and zebra, is a client
-  # of zebra. bfdd sends its echo packets through a packet socket.
+  # The daemons, in the order FRR's scripts start them. after lists the daemons that must start
+  # first. capabilities lists what a daemon keeps after it switches to the user frr; a daemon does
+  # not start without them.
+  #
+  # The VTY's TCP port only listens on the loopback address, as in NixOS's FRR module. zebra's
+  # netlink socket gets a buffer of 90 MB, enough for the routes of a full table. All daemons except
+  # mgmtd are clients of zebra. mgmtd holds the config of staticd and zebra. bfdd sends its echo
+  # packets through a packet socket.
   daemons = {
     mgmtd = {
       after = [ ];
@@ -219,7 +229,7 @@ in
     check = lib.mkOption {
       type = lib.types.str;
       readOnly = true;
-      # vtysh parses the config as the daemons' commands take it, without the daemons.
+      # vtysh parses the config like the daemons do, but does not need them to run.
       default = "${lib.getExe pkgs.chalkos.chalkos-render} check run ${frr}/bin/vtysh --dryrun --config_dir ${checkDir} -f $OUT/frr.conf";
       description = "The check of an output that renders frr.conf.";
     };
@@ -228,9 +238,11 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        # The images allocate unpinned IDs from 999 down, so a feature that adds or drops a user
-        # would move the IDs after it; 329 and 330 are free in NixOS's ids.nix. The daemons start
-        # as root and run as frr; members of frrvty may use their sockets, as vtysh does.
+        # Fixed IDs. The images allocate other IDs from 999 down, so those would move when a feature
+        # adds or drops a user. 329 and 330 are free in NixOS's ids.nix.
+        #
+        # The daemons start as root and then run as frr. Members of frrvty can use their sockets,
+        # which vtysh needs.
         users.users.frr = {
           uid = 329;
           group = "frr";
@@ -243,23 +255,23 @@ in
           members = [ "frr" ];
         };
 
-        # vtysh, which loads the config into the daemons, reads the config of all daemons from
-        # /etc/frr/frr.conf, a link to the filled config. The daemons find it there and read no
-        # config of their own when they start.
+        # vtysh loads the config of all daemons from /etc/frr/frr.conf. The daemons also look there
+        # when they start, so they read no config of their own.
         environment.etc = {
           "frr/frr.conf".source = "/run/frr/frr.conf";
           "frr/vtysh.conf".text = "service integrated-vtysh-config\n";
         };
         environment.systemPackages = [ frr ];
-        # The daemons' sockets and PID files, and mgmtd's record of the commits of its config.
+        # /run/frr has the daemons' sockets and PID files. /var/lib/frr has mgmtd's record of config
+        # commits.
         systemd.tmpfiles.rules = [
           "d /run/frr 0755 frr frr -"
           "d /var/lib/frr 0750 frr frr -"
         ];
 
-        # frr.service fills the config in, and the daemons start after it: a stop or restart of
-        # frr.service stops or restarts them all. It upholds them, so it starts the clients of zebra
-        # again once zebra runs after a failure.
+        # frr.service fills the config in, and the daemons start after it. Stopping or restarting it
+        # stops or restarts them all. With upholds, it starts zebra's clients again after a failure
+        # of zebra.
         systemd.services.frr = {
           description = "FRR's config and daemons";
           # At boot, networkd reads the links' units before FRR starts.
@@ -269,21 +281,20 @@ in
           ];
           wants = units;
           upholds = units;
-          # FRR runs at boot, also on images where nothing wants chalkos-node-addresses.target,
-          # and announces the node's addresses.
+          # FRR announces the node's addresses. It has to start at boot even on images where nothing
+          # wants chalkos-node-addresses.target.
           before = [ "chalkos-node-addresses.target" ];
           wantedBy = [
             "multi-user.target"
             "chalkos-node-addresses.target"
           ];
           unitConfig = condition;
-          # chalkos-router-frr's fill and reload, which runs vtysh, run as root and write the config
-          # and vtysh's script into /run/frr, which is frr's, and vtysh talks to the daemons over
-          # their sockets, which are frrvty's: both take CAP_DAC_OVERRIDE.
+          # fill and reload run as root. They need CAP_DAC_OVERRIDE to write to /run/frr, which
+          # belongs to frr, and to use the daemons' sockets, which belong to frrvty.
           serviceConfig = hardened // {
             CapabilityBoundingSet = [ "CAP_DAC_OVERRIDE" ];
             ReadWritePaths = [ "/run/frr" ];
-            # The fill asks the kernel for the links' addresses, and the tracked links and routes.
+            # fill asks the kernel for the links' addresses and for the tracked links and routes.
             RestrictAddressFamilies = [
               "AF_UNIX"
               "AF_NETLINK"
@@ -292,9 +303,9 @@ in
             RemainAfterExit = true;
             ExecStart = fill "15s";
             # A reload loads the credentials again, so a rotated password reaches FRR without a
-            # restart. chalkos-router-frr reload logs the commands it runs, without the passwords,
-            # to the journal; a config it cannot apply fails the reload, and a restart loads it
-            # whole.
+            # restart. chalkos-router-frr reload logs its commands to the journal without the
+            # passwords. A config it cannot apply fails the reload; a restart then loads the config
+            # from scratch.
             RefreshOnReload = "credentials";
             ExecReload = [
               (fill "0s")
@@ -304,10 +315,10 @@ in
         };
       }
       {
-        # Each daemon forks once its VTY listens, as FRR's scripts start it, and vtysh then loads
-        # its commands of the config into it: at boot, and after each restart of the daemon alone,
-        # which starts without config. A config vtysh cannot load fails the daemon. A daemon that
-        # fails is restarted; zebra's clients stop with it and start again after it.
+        # Each daemon forks once its VTY listens, and vtysh then loads the daemon's part of the
+        # config into it. This also happens after a restart of one daemon, because daemons start
+        # without config. A daemon fails if vtysh cannot load its config. Failed daemons are
+        # restarted. zebra's clients stop with zebra and start again after it.
         systemd.services = lib.mapAttrs' (
           name: daemon:
           lib.nameValuePair "frr-${name}" {
@@ -318,11 +329,13 @@ in
             after = [ "frr.service" ] ++ map unit daemon.after;
             before = [ "chalkos-node-addresses.target" ];
             unitConfig = condition;
-            # A daemon starts as root, hands its crash log directory below its private /var/tmp to
-            # frr, which takes CAP_CHOWN, switches to frr with the capabilities it names and drops
-            # the rest. It writes its socket and PID file to /run/frr and mgmtd its commits to
-            # /var/lib/frr. vtysh -b loads the config as root, which reads the filled config as its
-            # owner and reaches the daemon's socket as a member of frrvty.
+            # A daemon starts as root and gives its crash log directory in its private /var/tmp to
+            # frr, which needs CAP_CHOWN. It then switches to frr, keeps the listed capabilities and
+            # drops the rest. It writes its socket and PID file to /run/frr, and mgmtd writes its
+            # commits to /var/lib/frr.
+            #
+            # vtysh -b runs as root, because it reads the filled config, which only root can read.
+            # It reaches the daemon's socket as a member of frrvty.
             serviceConfig = hardened // {
               CapabilityBoundingSet = [
                 "CAP_CHOWN"
@@ -353,8 +366,8 @@ in
           }
         ) daemons;
 
-        # zebra installs BGP's routes and next hops, which networkd would remove as foreign ones
-        # each time it configures a link.
+        # Without this, networkd would remove the routes and next hops that zebra installs each time
+        # it configures a link.
         systemd.network.config.networkConfig = {
           ManageForeignRoutes = false;
           ManageForeignNextHops = false;

@@ -1,6 +1,6 @@
-# OSPF on router images whose chalkos.router.bgp.enable is true: the FRR of the BGP feature runs
-# ospfd and ospf6d, the output frr renders the OSPF documents beside the BGP ones, and the firewall
-# accepts OSPF, and BFD with bfd, on their interfaces that are not passive.
+# OSPF on router images with chalkos.router.bgp.enable. The FRR of the BGP feature also runs ospfd
+# and ospf6d, and the output frr also renders the OSPF documents. The firewall accepts OSPF on the
+# interfaces that are not passive, and BFD if bfd is set.
 {
   chalkosLib,
   config,
@@ -18,12 +18,11 @@ in
     chalkos.router.frr.ospf = true;
     chalkos.outputs.frr.inputs = lib.attrNames kinds;
     chalkos.outputs.router-nftables.inputs = [ "OSPF" ];
-    # chalkd loads the values the interfaces' authentication fields name as frr.service's
-    # credentials.
+    # chalkd provides the interfaces' authentication keys as credentials of frr.service.
     systemd.services.frr.chalkos.kinds = [ "OSPF" ];
 
-    # The rules of the kind, refusals of the output frr's renderer, and a case of the kind's schema
-    # or rules per document of tests/refusals.json.
+    # Tests the kind's rules and refusals by the output frr's renderer. Each document in
+    # tests/refusals.json is one case.
     chalkos.tests = refusalTests "ospf" ./tests/refusals.json // {
       ospf-kept = {
         before = ./tests/base.yaml;

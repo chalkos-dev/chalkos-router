@@ -1,4 +1,4 @@
-# r1, the LAN gateway's master while it runs, with the higher priority.
+# r1 has the higher priority, so it is the LAN gateway's master while it runs.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 20-lan}

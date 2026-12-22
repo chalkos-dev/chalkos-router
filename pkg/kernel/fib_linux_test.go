@@ -19,7 +19,8 @@ func describeKernel(rs []*KernelRoute) []string {
 	return out
 }
 
-// kernelRoutes lists the kernel's routes that a filter of the prefix, protocol and table keeps.
+// kernelRoutes lists the kernel's routes that match a filter with the given prefix, protocol and
+// table.
 func kernelRoutes(t *testing.T, prefix, protocol, table string, limit int) []string {
 	t.Helper()
 	f, err := NewFilter(prefix, protocol, table)
@@ -33,7 +34,8 @@ func kernelRoutes(t *testing.T, prefix, protocol, table string, limit int) []str
 	return describeKernel(routes)
 }
 
-// The node's own routes come from netlink: every network namespace has its loopback's.
+// Reads the node's own routes through netlink. Every network namespace has those of its loopback
+// device.
 func TestKernelRoutes(t *testing.T) {
 	if routes := kernelRoutes(t, "127.0.0.0/8", "", "local", 0); !slices.ContainsFunc(routes, func(r string) bool {
 		return strings.HasPrefix(r, "127.0.0.1/32 local ")

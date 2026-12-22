@@ -8,8 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// Firewall loads the table to reset, adds and removes a table's mark in the set, and removes the
-// table.
+// Firewall loads the nftables table on a reset, adds a table's mark to the set and removes it, and
+// removes the nftables table.
 func TestFirewall(t *testing.T) {
 	r := &tooltest.Runner{}
 	fw := Firewall{Ctx: context.Background(), Run: r, Ruleset: "/out/probe.nft"}

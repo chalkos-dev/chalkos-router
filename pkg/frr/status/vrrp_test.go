@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// The virtual routers of each family that holds addresses, in vrrpd's order, as the frr VM check
-// recorded them: guest0, which the VM lacks, keeps its virtual router in Initialize. An empty
-// answer holds none.
+// Reads the virtual routers of each family that has addresses, in vrrpd's order, as recorded in the
+// frr VM check. The VM has no link guest0, so that link's virtual router stays in Initialize. An
+// empty answer has no virtual routers.
 func TestParseVRRP(t *testing.T) {
 	data, err := os.ReadFile("testdata/vrrp.json")
 	if err != nil {

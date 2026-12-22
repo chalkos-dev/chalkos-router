@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// A Shaper's device is ifb-<name>, and its overhead the framing tc-cake's keyword of its name
-// sets; a Network that sets a cake or a qDisc of the shaped link is refused.
+// A Shaper's device is ifb-<name>, and its overhead has the values of tc-cake's keyword of that
+// name. A Network that sets a cake or qDisc on the shaped link is refused.
 func TestShapedLinks(t *testing.T) {
 	shapers := []any{
 		routerDoc(t, "Shaper", "wan", `{"interface": "wan0", "upload": "40M", "download": "250M", "overhead": "pppoe-ptm", "diffserv": "diffserv4"}`),
@@ -37,8 +37,8 @@ func TestShapedLinks(t *testing.T) {
 	}
 }
 
-// A Shaper's link whose Network leaves it unmanaged or that is a Shaper's device, and a device
-// that takes a VRF's or a WireGuard's name, are refused.
+// These are refused: a link that its Network leaves unmanaged, a link that is a Shaper's device,
+// and a device with the name of a VRF or a WireGuard.
 func TestShapedLinksRefusals(t *testing.T) {
 	shaper := routerDoc(t, "Shaper", "wan", `{"interface": "wan0", "upload": "40M", "download": "250M", "diffserv": "diffserv3"}`)
 	for want, docs := range map[string]map[string][]any{

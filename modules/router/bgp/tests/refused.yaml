@@ -1,5 +1,6 @@
-# Peers without a BGP document, of an address and an interface at once, at an IPv6 address that
-# exchanges IPv4 routes without extended next hops, and a PrefixList entry of another family.
+# Refused documents: a peer without a BGP document, a peer with both an address and an interface, a
+# peer at an IPv6 address that exchanges IPv4 routes without extended next hops, and a PrefixList
+# entry of the wrong address family.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: both}

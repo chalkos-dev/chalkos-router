@@ -1,4 +1,5 @@
-# vrrp.yaml with r2 tracking the link track0, which it lacks: r2 runs at a priority below r1's.
+# vrrp.yaml, but r2 tracks the link track0, which does not exist. r2's priority is therefore lower
+# than r1's.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: routers}

@@ -1,7 +1,7 @@
-# The router's firewall: the nftables table inet router, which the output router-nftables renders
-# from the node's router documents, in place of NixOS's firewall. router-firewall loads it before
-# the network comes up, and a fallback ruleset when the node has none rendered; the output's
-# effect reloads it, in one transaction, when it changes.
+# The router's firewall, which replaces NixOS's firewall. It is the nftables table inet router,
+# which the output router-nftables renders from the node's router documents. router-firewall loads
+# it before the network comes up. If nothing is rendered, it loads a fallback ruleset. When the
+# output changes, the firewall is reloaded in one transaction.
 {
   chalkos-router,
   chalkosLib,
@@ -17,31 +17,31 @@ let
   render = "${lib.getExe chalkos-router} render";
   nft = "${pkgs.nftables}/bin/nft";
   unshare = "${pkgs.util-linux}/bin/unshare";
-  # chalkd's port, which modules/node/chalkd.nix opens in NixOS's firewall on other images.
+  # chalkd's port. On other images, modules/node/chalkd.nix opens it in NixOS's firewall.
   chalkdPort = "50000";
   ruleset = "${config.chalkos.outputs.router-nftables.dir}/ruleset.nft";
-  # The ruleset of a node without a rendered one, as in maintenance mode or when its config did
-  # not render: the protected rules and chalkd's port on every interface, and no forwarding.
+  # The ruleset of a node without a rendered one, as in maintenance mode or when rendering failed.
+  # It has the protected rules, accepts chalkd's port on every interface and forwards nothing.
   fallback = pkgs.runCommand "router-firewall-fallback.nft" { } ''
     mkdir out
     echo '{"node": {"name": ""}, "documents": {}}' | OUT=$PWD/out ${render} router-nftables-fallback ${chalkdPort}
     ${unshare} --map-root-user --net ${nft} --check --file out/ruleset.nft
     cp out/ruleset.nft $out
   '';
-  # A rendered ruleset that nft refuses leaves the fallback in place and fails the unit.
-  # chalkos-router runs nft from the unit's path.
+  # If nft refuses the rendered ruleset, the fallback is loaded and the unit fails. chalkos-router
+  # finds nft in the unit's path.
   load = "${lib.getExe chalkos-router} firewall load ${ruleset} ${fallback}";
 in
 {
   config = {
     chalkos.kinds = kinds;
 
-    # chalkos-firewall loads the one table the router filters with; NixOS's nftables service
-    # would load nothing.
+    # router-firewall loads the only table the router filters with, so NixOS's nftables service
+    # would have nothing to load.
     networking.firewall.enable = false;
     networking.nftables.enable = lib.mkForce false;
-    # What modules ask of NixOS's firewall reaches no rule, besides chalkd's port, which the
-    # table accepts on the management interfaces.
+    # Rules that other modules add to NixOS's firewall have no effect here. The exception is
+    # chalkd's port, which the table accepts on the management interfaces.
     warnings =
       let
         fw = config.networking.firewall;
@@ -65,8 +65,8 @@ in
         "the router flavor filters with the table its router documents render and ignores ${
           lib.concatMapStringsSep ", " (o: "networking.firewall.${o}") ignored
         }; accept a port with a FirewallPolicy to local";
-    # The modules of what the rulesets use: conntrack, fib, NAT, reject and log. The kernel would
-    # load them on demand too; naming them makes the image's module check prove it holds them.
+    # The modules that the rulesets use: conntrack, fib, NAT, reject and log. The kernel would also
+    # load them on demand, but listing them lets the image's module check prove that they exist.
     boot.kernelModules = [
       "nf_tables"
       "nft_chain_nat"
@@ -81,12 +81,11 @@ in
     ];
 
     chalkos.outputs.router-nftables = {
-      # The Router and the firewall's kinds. The features that open ports of their own add their
-      # kinds as they come.
+      # Features that open ports add their own kinds to this list.
       inputs = [ "Router" ] ++ lib.attrNames kinds;
       render = "${render} router-nftables ${chalkdPort}";
-      # nft checks a ruleset with the kernel, which takes CAP_NET_ADMIN; the check has it in a
-      # user and network namespace of its own.
+      # nft checks a ruleset with the kernel, which needs CAP_NET_ADMIN. The check has it in its own
+      # user and network namespace.
       check = chalkosLib.check.run [
         unshare
         "--map-root-user"
@@ -102,7 +101,7 @@ in
       reload = [ "router-firewall.service" ];
     };
 
-    # Ordered as NixOS's nftables service, and after chalkos-config, which renders the ruleset.
+    # Ordered like NixOS's nftables service, and after chalkos-config, which renders the ruleset.
     systemd.services.router-firewall = {
       description = "Load the router's firewall";
       after = [
@@ -120,7 +119,7 @@ in
       ];
       wantedBy = [ "multi-user.target" ];
       path = [ pkgs.nftables ];
-      # nft loads the table through netlink, which takes CAP_NET_ADMIN; the unit writes nothing.
+      # nft loads the table through netlink, which needs CAP_NET_ADMIN. The unit writes no files.
       serviceConfig = chalkosLib.sandbox.hardened // {
         CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];
         RestrictAddressFamilies = [
@@ -130,13 +129,13 @@ in
         Type = "oneshot";
         RemainAfterExit = true;
         ExecStart = load;
-        # A ruleset nft refuses leaves the loaded one in place.
+        # If nft refuses the new ruleset, the loaded one stays in place.
         ExecReload = "${nft} -f ${ruleset}";
       };
     };
 
-    # The rules of the firewall's kinds and of the Router's management interfaces, and a case of the
-    # kinds' rules per document of tests/refusals.json.
+    # Tests the rules of the firewall's kinds and of the Router's management interfaces. Each
+    # document in tests/refusals.json is one case.
     chalkos.tests = refusalTests "firewall" ./tests/refusals.json // {
       firewall-management-kept = {
         before = ./tests/managed.yaml;

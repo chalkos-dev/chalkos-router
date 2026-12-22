@@ -2,8 +2,8 @@ package frr
 
 import "testing"
 
-// The graceful shutdown the fill adds while a reboot's hold is under way reloads in place, as
-// the fill removes it again.
+// The graceful shutdown that the fill adds during a reboot's hold can be reloaded in place, and so
+// can its removal.
 func TestGracefulShutdownReloads(t *testing.T) {
 	plain := mustParse(t, "router bgp 1\n bgp router-id 192.0.2.1\nexit\n")
 	shut := mustParse(t, "router bgp 1\n bgp graceful-shutdown\n bgp router-id 192.0.2.1\nexit\n")

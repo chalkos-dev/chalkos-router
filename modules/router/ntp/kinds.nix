@@ -1,6 +1,6 @@
-# NTP on router images whose chalkos.router.ntp.enable is true: the router's chrony answers the
-# clients of a TimeServer, which the output chrony-server renders as a fragment of chrony's config
-# (default.nix). The router keeps its own clock with its TimeSync, as every node does.
+# The TimeServer kind: the clients that the router's chrony answers. The output chrony-server
+# renders it as a fragment of chrony's config (default.nix). The router's own clock follows its
+# TimeSync, as on every node.
 {
   chalkosLib,
   lib,

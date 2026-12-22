@@ -1,19 +1,22 @@
-# The VM check frr: FRR's units of nixosModules.frr on a VM without /bin/sh, which FRR's own
-# scripts and watchfrr would run. For pairs of the configs of pkg/frr/testdata, frr.service starts
-# FRR on one and its reload, chalkos-router-frr reload,
-# applies the other in one pass that vtysh takes whole, after which FRR's running config is the
-# one FRR shows when it starts on the second, and for which the reload plans nothing. FRR runs a
-# virtual router alone on a dummy link, master of both families, which the hold of a reboot shuts
-# down and holds down until it ends, as the VRRP hold alone does, and its show vrrp json is the status tests' recording. Then
-# FRR runs a BGP session with a password to a peer in a network namespace: after bgpd is killed, and
-# after zebra is killed, which stops its clients, systemd starts the daemons again, they load
-# their config again and the session, its route and a static route come back; a reload sets the
-# route's source address through zebra's route-map of BGP's routes once a link holds it, which
-# the frr effect's probe and a start wait for, and takes it back. A router of another AS shows
-# the peer the AS it expects, which alone appears in the paths between the two. Last, FRR forms
-# OSPFv2 and OSPFv3 adjacencies with keys to the peer and installs the routes it learns, announces
-# its kernel's routes and a default route, keeps them at the highest cost while the hold of a reboot
-# lasts, and forms the adjacencies in a VRF.
+# The VM check frr runs the FRR units of nixosModules.frr. The VM has no /bin/sh, because FRR's own
+# scripts and watchfrr would need it. The check covers:
+#
+# - Reloads. FRR starts with one config of pkg/frr/testdata, and chalkos-router-frr reload applies
+#   another in one pass. The running config must then be the same as after a start with the second
+#   config, and another reload must have nothing to do.
+# - VRRP. FRR runs a virtual router on a dummy link and is master for both address families. The hold
+#   of a reboot and the VRRP hold both shut it down until they end. Its show vrrp json is the
+#   recording for the status tests.
+# - Crashes. FRR has a BGP session with a password to a peer in a namespace. After bgpd or zebra is
+#   killed, systemd must start the daemons again, and the session, its route and a static route must
+#   come back. zebra's clients stop with it.
+# - Route sources. A reload sets the source address of BGP's routes through a route-map once a link has
+#   the address, and removes it again. The frr effect's probe and a start wait for the address.
+# - localAS. A router of another AS shows the peer the AS it expects. Only that AS may appear in the
+#   paths between the two.
+# - OSPF. FRR forms OSPFv2 and OSPFv3 adjacencies with keys and installs the routes it learns. It
+#   announces its kernel's routes and a default route, with the highest cost during the hold of a
+#   reboot. It also forms adjacencies in a VRF.
 {
   pkgs,
   lib,
@@ -24,7 +27,7 @@ let
   reload = "${
     lib.getExe (pkgs.callPackage ../../packages/chalkos-router-frr.nix { })
   } reload -vtysh vtysh";
-  # The daemons, each in a unit of its own that loads its config before it is active.
+  # Each daemon has its own unit, which loads its config before it becomes active.
   daemons = [
     "mgmtd"
     "zebra"
@@ -35,13 +38,13 @@ let
     "ospf6d"
     "vrrpd"
   ];
-  # The rendered config, which frr.service fills in.
+  # The rendered config, from which frr.service fills in its own.
   rendered = "/run/frr-test/frr.conf";
-  # The frr effect's readiness probe, which takes the rendered config's directory.
+  # The frr effect's readiness probe. Its argument is the rendered config's directory.
   sourcesReady = "${
     lib.getExe (pkgs.callPackage ../../packages/chalkos-router.nix { })
   } frr sources-ready";
-  # The crash test's config: a peer group's password, which the fill fills in, a session with the
+  # The config of the crash test: a peer group with a password from a credential, a session with the
   # peer and a static route.
   crash = pkgs.writeText "crash.conf" ''
     frr defaults traditional
@@ -57,8 +60,8 @@ let
      neighbor 192.0.2.2 peer-group peer-fabric
     exit
   '';
-  # The session with the peer as the renderer writes it, which the reload takes, and the same with
-  # the source address of BGP's IPv4 routes on src0.
+  # The session with the peer as the renderer writes it, without and with the source address on src0
+  # for BGP's IPv4 routes.
   routed = ''
     frr defaults traditional
     log syslog informational
@@ -89,8 +92,8 @@ let
       ip protocol bgp route-map src-default-ipv4
     ''
   );
-  # The session with the peer from a router of AS 65003, which shows the peer the AS 65001 the
-  # peer expects, and announces veth0's prefix.
+  # The session with the peer from a router of AS 65003. It shows the peer AS 65001, which the peer
+  # expects, and announces veth0's prefix.
   shown = pkgs.writeText "shown.conf" (
     builtins.replaceStrings
       [
@@ -105,7 +108,7 @@ let
       ]
       routed
   );
-  # The peer, a zebra and bgpd of its own in a network namespace, announces a prefix.
+  # The peer runs its own zebra and bgpd in a network namespace and announces a prefix.
   peer = pkgs.writeText "peer.conf" ''
     frr defaults traditional
     hostname peer
@@ -121,8 +124,8 @@ let
      exit-address-family
     exit
   '';
-  # OSPF on veth0 with the key of a credential, which the fill fills in, and the peer's OSPF with
-  # the same key, which announces the prefixes of its link lan.
+  # OSPF on veth0 with a key from a credential. The peer uses the same key and announces the
+  # prefixes of its link lan.
   ospfInterface = name: key: ''
     interface ${name}
      ip ospf area 0.0.0.0
@@ -134,8 +137,8 @@ let
      ipv6 ospf6 authentication key-id 1 hash-algo hmac-sha-256 key ${key}
     exit
   '';
-  # The instances of both families in the VRF vrf, " vrf <name>" or "" for the default one, with
-  # the lines given.
+  # The OSPFv2 and OSPFv3 instances of a VRF with additional lines. vrf is " vrf <name>", or "" for
+  # the default VRF.
   ospfRouters = vrf: id: lines: ''
     router ospf${vrf}
      ospf router-id ${id}
@@ -151,7 +154,7 @@ let
     + ospfInterface "veth0" "@secret_ospf.core@"
     + ospfRouters "" "192.0.2.1" announce
   );
-  # Besides, the VRF tenant's instance on veth2, with a router ID of its own.
+  # Adds an instance for the VRF tenant on veth2, with its own router ID.
   adjacencyVRF = pkgs.writeText "adjacency-vrf.conf" (
     "frr defaults traditional\nlog syslog informational\n"
     + ospfInterface "veth0" "@secret_ospf.core@"
@@ -185,34 +188,34 @@ let
     router-tracked = testdata + "/tracked.conf";
     router-source = testdata + "/source.conf";
     router-ospf = ospf;
-    # Another area and cost, the core links without their keys, the kernel's routes announced
-    # without a policy and the default route always.
+    # Changes an area and a cost, removes the keys of the core links, announces the kernel's routes
+    # without a policy and always announces the default route.
     router-ospf-changed = pkgs.runCommand "ospf-changed.conf" { } ''
       sed -e 's/ 0\.0\.0\.1$/ 0.0.0.2/' -e 's/cost 10$/cost 20/' \
         -e '/authentication/d' -e '/message-digest-key/d' -e 's/ route-map rp-statics$//' \
         -e 's/^ default-information originate$/ default-information originate always/' ${ospf} >$out
     '';
     router-vrrp = vrrp;
-    # Another priority and interval, the IPv6 address gone and the guests' virtual router
-    # preempting.
+    # Changes a priority and an interval, removes the IPv6 address and lets the guests' virtual
+    # router preempt.
     router-vrrp-changed = pkgs.runCommand "vrrp-changed.conf" { } ''
       sed -e 's/priority 200$/priority 150/' -e 's/advertisement-interval 500$/advertisement-interval 300/' \
         -e '/ipv6/d' -e '/no vrrp 2 preempt/d' ${vrrp} >$out
     '';
-    # A peer's new password and a route-map entry less.
+    # Changes a peer's password and removes a route-map entry.
     router-edge-changed = pkgs.runCommand "edge-changed.conf" { } ''
       sed -e 's/^\( neighbor peer-fabric password\) .*/\1 rotated/' \
         -e '/^route-map rp-nat64 deny 65535$/,/^exit$/d' ${edge} >$out
     '';
-    # The network's route-map renamed, which the reload changes in place.
+    # Renames the network's route-map. The reload changes the network in place.
     router-edge-renamed = pkgs.runCommand "edge-renamed.conf" { } ''
       sed 's/rp-nat64\b/rp-nat64-v2/' ${edge} >$out
     '';
-    # The transit peer shown another AS, and then a third, which the reload changes in place.
+    # Shows the transit peer another AS, and then a third. The reload changes it in place.
     router-edge-local-as = localAS 64511;
     router-edge-local-as-changed = localAS 64510;
-    # A community-list of three entries, which FRR keys by value; the same list without its
-    # first, whose entries shift down one sequence number; and the list reordered.
+    # A community-list with three entries, which FRR identifies by value. The variants remove the
+    # first entry, so that the others move down one sequence number, and reorder the list.
     router-edge-list = communities [
       "65001:666"
       "65001:667"
@@ -228,14 +231,14 @@ let
       "65001:667"
     ];
   };
-  # The edge golden with the transit peer shown the AS number as.
+  # The edge golden with the AS number as in the transit peer's local-as.
   localAS =
     as:
     pkgs.runCommand "edge-local-as.conf" { } ''
       sed '/^ neighbor peer-transit remote-as 65001$/a\ neighbor peer-transit local-as ${toString as} no-prepend replace-as' ${edge} >$out
       grep -q 'local-as ${toString as}' $out
     '';
-  # The edge golden with the community-list cl-blackhole of these communities.
+  # The edge golden with these communities in the community-list cl-blackhole.
   communities =
     values:
     pkgs.runCommand "edge-communities.conf" { } ''
@@ -246,10 +249,10 @@ let
         next
       } { print }' ${edge} >$out
     '';
-  # Pairs of goldens, the first FRR starts on and the second it reloads to: peers, peer groups,
-  # route-map entries, lists, address families, interfaces, BFD profiles and VRF instances that
-  # come and go, a renamed route-map, a community-list's entries that shift or reorder, and a peer
-  # group's local-as that comes, changes and goes.
+  # Pairs of configs: FRR starts with the first and reloads to the second. They cover peers, peer
+  # groups, route-map entries, lists, address families, interfaces, BFD profiles and VRF instances
+  # that are added and removed. They also cover a renamed route-map, moved and reordered
+  # community-list entries, and a local-as that is added, changed and removed.
   transitions = [
     [
       "router-none"
@@ -372,9 +375,9 @@ let
       "router-none"
     ]
   ];
-  # FRR's running config as lines that each name their contexts, sorted: FRR orders some
-  # commands by when they were given. The hostname, which a plan sets and a start leaves as the
-  # VM's, is left out.
+  # Prints FRR's running config with the full context on each line, sorted, because FRR orders some
+  # commands by when they were given. The hostname is left out: a reload sets it, but a start keeps
+  # the VM's.
   running = pkgs.writeShellScript "frr-running" ''
     vtysh -c 'show running-config' | ${lib.getExe pkgs.gawk} '
       /^(Building configuration|Current configuration:|frr version |hostname )/ || /^ *(!|exit|exit-address-family|exit-vrf|end)$/ || NF == 0 { next }
@@ -384,8 +387,8 @@ let
         path[depth] = $0
         prefix = ""
         for (i = 0; i < depth; i++) if (i in path) prefix = prefix path[i] " >"
-        # FRR shows the bfd node once it had a profile, and the node of a VRF once it had a
-        # command; the lines in them name them.
+        # FRR keeps showing the bfd node and the node of a VRF even after their last line is gone.
+        # The lines inside them already have the node as their context.
         if ($0 != "bfd" && $0 !~ /^vrf /) print prefix $0
       }' | sort
   '';
@@ -396,13 +399,14 @@ pkgs.testers.runNixOSTest {
     { lib, ... }:
     {
       imports = [ ../../../modules/frr ];
-      # The runtime's option, which the FRR module's diagnostics set.
+      # Declares the option that the FRR module's diagnostics set. chalkos's runtime does that in an
+      # image.
       options.chalkos.diagnostics = lib.mkOption {
         type = lib.types.attrsOf lib.types.anything;
         default = { };
       };
       config = {
-        # The module argument images get, whose sandbox the units take.
+        # Images get this module argument from chalkos. The units use its sandbox.
         _module.args.chalkosLib = chalkosLib;
         chalkos.router.frr = {
           enable = true;
@@ -415,9 +419,9 @@ pkgs.testers.runNixOSTest {
           fallback = goldens.router-none;
         };
         environment.systemPackages = [ pkgs.jq ];
-        # NixOS's firewall drops OSPF, IP protocol 89, which a router's own ruleset accepts.
+        # NixOS's firewall drops OSPF (IP protocol 89). A router's own ruleset accepts it.
         networking.firewall.enable = false;
-        # The test starts FRR on each config, with the credentials chalkd's grant would load.
+        # The test starts FRR itself for each config, with credentials that chalkd would provide.
         systemd.services = {
           frr = {
             wantedBy = lib.mkForce [ ];
@@ -438,10 +442,9 @@ pkgs.testers.runNixOSTest {
     def plan():
         return machine.succeed("${reload} -n /run/frr/frr.conf")
 
-    # The daemons take their config once they run, after frr.service has started, and vtysh shows
-    # the config of the daemons that run alone, so FRR runs a config once each daemon's unit is
-    # active and the reload plans nothing for it, which also shows that a config FRR runs holds no
-    # change.
+    # The daemons load their config after frr.service has started, and vtysh only shows the config
+    # of running daemons. FRR therefore runs a config once each daemon's unit is active and a reload
+    # has nothing to do. This also shows that reloading an unchanged config changes nothing.
     def start(name):
         machine.succeed(f"install -m 644 {goldens[name]} ${rendered} && systemctl restart frr")
         for unit in [${lib.concatMapStrings (d: ''"frr-${d}.service", '') daemons}]:
@@ -459,8 +462,8 @@ pkgs.testers.runNixOSTest {
         machine.succeed("printf example-password >/run/chalkos/credentials/frr/bgp.password")
         machine.succeed("printf example-key >/run/chalkos/credentials/frr/ospf.core")
 
-    # Links of the default VRF and of tenant hold the route sources of router-source, which the fill
-    # applies only then.
+    # The route sources of router-source must be on links of the default VRF and of tenant,
+    # otherwise fill leaves them out.
     machine.succeed(
         "ip link add srcd type dummy && ip address add 192.0.2.10/32 dev srcd && ip address add 2001:db8::10/128 dev srcd && ip link set srcd up",
         "ip link add tenant type vrf table 100 && ip link set tenant up",
@@ -496,10 +499,10 @@ pkgs.testers.runNixOSTest {
                 raise Exception(f"after the reload to {b}, the reload plans:\n{p}")
     machine.succeed("ip link delete srct && ip link delete tenant && ip link delete srcd")
 
-    # lan0, a dummy link, has the devices of the virtual router 1, as router-networkd creates them,
-    # held down as the image's udev rule leaves them: alone on its link, the router becomes master
-    # of both families and lets the devices up, holds them down while the hold of a reboot shuts
-    # the virtual router down, and becomes master again after it.
+    # lan0 is a dummy link with the devices of the virtual router 1. They start held down, as the
+    # image's udev rule would leave them. The router is alone on its link, so it becomes master for
+    # both address families and lets the devices up. The hold of a reboot shuts the virtual router
+    # down and holds the devices down. After the hold, the router becomes master again.
     with subtest("FRR runs a virtual router, which the hold shuts down"):
         machine.succeed(
             "ip link add lan0 type dummy && ip address add 192.0.2.2/24 dev lan0 && ip address add 2001:db8:1::2/64 dev lan0 && ip link set lan0 up",
@@ -514,7 +517,7 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"test \"$({states})\" = 'Master Master'", timeout=30)
         for dev in ["vrrp4-1", "vrrp6-1"]:
             machine.wait_until_fails(f"ip -d link show {dev} | grep -q 'protodown on'", timeout=30)
-        # What the status reads, for its tests' recordings.
+        # Print what the status hook reads, for the recordings of its tests.
         print(machine.succeed("vtysh -c 'show vrrp json'"))
         machine.succeed("touch /run/frr-test/shutdown && systemctl reload frr")
         machine.succeed("vtysh -c 'show running-config' | grep -qx ' vrrp 1 shutdown'")
@@ -525,9 +528,9 @@ pkgs.testers.runNixOSTest {
         machine.succeed("rm /run/frr-test/shutdown && systemctl reload frr")
         machine.fail("vtysh -c 'show running-config' | grep -q 'vrrp 1 shutdown'")
         machine.wait_until_succeeds(f"test \"$({states})\" = 'Master Master'", timeout=30)
-        # The fill lowers the priority of a virtual router of the track file while the kernel has a
-        # link it tracks down, or a table without a route it tracks, in place of the rendered one or
-        # of vrrpd's default; vrrpd advertises it at once, and a reload with the link up restores it.
+        # fill lowers a virtual router's priority while a link it tracks is down or a table lacks a
+        # route it tracks. This works with a rendered priority and with vrrpd's default. vrrpd
+        # advertises the new priority at once. A reload with the link up restores the old one.
         prio = "vtysh -c 'show vrrp json' | jq -r '.[] | select(.vrid == 1) | .v4.effectivePriority'"
         machine.succeed("ip link add wan0 type dummy && ip link set wan0 up")
         machine.succeed(
@@ -546,7 +549,7 @@ pkgs.testers.runNixOSTest {
         machine.fail("vtysh -c 'show running-config' | grep -q 'vrrp 2 priority'")
         machine.wait_until_succeeds(f"test \"$({prio})\" = 200", timeout=30)
         machine.succeed("rm /run/frr-test/vrrp-track.json && ip link delete wan0 && systemctl reload frr")
-        # The VRRP hold, which outlives a reboot, shuts the virtual router down alone.
+        # The VRRP hold, which survives a reboot, only shuts down the virtual router.
         machine.succeed("touch /run/frr-test/vrrp-hold && systemctl reload frr")
         machine.succeed("vtysh -c 'show running-config' | grep -qx ' vrrp 1 shutdown'")
         machine.fail("vtysh -c 'show running-config' | grep -q 'graceful-shutdown'")
@@ -555,8 +558,8 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"test \"$({states})\" = 'Master Master'", timeout=30)
         machine.succeed("ip link delete vrrp4-1 && ip link delete vrrp6-1 && ip link delete lan0")
 
-    # The status hook reads these on every router: without an instance, ospfd answers no neighbour
-    # and ospf6d nothing at all.
+    # The status hook asks these questions on every router. Without an instance, ospfd answers that
+    # it has no neighbours, and ospf6d prints nothing.
     with subtest("FRR without OSPF instances answers the status's questions"):
         start("router-none")
         v4 = machine.succeed("vtysh -c 'show ip ospf vrf all neighbor json'").strip()
@@ -583,9 +586,9 @@ pkgs.testers.runNixOSTest {
             "ip address add 192.0.2.1/24 dev veth0 && ip link set veth0 up",
             "ip -n peer address add 192.0.2.2/24 dev veth1 && ip -n peer link set veth1 up && ip -n peer link set lo up",
             "install -d -o frr -g frr /run/peer /run/frr/peer",
-            # -N peer gives the peer's daemons a mgmtd socket of their own, which nothing serves;
-            # without it the peer's zebra registers with the node's mgmtd as a second zebra, and
-            # the two take turns until mgmtd aborts.
+            # With -N peer, the peer's daemons use their own mgmtd socket, where nothing listens.
+            # Without it, the peer's zebra would register with the node's mgmtd as a second zebra,
+            # and the two would take turns until mgmtd aborts.
             "systemd-run --unit=peer-zebra ip netns exec peer ${frr}/libexec/frr/zebra -N peer -f /dev/null"
             + " -i /run/peer/zebra.pid -z /run/peer/zserv.api --vty_socket /run/peer -A 127.0.0.1",
             "systemd-run --unit=peer-bgpd ip netns exec peer ${frr}/libexec/frr/bgpd -N peer -f ${peer}"
@@ -617,11 +620,11 @@ pkgs.testers.runNixOSTest {
         if (got := machine.succeed("${running}")) != before:
             raise Exception(f"after zebra's restart, FRR runs:\n{got}")
 
-    # zebra installs no route whose source no link holds, so the frr effect's probe waits for the
-    # address, a reload without it leaves out the route-map's protocol line and keeps the route, and
-    # a start waits for it; with the address, a reload adds the route-map of BGP's routes, which
-    # zebra installs again with its source, and a reload without it takes it back. Before the
-    # reloads, the route leaves from veth0's address.
+    # zebra does not install a route whose source is on no link. While the address is missing, the
+    # frr effect's probe and a start wait for it. A reload leaves out the route-map's protocol line
+    # and keeps the route, which uses veth0's address. With the address, a reload adds the
+    # route-map, and zebra installs the routes again with that source. A reload without the
+    # route-map undoes this.
     with subtest("BGP's routes take the source address of their route-map"):
         machine.succeed("ip link add src0 type dummy && ip link set src0 up")
         machine.succeed("install -m 644 ${unsourced} ${rendered} && systemctl restart frr")
@@ -645,16 +648,16 @@ pkgs.testers.runNixOSTest {
         machine.succeed("install -m 644 ${unsourced} ${rendered} && systemctl reload frr")
         machine.wait_until_succeeds("ip route get 198.51.100.1 | grep -q 'src 192.0.2.1 '", timeout=30)
         machine.succeed("ip link delete src0")
-        # The kernel refuses a tentative IPv6 address as a route's source, which veth0 holds until
-        # duplicate address detection ends.
+        # The kernel refuses a tentative IPv6 address as a route's source. veth0's address is
+        # tentative until duplicate address detection ends.
         machine.succeed("mkdir -p /run/frr-test/v6 && printf 'route-map src-default-ipv6 permit 10\\n set src 2001:db8:1::100\\nexit\\nipv6 protocol bgp route-map src-default-ipv6\\n' >/run/frr-test/v6/frr.conf")
         if (status := machine.execute("ip -6 address add 2001:db8:1::100/64 dev veth0 && ${sourcesReady} /run/frr-test/v6")[0]) != 75:
             raise Exception(f"with a tentative source address, the probe exits with {status}")
         machine.wait_until_succeeds("${sourcesReady} /run/frr-test/v6", timeout=30)
         machine.succeed("ip -6 address delete 2001:db8:1::100/64 dev veth0 && rm -r /run/frr-test/v6")
 
-    # The peer expects AS 65001 and refuses an open from the router's own, 65003, which appears in
-    # no AS path between the two.
+    # The peer expects AS 65001 and refuses the router's own AS 65003. That AS must not appear in
+    # any AS path between the two.
     with subtest("a peer shown another AS runs the session and sees that AS alone"):
         machine.succeed("install -m 644 ${shown} ${rendered} && systemctl restart frr")
         peer = "ip netns exec peer vtysh --vty_socket /run/peer"
@@ -681,12 +684,12 @@ pkgs.testers.runNixOSTest {
         except Exception:
             print(machine.execute("vtysh -c 'show running-config'; vtysh -c 'show ip ospf neighbor'; vtysh -c 'show ipv6 ospf6 neighbor'; ip netns exec peer vtysh --vty_socket /run/peer -c 'show ip ospf neighbor' -c 'show ipv6 ospf6 neighbor'; journalctl -u frr-ospfd.service -u frr-ospf6d.service -u peer-ospfd.service -u peer-ospf6d.service")[1])
             raise
-        # What the routes hook reads, for its tests' recordings.
+        # Print what the routes hook reads, for the recordings of its tests.
         print(machine.succeed("vtysh -c 'show ip route ospf json'"))
         print(machine.succeed("vtysh -c 'show ipv6 route ospf6 json'"))
 
-    # The node's kernel routes a prefix of each family through a link of its own, which OSPF
-    # announces, and its default route.
+    # The node's kernel has a route for a prefix of each address family. OSPF announces these and
+    # the default route.
     def announced():
         for family, prefix in [("", "198.19.0.0/24"), ("", "default"), ("-6", "2001:db8:19::/64"), ("-6", "default")]:
             machine.wait_until_succeeds(f"ip -n peer {family} route show {prefix} proto ospf | grep -q 'dev veth1'", timeout=60)
@@ -698,12 +701,12 @@ pkgs.testers.runNixOSTest {
             "ip route add 198.19.0.0/24 via 198.19.1.254 dev stub && ip -6 route add 2001:db8:19::/64 via 2001:db8:19:1::fe dev stub",
         )
         announced()
-        # What the status reads, for its tests' recordings.
+        # Print what the status hook reads, for the recordings of its tests.
         print(machine.succeed("vtysh -c 'show ip ospf vrf all neighbor json'"))
         print(machine.succeed("vtysh -c 'show ipv6 ospf6 vrf all neighbor json'"))
 
-    # While the hold lasts, the node's router LSAs announce its links at the highest cost, and the
-    # peer keeps the routes through the node, its only path to them.
+    # During the hold, the node's router LSAs announce its links with the highest cost. The peer
+    # keeps the routes through the node, because it has no other path.
     with subtest("the hold of a reboot puts the node's links at the highest cost"):
         running = "vtysh -c 'show running-config'"
         peer = "ip netns exec peer vtysh --vty_socket /run/peer"
@@ -717,8 +720,8 @@ pkgs.testers.runNixOSTest {
         machine.succeed("rm /run/frr-test/shutdown && systemctl reload frr")
         machine.fail(f"{running} | grep -q 'max-metric\\|cost 65535'")
 
-    # The VRF tenant holds veth2, a second link to the peer, on which its own instance forms the
-    # adjacencies while the default VRF's stay.
+    # The VRF tenant contains veth2, a second link to the peer. Its own instance forms adjacencies
+    # there, while those of the default VRF stay up.
     with subtest("FRR forms OSPF adjacencies in a VRF"):
         machine.succeed(
             "ip link add tenant type vrf table 100 && ip link set tenant up",

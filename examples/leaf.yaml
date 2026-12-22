@@ -1,8 +1,8 @@
-# A pure routing role: no firewall documents, no reverse-path filter, and the node API on the
-# management interface alone. It peers unnumbered with the spines on each swp link its Network
-# documents name, in both families, and installs two equal paths. The rack's hosts on host0
-# announce their own addresses: the leaf accepts a session from every host of the link's prefix
-# and sends each a default route.
+# A leaf switch that only routes: no firewall documents, no reverse-path filter, and the node API
+# only on the management interface. It peers unnumbered with the spines in both address families, on
+# each swp link that its Network documents name, and installs two equal paths. The rack's hosts on
+# host0 announce their own addresses. The leaf accepts a session from every host in the link's
+# prefix and sends each a default route.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

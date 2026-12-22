@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// fakeKernel holds the owned redirects by link, and the links and devices that exist.
+// fakeKernel has the Shaper's redirects by link, and the links and devices that exist.
 type fakeKernel struct {
 	exists    map[string]bool
 	redirects map[string]string
@@ -28,9 +28,9 @@ func (k *fakeKernel) Unshape(link string) error {
 	return nil
 }
 
-// Keep redirects each link to its device once both exist, also in place of a redirect to a
-// device that is gone, and removes the owned redirects of links no longer shaped, also those to a
-// device that is gone.
+// Keep redirects each link to its device once both exist, and replaces a redirect to a device that
+// is gone. It removes the redirects of links that are no longer shaped, including those to a device
+// that is gone.
 func TestKeep(t *testing.T) {
 	k := &fakeKernel{
 		exists:    map[string]bool{"wan0": true, "ifb-wan": true, "lte0": true},
@@ -52,7 +52,7 @@ func TestKeep(t *testing.T) {
 	}
 }
 
-// Read reads the shaped links of the file, and none without it.
+// Read reads the shaped links from the file. Without the file, there are none.
 func TestRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), File)
 	if links, err := Read(path); err != nil || links != nil {

@@ -14,11 +14,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// shaperUnitPrefix starts the names of a Shaper's IFB device's units, 00-ifb-<name>.
+// shaperUnitPrefix starts the names of the units for a Shaper's IFB device, 00-ifb-<name>.
 const shaperUnitPrefix = "00-"
 
-// RouterShaper renders shaper.File, the Shapers' links and devices, into out: none without a
-// Shaper.
+// RouterShaper renders the Shapers' links and devices to shaper.File in out. Without a Shaper there
+// is no file.
 func RouterShaper(in derive.Input, out string) error {
 	m, err := derive.Build(in)
 	if err != nil {
@@ -39,15 +39,21 @@ func RouterShaper(in derive.Input, out string) error {
 	return os.WriteFile(filepath.Join(out, shaper.File), append(data, '\n'), 0o644)
 }
 
-// withShaperUnits is docs with a .netdev and a .network 00-ifb-<name> per Shaper: its IFB device,
-// up and without addresses, with CAKE at the download rate, and CAKE at the upload rate in the
-// Network that networkd picks for the uplink. Both take the line's overhead and the diffserv mode,
-// and tell hosts apart by the connections' addresses before NAT, the uplink's by the source, the
-// IFB's by the destination, so each host of a LAN gets its share. chalkos-router shaper watch
-// redirects what arrives on the uplink to the device. It refuses a link no Network picks, or one
-// whose other [Match] keys may not match it, a Network that may match other links, and a Network
-// or NetDev that clashes with a device's units or device, or that networkd may pick for a device
-// first.
+// withShaperUnits returns docs with a .netdev and a .network 00-ifb-<name> for each Shaper. They
+// create its IFB device, which is up, has no addresses and has CAKE with the download rate. The
+// Network that networkd uses for the uplink gets CAKE with the upload rate. chalkos-router shaper
+// watch redirects the packets that arrive on the uplink to the device.
+//
+// Both CAKEs use the line's overhead and the diffserv mode. They distinguish hosts by the addresses
+// before NAT, so that each host in a LAN gets its share. The uplink uses the source and the IFB
+// device the destination.
+//
+// withShaperUnits refuses:
+//
+//   - a link that no Network matches, or whose Network's other [Match] keys may not match it,
+//   - a Network that may match other links,
+//   - a Network or NetDev that conflicts with a device's units or name, or that networkd may use for
+//     the device first.
 func withShaperUnits(d derive.Model, byKind, docs map[string]any) (map[string]any, error) {
 	links, err := d.ShapedLinks()
 	if err != nil || len(links) == 0 {
@@ -60,7 +66,8 @@ func withShaperUnits(d derive.Model, byKind, docs map[string]any) (map[string]an
 	netdevs, _ := docs["NetDev"].([]any)
 	networks, _ := docs["Network"].([]any)
 	netdevs, networks = slices.Clone(netdevs), slices.Clone(networks)
-	// The upload CAKE of the Networks networkd picks for the links, by the Network's name.
+	// uploads has the upload CAKE for each Network that networkd uses for a link, by the Network's
+	// name.
 	uploads := map[string]map[string]any{}
 	var own []derive.Unit
 	for _, l := range links {
@@ -121,8 +128,8 @@ func withShaperUnits(d derive.Model, byKind, docs map[string]any) (map[string]an
 	return out, nil
 }
 
-// cake is a [CAKE] section of the Shaper's at the rate, which tells hosts apart by isolation, of
-// the handle that marks it as the Shaper's.
+// cake returns a [CAKE] section with the given rate. isolation determines how it distinguishes
+// hosts. handle marks it as the Shaper's.
 func cake(l derive.ShapedLink, rate, isolation string, handle int) map[string]any {
 	c := map[string]any{
 		"handle":                 strconv.FormatInt(int64(handle), 16),

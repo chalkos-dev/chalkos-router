@@ -7,7 +7,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook/hooktest"
 )
 
-// TestMain runs the test binary as the hook program when the conformance check runs it.
+// TestMain makes the test binary act as the hook program when the conformance check runs it.
 func TestMain(m *testing.M) {
 	if os.Getenv("CHALKOS_ROUTER_HOOKS_PROGRAM") == "1" {
 		main()
@@ -16,9 +16,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// The program keeps the hook protocol: its description, its answers to each hook, and its
-// handling of bad requests and deadlines. Without -vtysh, as on an image without FRR, its hooks
-// read the kernel alone; without the marker of a shutdown, bgp-restore changes nothing.
+// The program follows the hook protocol: its description, its answers to each hook, and its
+// handling of bad requests and deadlines. Without -vtysh, the hooks only read the kernel. Without a
+// shutdown marker, bgp-restore changes nothing.
 func TestConform(t *testing.T) {
 	none := map[string]any{"source": "kernel", "prefix": "", "protocol": "", "table": ""}
 	hooktest.Conform(t, hooktest.Program{
