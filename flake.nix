@@ -3,7 +3,7 @@
 
   # Pinned to a release tag. chalkos-router's images and programs also use its nixpkgs. go.mod must
   # require the same release.
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.38.0";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.39.0";
   inputs.nixpkgs.follows = "chalkos/nixpkgs";
 
   outputs =
