@@ -9,7 +9,7 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/derive"
 )
 
-// input is a renderer's input with the Router documents given.
+// input returns a renderer's input with the given Router documents.
 func input(t *testing.T, routers ...string) derive.Input {
 	t.Helper()
 	docs := make([]string, len(routers))
@@ -36,7 +36,7 @@ func renderSysctl(t *testing.T, in derive.Input) (string, error) {
 	return string(b), nil
 }
 
-// A node without a Router renders the kind's defaults, as the example none's golden file holds.
+// A node without a Router renders the kind's defaults, as in the golden file of the example none.
 func TestRouterSysctlDefaults(t *testing.T) {
 	got, err := renderSysctl(t, input(t))
 	if err != nil {
@@ -83,7 +83,7 @@ func TestRouterSysctl(t *testing.T) {
 	}
 }
 
-// A value the schema refuses is a guard's internal error.
+// A value that the schema refuses is an internal error.
 func TestRouterSysctlRefusesAnUnknownHash(t *testing.T) {
 	_, err := renderSysctl(t, input(t, `{"forwarding": {"ipv4": true, "ipv6": true}, "rpFilter": "loose", "ecmpHash": "l5", "conntrackMax": null, "management": {"interfaces": null}}`))
 	if err == nil || !strings.Contains(err.Error(), `internal error: Router r: "l5" is none of l3, l4`) {

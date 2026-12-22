@@ -1,4 +1,5 @@
-# The link r2's virtual router tracks, a dummy that networkd creates and brings up.
+# The link that r2's virtual router tracks. It is a dummy device that networkd creates and brings
+# up.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: NetDev
 metadata: {name: 20-track0}

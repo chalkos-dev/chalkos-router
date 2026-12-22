@@ -1,16 +1,19 @@
-# DHCP on router images whose chalkos.router.dhcp.enable is true: the subnets the router leases
-# addresses of, one document each, which the output kea renders for Kea's DHCPv4 or DHCPv6 server of
-# the VRF the subnet's links are in (default.nix). Kea reads and answers DHCPv4 on raw sockets that
-# the firewall does not see, so a subnet names each of its links: no glob serves a link by chance.
+# The DHCPSubnet kind: a subnet whose addresses the router leases. The output kea renders each
+# document for Kea's DHCPv4 or DHCPv6 server of the VRF of its links (default.nix). Kea uses raw
+# sockets for DHCPv4, which bypass the firewall. A subnet therefore has to list each of its links
+# and cannot use globs, so that no link is served by accident.
 #
-# CEL's cost limit (docs/reference/extension-runtime.md) allows two nested loops over a config's
-# lists. It costs every unbounded string as one of 256 characters and stops a rule at 10,000,000 on
-# the config it meets. A subnet's rules see one document at a time, so a rule may compare two of its
-# lists, as its reservations with its pools; a pool is two addresses rather than a string to split,
-# and ip().compare() orders them. The lists those rules pair are bounded: 32 pools, 512 reservations
-# and 16 DNS servers, at which the costliest rule, reservations against pools, costs about 330,000,
-# and its message as much. The reservations' MAC addresses and addresses are unique. Checks across
-# documents too costly for CEL live in the output kea's renderer (pkg/derive/dhcp.go).
+# CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a
+# config's lists. It counts an unbounded string as 256 characters and stops a rule at a cost of
+# 10,000,000. A subnet's rules only see one document, so a rule may compare two of its lists, such
+# as reservations with pools.
+#
+# To keep this cheap, a pool is two addresses that ip().compare() can order, not a string to split.
+# The lists are limited to 32 pools, 512 reservations and 16 DNS servers. At these limits the
+# costliest rule, reservations against pools, costs about 330,000, and its message costs the same.
+#
+# Checks across documents that cost too much for CEL are in the output kea's renderer
+# (pkg/derive/dhcp.go).
 {
   chalkosLib,
   lib,
@@ -25,48 +28,50 @@ let
     address
     ;
 
-  # A DNS name in lower case without the root's dot, as Kea gives it in options 12, 15 and 119.
+  # A DNS name in lower case without the final dot, the form Kea uses in options 12, 15 and 119.
   dnsName = types.strMatching "([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?";
-  # A file a PXE client loads: up to 127 printable ASCII characters without spaces, which the
-  # 128 bytes of the DHCP header's file field hold.
+  # The file a PXE client loads: up to 127 printable ASCII characters without spaces. The file field
+  # in the DHCP header has 128 bytes.
   bootFile = types.strMatching "[!-~]{1,127}";
-  # The expression e of a subnet's spec, self, with c bound to the subnet's range.
+  # The expression e over a subnet's spec, self, with c bound to the subnet's range.
   ofSubnet = e: "cel.bind(c, cidr(self.subnet), ${e})";
-  # The rule of a subnet's spec that holds when ok does, whose message says what fails; both read
-  # c as ofSubnet binds it.
+  # A rule over a subnet's spec that requires ok and otherwise shows message. Both can use c, as in
+  # ofSubnet.
   subnetRule = description: ok: message: {
     inherit description;
     rule = ofSubnet ok;
     messageExpression = ofSubnet message;
   };
-  # The expression e with x bound to the first item of the list l that ok does not hold for.
+  # The expression e with x bound to the first item of the list l that fails ok.
   firstFailing =
     x: l: ok: e:
     "cel.bind(${x}, ${l}.filter(${x}, !(${ok}))[0], ${e})";
   ipv4 = ''c.ip(0).family() == "ipv4"'';
-  # Whether the address a is the subnet's first address, an IPv4 subnet's network address and an
-  # IPv6 subnet's subnet-router anycast address, or an IPv4 subnet's last, its broadcast address:
-  # no client takes them.
+  # Whether the address a is one no client may have: the subnet's first address or, in an IPv4
+  # subnet, its last. The first is the network address in IPv4 and the subnet-router anycast address
+  # in IPv6. The last is the broadcast address.
   edge = a: "(ip(${a}) == c.ip(0) || ${ipv4} && ip(${a}) == c.last())";
-  # What the address a, which edge holds for, is.
+  # Describes an address for which edge is true.
   edgeName =
     a:
     ''(ip(${a}) != c.ip(0) ? "broadcast address" : ${ipv4} ? "network address" : "subnet-router anycast address")'';
-  # Whether the pool p holds the address a, and whether the pools p and q share an address.
+  # holds: whether the address a is in the pool p. overlap: whether the pools p and q share an
+  # address.
   holds = p: a: "(ip(${p}.first).compare(ip(${a})) <= 0 && ip(${a}).compare(ip(${p}.last)) <= 0)";
   overlap =
     p: q: "(ip(${p}.first).compare(ip(${q}.last)) <= 0 && ip(${q}.first).compare(ip(${p}.last)) <= 0)";
-  # The servers of the subnet's clients, each an address and what it is, which no pool or
-  # reservation holds: the gateway, the DNS servers and boot's server.
+  # The gateway, the DNS servers and the boot server, each with a description. Their addresses must
+  # not be in a pool or reservation.
   servers = ''(self.gateway == null ? [] : [{"address": self.gateway, "is": "the gateway"}]) + self.dns.map(a, {"address": a, "is": "a DNS server"}) + (self.boot == null || self.boot.server == null ? [] : [{"address": self.boot.server, "is": "boot's server"}])'';
-  # Whether the range c overlaps one of the ranges rs, as either holds the other's first address.
+  # Whether the range c overlaps one of the ranges rs. Two ranges overlap if either contains the
+  # other's first address.
   overlapsAny =
     c: rs: "${rs}.exists(r, cidr(r).contains(${c}.ip(0)) || ${c}.contains(cidr(r).ip(0)))";
-  # The ranges of each family that no server leases or delegates addresses of: unspecified,
-  # loopback, link-local and multicast addresses, and IPv4's reserved ones above them.
+  # Ranges that no server may lease or delegate from: unspecified, loopback, link-local and
+  # multicast addresses, and the reserved IPv4 addresses above them.
   special4 = ''["0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/3"]'';
   special6 = ''["::/8", "fe80::/10", "ff00::/8"]'';
-  # How a message names the pool p and the reservation r.
+  # How messages describe the pool p and the reservation r.
   pool = p: ''"the pool " + ${p}.first + "-" + ${p}.last'';
   reservation = r: ''"the reservation of " + ${r}.mac + ", " + ${r}.address + ","'';
 in
@@ -259,8 +264,8 @@ in
         default = "12h";
         example = "1d";
         description = "How long a lease lasts, and a delegated prefix: a number and s, m, h or d, 136 years at most. IPv6 clients prefer their addresses for as long.";
-        # Kea takes a lease's seconds as a 32-bit number. Of the units the schema takes, only
-        # days reach past it: 999999h is 3599996400 seconds.
+        # Kea stores a lease's seconds as a 32-bit number. Of the units the schema allows, only days
+        # can exceed it: 999999h is 3599996400 seconds.
         rules = [
           {
             description = "A lease lasts 4294967295 seconds at most, the longest Kea takes.";
@@ -295,8 +300,8 @@ in
         default = [ ];
         description = "Clients that always get the same address, by their MAC address.";
         maxItems = 512;
-        # A MAC address has one reservation, and an address is reserved once, in whatever
-        # spelling.
+        # A MAC address can only have one reservation, and an address can only be reserved once,
+        # however it is written.
         unique = [
           {
             by = [

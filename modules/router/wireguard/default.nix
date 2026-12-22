@@ -1,9 +1,10 @@
-# WireGuard on router images whose chalkos.router.wireguard.enable is true, the default: the output
-# networkd renders a .netdev and a .network per WireGuard document beside the VRFs' units, and
-# systemd-networkd creates the interfaces. The .netdev names the private and preshared keys as
-# networkd's credentials, which chalkd loads from the Secrets the documents name, so no rendered
-# file holds a key. The firewall opens each WireGuard's port, and the diagnostic wireguard shows
-# the interfaces as wg show prints them.
+# WireGuard on router images with chalkos.router.wireguard.enable, which is on by default. The
+# output networkd renders a .netdev and a .network per WireGuard document, and systemd-networkd
+# creates the interfaces. The firewall opens each WireGuard's port.
+#
+# No rendered file contains a key. chalkd loads the private and preshared keys from the documents'
+# Secrets as credentials of networkd, and the .netdev refers to these. The diagnostic wireguard
+# prints the output of wg show.
 {
   chalkosLib,
   config,
@@ -27,22 +28,21 @@ in
   config = lib.mkIf config.chalkos.router.wireguard.enable {
     chalkos.kinds = kinds;
 
-    # The networkd renderer writes the interfaces' units, whose effect reloads networkd, and the
-    # firewall opens their ports.
+    # networkd reloads when this output changes. The firewall opens the interfaces' ports.
     chalkos.outputs.networkd.inputs = lib.attrNames kinds;
     chalkos.outputs.router-nftables.inputs = [ "WireGuard" ];
 
-    # chalkd loads the keys the WireGuard documents name as systemd-networkd's credentials, which
-    # a .netdev reads as PrivateKey=@secret_<secret>.<key>.
+    # chalkd provides the keys as credentials of systemd-networkd. A .netdev reads them as
+    # PrivateKey=@secret_<secret>.<key>.
     systemd.services.systemd-networkd = {
       chalkos.kinds = lib.attrNames kinds;
-      # A reload loads the credentials again, so a rotated key reaches the interface without a
-      # restart: networkd applies a WireGuard's keys and peers anew on each reload.
+      # A reload loads the credentials again. networkd then sets the WireGuard keys and peers anew,
+      # so a rotated key does not need a restart.
       serviceConfig.RefreshOnReload = "credentials";
     };
 
-    # The WireGuard kinds' rules, the model's refusals of peers that clash, and a case of the
-    # kinds' schemas per document of tests/refusals.json.
+    # Tests the WireGuard kinds' rules and the model's refusal of conflicting peers. Each document
+    # in tests/refusals.json is one case.
     chalkos.tests = refusalTests "wireguard" ./tests/refusals.json // {
       wireguard-refused = {
         node = "r1";
@@ -100,8 +100,8 @@ in
       };
     };
 
-    # wg reads an interface's state over netlink, which takes CAP_NET_ADMIN. It prints the public
-    # keys, and (hidden) for the private and preshared keys.
+    # wg needs CAP_NET_ADMIN to read an interface's state over netlink. It prints the public keys,
+    # but only "(hidden)" for the private and preshared keys.
     chalkos.diagnostics.wireguard = {
       description = "The router's WireGuard interfaces and their peers, as wg show prints them: public keys, endpoints, allowed IPs, the latest handshakes and the bytes sent and received. It shows no private or preshared key.";
       command = [
@@ -109,7 +109,7 @@ in
         "show"
         "{interface}"
       ];
-      # A WireGuard document's name, as the kinds take it.
+      # The name of a WireGuard document, with the same pattern as in the kinds.
       parameters.interface = {
         type = "pattern";
         regex = "^[a-z0-9]([-a-z0-9.]{0,13}[a-z0-9])?$";

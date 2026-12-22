@@ -9,8 +9,9 @@ import (
 	"testing"
 )
 
-// The routes of show ip route ospf json and show ipv6 route ospf6 json, recorded from FRR 10.7.1
-// in the frr VM check: the peer's LAN prefix in each family, over the adjacency on veth0.
+// Reads the routes of show ip route ospf json and show ipv6 route ospf6 json, recorded from FRR
+// 10.7.1 in the frr VM check. They are the peer's LAN prefix in each family, over the adjacency on
+// veth0.
 func TestParseOSPFRoutes(t *testing.T) {
 	if _, err := ParseOSPFRoutes(nil); err == nil || !strings.Contains(err.Error(), "zebra did not answer") {
 		t.Errorf("err of no answer = %v", err)
@@ -48,10 +49,10 @@ func TestOSPFRoutesCommand(t *testing.T) {
 	}
 }
 
-// The neighbours of show ip ospf vrf all neighbor json and show ipv6 ospf6 vrf <name> neighbor
-// json, recorded from FRR 10.7.1 in the frr VM check with an instance in the default VRF and one
-// in tenant: ospfd's state without the role and its interface without the address. An empty
-// answer, as ospf6d gives for a VRF without its instance, holds none.
+// Reads the neighbours of show ip ospf vrf all neighbor json and show ipv6 ospf6 vrf <name>
+// neighbor json, recorded from FRR 10.7.1 in the frr VM check with instances in the default VRF and
+// in tenant. ospfd's state is read without the role and its interface without the address. An empty
+// answer, which ospf6d returns for a VRF without an instance, has no neighbours.
 func TestParseOSPFNeighbors(t *testing.T) {
 	read := func(file string) []byte {
 		data, err := os.ReadFile(filepath.Join("testdata", file))

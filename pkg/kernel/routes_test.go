@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// A filter keeps the routes within its prefix, of its protocol and of its table, main unless
-// given; BGP's paths go with the protocol bgp or none, within its prefix.
+// A filter matches the routes within its prefix, with its protocol and in its table, which is main
+// by default. BGP's paths match with the protocol bgp or none, if they are within the prefix.
 func TestFilter(t *testing.T) {
 	kernel := []*KernelRoute{
 		{Destination: "::/0", Protocol: "bgp", Table: 254},
@@ -27,10 +27,10 @@ func TestFilter(t *testing.T) {
 		{"0.0.0.0/0", "bgp", "all", []string{"198.51.100.0/24"}, []string{"192.0.2.0/24"}},
 		{"", "kernel", "local", []string{"2001:db8:1::1/128"}, nil},
 		{"", "static", "254", []string{"192.0.2.0/24"}, nil},
-		// A protocol's number stands for its name.
+		// A protocol can be given by its number.
 		{"", "4", "", []string{"192.0.2.0/24"}, nil},
 		{"0.0.0.0/0", "186", "all", []string{"198.51.100.0/24"}, []string{"192.0.2.0/24"}},
-		// The routes of the NAT64 prefixes carry the protocol nat64, number 64.
+		// The routes to the NAT64 prefixes have the protocol nat64, number 64.
 		{"", "nat64", "", []string{"64:ff9b::/96"}, nil},
 		{"", "64", "", []string{"64:ff9b::/96"}, nil},
 		{"192.0.2.1/32", "", "", nil, nil},
@@ -56,7 +56,7 @@ func TestFilter(t *testing.T) {
 	}
 }
 
-// A filter refuses what no route has.
+// NewFilter refuses values that no route can have.
 func TestFilterRefusals(t *testing.T) {
 	for _, c := range []struct{ prefix, protocol, table, want string }{
 		{"2001:db8::", "", "", `prefix "2001:db8::" is no address range`},

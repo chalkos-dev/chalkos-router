@@ -13,10 +13,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// RouterNetworkd renders the networkd documents of in to out as chalkos's own networkd output does,
-// with chalkos's renderer and the networkd schemas of the directory schemas, plus the units of the
-// VRFs, of the NAT64s' links, of the WireGuards, of the virtual routers' devices and of policy
-// routing: it adds them to the documents before they are rendered.
+// RouterNetworkd renders the networkd documents of in to out with chalkos's renderer and the
+// networkd schemas in the directory schemas, like chalkos's own networkd output. Before that, it
+// adds the units of the VRFs, the NAT64s' links, the WireGuards, the virtual routers' devices and
+// policy routing to the documents.
 func RouterNetworkd(schemas string, in derive.Input, out string) error {
 	d, err := derive.Build(in)
 	if err != nil {
@@ -52,16 +52,20 @@ func RouterNetworkd(schemas string, in derive.Input, out string) error {
 	return units.Write(out)
 }
 
-// number is n as a JSON number, as the renderer's input holds numbers.
+// number returns n as a JSON number, the type for numbers in the renderer's input.
 func number[N uint16 | uint32 | int](n N) json.Number {
 	return json.Number(strconv.FormatUint(uint64(n), 10))
 }
 
-// withVRFUnits is byKind with each VRF's 00-vrf-<name>.netdev, of Kind=vrf and the VRF's table, and
-// 00-vrf-<name>.network, which brings the device up, leaves it out of the online state and ends the
-// table in unreachable defaults, and VRF= in each Network that networks puts in a VRF and that sets
-// none itself. It refuses a networkd document of a VRF unit's name and a NetDev that creates a
-// device of a VRF's name by any [NetDev] section or Name= value.
+// withVRFUnits returns byKind with the units of the VRFs:
+//
+//   - 00-vrf-<name>.netdev with Kind=vrf and the VRF's table.
+//   - 00-vrf-<name>.network, which brings the device up, leaves it out of the online state and ends
+//     the table with unreachable default routes.
+//   - VRF= in each Network that is in a VRF according to networks and does not set it itself.
+//
+// It refuses a networkd document with the name of a VRF's unit, and a NetDev that creates a device
+// with a VRF's name in any [NetDev] section or Name= value.
 func withVRFUnits(vrfs []derive.Named[derive.VRFSpec], networks map[string]string, byKind map[string]any) (map[string]any, error) {
 	isVRF := func(name string) bool {
 		return slices.ContainsFunc(vrfs, func(v derive.Named[derive.VRFSpec]) bool { return v.Name == name })
@@ -114,10 +118,10 @@ func withVRFUnits(vrfs []derive.Named[derive.VRFSpec], networks map[string]strin
 	return out, nil
 }
 
-// withNAT64Units is docs with a Network 00-n64-<name> per NAT64 that leaves the link n64-<name>
-// unmanaged: chalkos-nat64 configures it, and networkd would drop its addresses and routes. It
-// refuses a Network of such a unit's name or that networkd may pick for the link first, and a
-// NetDev that creates a device of the link's name.
+// withNAT64Units returns docs with a Network 00-n64-<name> for each NAT64, which leaves the link
+// n64-<name> unmanaged. router-nat64 configures the link, and networkd would remove its addresses
+// and routes. It refuses a Network with such a unit's name or that networkd may use for the link
+// first, and a NetDev that creates a device with the link's name.
 func withNAT64Units(d derive.Model, byKind, docs map[string]any) (map[string]any, error) {
 	if len(d.NAT64) == 0 {
 		return docs, nil
@@ -130,7 +134,8 @@ func withNAT64Units(d derive.Model, byKind, docs map[string]any) (map[string]any
 	networks = slices.Clone(networks)
 	for _, n := range d.NAT64 {
 		link, unit := derive.NAT64LinkPrefix+n.Name, nat64UnitPrefix+n.Name
-		// The NAT64's rules keep its name to 11 characters, so the link's name is an interface's.
+		// The NAT64's rules limit its name to 11 characters, so the link's name is a valid
+		// interface name.
 		if !derive.PlainInterface.MatchString(link) {
 			return nil, render.InternalErrorf("NAT64 %s: its link %s is no interface name of 15 characters", n.Name, link)
 		}
@@ -161,15 +166,16 @@ func withNAT64Units(d derive.Model, byKind, docs map[string]any) (map[string]any
 	return out, nil
 }
 
-// vrfDefaultMetric is the metric of the unreachable default routes that end a VRF's table. FRR
-// reads a kernel route's metric as a distance in its highest byte, so it takes this one for
-// distance 255, and a default route of BGP or of a member's Network wins over it.
+// vrfDefaultMetric is the metric of the unreachable default routes at the end of a VRF's table. FRR
+// reads the highest byte of a kernel route's metric as its distance, which is 255 here. A default
+// route from BGP or from a member's Network therefore takes precedence.
 const vrfDefaultMetric = "4278198272"
 
-// unreachableDefaults are the [Route] sections of a VRF device's .network that end the VRF's table
-// in unreachable default routes of both families. A lookup that the VRF's table does not answer
-// goes on to the main table otherwise, so the VRF's traffic would follow the default VRF's routes
-// and the loose reverse-path filter would accept sources that only the default VRF reaches.
+// unreachableDefaults returns the [Route] sections in a VRF device's .network that end the VRF's
+// table with unreachable default routes for both families. Without them, a lookup without a match
+// in the VRF's table would continue in the main table. The VRF's traffic would then follow the
+// default VRF's routes, and the loose reverse-path filter would accept sources that only the
+// default VRF reaches.
 func unreachableDefaults(table uint32) []any {
 	t := number(table)
 	var routes []any
@@ -184,10 +190,10 @@ func unreachableDefaults(table uint32) []any {
 	return routes
 }
 
-// withNetworkValues is a copy of the Network document doc with values appended to the key of its
-// [Network] sections, such as VRF= or MACVLAN=: after those of the last [Network] section that
-// sets the key, else in its first [Network] section, which it gains when it has none. Of VRF=,
-// the last value counts.
+// withNetworkValues returns a copy of the Network document doc with values added to key in its
+// [Network] sections, such as VRF= or MACVLAN=. They are added after the values in the last
+// [Network] section that sets the key, or otherwise in the first [Network] section, which is
+// created if there is none. For VRF=, the last value counts.
 func withNetworkValues(doc map[string]any, key string, values ...string) map[string]any {
 	spec, _ := doc["spec"].(map[string]any)
 	spec = maps.Clone(spec)
@@ -236,7 +242,7 @@ func withNetworkValues(doc map[string]any, key string, values ...string) map[str
 	return out
 }
 
-// documentNamed reports whether a document of kind in byKind is named name.
+// documentNamed reports whether byKind has a document with the given kind and name.
 func documentNamed(byKind map[string]any, kind, name string) bool {
 	docs, _ := byKind[kind].([]any)
 	return slices.ContainsFunc(docs, func(d any) bool {
@@ -246,8 +252,8 @@ func documentNamed(byKind map[string]any, kind, name string) bool {
 	})
 }
 
-// netDevCreating finds a NetDev of byKind that creates a device is reports, by any [NetDev] section
-// or Name= value: the document, the device and the path of its name.
+// netDevCreating finds a NetDev in byKind that creates a device for which is returns true, in any
+// [NetDev] section or Name= value. It returns the document, the device and the path of its name.
 func netDevCreating(byKind map[string]any, is func(device string) bool) (doc, device, path string, ok bool) {
 	netdevs, _ := byKind["NetDev"].([]any)
 	for _, d := range netdevs {

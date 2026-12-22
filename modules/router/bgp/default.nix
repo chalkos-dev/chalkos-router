@@ -1,6 +1,6 @@
-# BGP on router images whose chalkos.router.bgp.enable is true, the default: FRR (nixosModules.frr)
-# runs the BGP instance whose whole config the output frr renders from the node's BGP documents, and
-# the firewall opens each BGPPeer's ports.
+# BGP on router images with chalkos.router.bgp.enable, which is on by default. FRR
+# (nixosModules.frr) runs the BGP instances. The output frr renders their config from the node's BGP
+# documents, and the firewall opens each BGPPeer's ports.
 {
   chalkos-router,
   chalkosLib,
@@ -27,10 +27,10 @@ in
 
     chalkos.router.frr = {
       enable = true;
-      # bgp-shutdown writes it before a reboot, which clears it (hooks.nix).
+      # Written by bgp-shutdown before a reboot, which clears it (hooks.nix).
       shutdownMarker = "/run/router/bgp-shutdown";
       rendered = "${config.chalkos.outputs.frr.dir}/frr.conf";
-      # The config of a node without a rendered one, as in maintenance mode: FRR runs no BGP.
+      # The config of a node without a rendered one, as in maintenance mode. FRR then runs no BGP.
       fallback = pkgs.runCommand "frr-fallback.conf" { } ''
         mkdir out
         echo '{"node": {"name": ""}, "documents": {}}' | OUT=$PWD/out ${render} frr
@@ -39,15 +39,15 @@ in
     };
 
     chalkos.outputs.frr = {
-      # BGP's kinds, and the Network documents, whose links a peer's interfaces match.
+      # A peer's interfaces match the links in the Network documents, so the output needs those too.
       inputs = lib.attrNames kinds ++ [ "Network" ];
       render = "${render} frr";
       inherit (config.chalkos.router.frr) check;
     };
     # The firewall opens each peer's ports.
     chalkos.outputs.router-nftables.inputs = [ "BGPPeer" ];
-    # A reload of a failed frr.service restarts it, which fills the config in as a reload does. A
-    # new peer's ports are open before FRR reloads.
+    # Reloading a failed frr.service restarts it, which also fills the config in. A new peer's ports
+    # must be open before FRR reloads.
     chalkos.effects.frr = {
       outputs = [ "frr" ];
       reload = [ "frr.service" ];
@@ -55,8 +55,9 @@ in
         "networkd"
         "router-nftables"
       ];
-      # zebra installs no route whose source no link holds, and does not install it again once a
-      # link does; networkd configures a new address after its reload.
+      # zebra does not install a route whose source address is on no link, and does not retry when
+      # the address appears. networkd configures a new address only after its reload, so wait for
+      # it.
       waitFor = {
         description = "the source addresses of BGP's routes to be on links";
         argv = [
@@ -68,8 +69,8 @@ in
       };
     };
 
-    # The rules of BGP's kinds, a refusal of the output frr's renderer, and a case of the kinds'
-    # schemas or rules per document of tests/refusals.json.
+    # Tests the rules of BGP's kinds and a refusal by the output frr's renderer. Each document in
+    # tests/refusals.json is one case.
     chalkos.tests = refusalTests "bgp" ./tests/refusals.json // {
       bgp-kept = {
         before = ./tests/base.yaml;
@@ -134,7 +135,7 @@ in
     };
 
     systemd.services.frr = {
-      # chalkd loads the values the peers' password fields name as frr.service's credentials.
+      # chalkd provides the peers' passwords as credentials of frr.service.
       chalkos.kinds = [ "BGPPeer" ];
       after = [ "router-firewall.service" ];
     };

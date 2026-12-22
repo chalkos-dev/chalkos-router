@@ -9,14 +9,15 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/derive/derivetest"
 )
 
-// relayDoc is a DHCPRelay document of the links and servers given in JSON.
+// relayDoc returns a DHCPRelay document with the links and servers given in JSON.
 func relayDoc(t *testing.T, name, links, servers string) any {
 	t.Helper()
 	return routerDoc(t, "DHCPRelay", name, `{"interfaces": `+links+`, "servers": `+servers+`}`)
 }
 
-// The validator refuses what spans DHCPv4 subnets, and guards what dnsmasq's config and the
-// ruleset would read as syntax and a range or address that does not parse.
+// The model refuses conflicts between DHCPv4 subnets and other documents. Ranges or addresses that
+// do not parse, and values that dnsmasq's config or the ruleset would read as syntax, are internal
+// errors.
 func TestSubnetRefusals(t *testing.T) {
 	office := func(more string) any {
 		return derivetest.SubnetDoc(t, "office", `{"interfaces": ["lan0"], "subnet": "192.0.2.0/24"`+more+`}`)
@@ -43,7 +44,8 @@ func TestSubnetRefusals(t *testing.T) {
 		"a pool's first address": {[]any{pool("192.0.2.1", "192.0.2.10")}, "DHCPSubnet/office: spec.pools[0]: the pool 192.0.2.1-192.0.2.10 holds 192.0.2.1, the router's own address on the subnet's links"},
 		"a pool of the router's": {[]any{pool("192.0.2.10", "192.0.2.50")}, "DHCPSubnet/office: spec.pools[0]: the pool 192.0.2.10-192.0.2.50 holds 192.0.2.30, the router's own address on the subnet's links"},
 		"the router reserved":    {[]any{reserve("192.0.2.30")}, "DHCPSubnet/office: spec.reservations[0].address: the reservation of 52:54:00:12:34:56, 192.0.2.30, is the router's own address on the subnet's links"},
-		// What the schemas refuse and the model would panic on, or the outputs read as syntax.
+		// Values that the schemas refuse, but that would make the model panic or that the outputs
+		// would read as syntax.
 		"no interface":                {[]any{derivetest.SubnetDoc(t, "office", `{"interfaces": [], "subnet": "192.0.2.0/24"}`)}, "internal error: DHCPSubnet office: interfaces names no interface" + checked},
 		"a glob":                      {[]any{derivetest.SubnetDoc(t, "office", `{"interfaces": ["lan*"], "subnet": "192.0.2.0/24"}`)}, `internal error: DHCPSubnet office: interfaces: "lan*" is no interface name` + checked},
 		"an interface of a quote":     {[]any{derivetest.SubnetDoc(t, "office", `{"interfaces": ["lan0\""], "subnet": "192.0.2.0/24"}`)}, `internal error: DHCPSubnet office: interfaces: "lan0\"" is no interface name`},
@@ -55,9 +57,9 @@ func TestSubnetRefusals(t *testing.T) {
 	}
 }
 
-// The validator refuses what spans IPv6 subnets, their delegated prefixes and router
-// advertisements, and guards delegated prefixes no longer than their range, which it would count
-// by a negative shift.
+// The model refuses conflicts of IPv6 subnets, their delegated prefixes and router advertisements.
+// A delegated prefix that is not longer than its range is an internal error, because counting them
+// would need a negative shift.
 func TestSubnet6Refusals(t *testing.T) {
 	office := func(more string) any {
 		return derivetest.SubnetDoc(t, "office6", `{"interfaces": ["lan0"], "subnet": "2001:db8:1::/64"`+more+`}`)
@@ -76,7 +78,7 @@ func TestSubnet6Refusals(t *testing.T) {
 		"no advertisements":           {[]any{derivetest.SubnetDoc(t, "lab", `{"interfaces": ["lan2"], "subnet": "2001:db8:3::/64"`+strings.ReplaceAll(pool, ":1::", ":3::")+`}`)}, "DHCPSubnet/lab: spec.interfaces[0]: Network 12-lan2 sends no router advertisements on lan2 with Managed=yes, which tell its clients to ask the DHCPv6 server for addresses; give it ipv6SendRA: true in network and managed: true in ipv6SendRA"},
 		"addresses without Managed":   {[]any{derivetest.SubnetDoc(t, "cpe", `{"interfaces": ["lan1"], "subnet": "2001:db8:2::/64"`+strings.ReplaceAll(pool, ":1::", ":2::")+`}`)}, "DHCPSubnet/cpe: spec.interfaces[0]: Network 11-lan1 sends no router advertisements on lan1 with Managed=yes, which tell its clients to ask the DHCPv6 server for addresses; give it ipv6SendRA: true in network and managed: true in ipv6SendRA"},
 		"options without a flag":      {[]any{derivetest.SubnetDoc(t, "lab", `{"interfaces": ["lan3"], "subnet": "2001:db8:4::/64", "dns": ["2001:db8:4::1"]}`)}, "DHCPSubnet/lab: spec.interfaces[0]: Network 13-lan3 sends no router advertisements on lan3 with Managed=yes or OtherInformation=yes, which tell its clients to ask the DHCPv6 server; give it ipv6SendRA: true in network and otherInformation: true in ipv6SendRA"},
-		// What the model would count by a negative shift.
+		// Counting these prefixes would need a negative shift.
 		"delegating short prefixes": {[]any{office(`, "prefixDelegation": {"prefix": "2001:db8:100::/56", "length": 56}`)},
 			`internal error: DHCPSubnet office6: prefixDelegation's prefix 2001:db8:100::/56 is no range shorter than its length 56; chalkd checks the config against the schemas, the rules and the validators before it renders`},
 		"delegating no range": {[]any{office(`, "prefixDelegation": {"prefix": "2001:db8:100::", "length": 56}`)},
@@ -86,8 +88,8 @@ func TestSubnet6Refusals(t *testing.T) {
 	}
 }
 
-// Each VRF's subnets are apart from the other VRFs': one range serves in two VRFs, and a delegated
-// range may hold the router's addresses on links of other VRFs.
+// Subnets of different VRFs do not conflict. Two VRFs can use the same range, and a delegated range
+// may contain the router's addresses on links of other VRFs.
 func TestSubnetsPerVRF(t *testing.T) {
 	dhcpAccepted(t, derivetest.KeaDocs(t,
 		derivetest.SubnetDoc(t, "office", `{"interfaces": ["lan1", "lan0"], "subnet": "192.0.2.0/24", "pools": [{"first": "192.0.2.100", "last": "192.0.2.199"}]}`),
@@ -98,8 +100,8 @@ func TestSubnetsPerVRF(t *testing.T) {
 	))
 }
 
-// systemd reads a unit's booleans in any case, with spaces around them, as numbers or words, and
-// ignores a value that is none.
+// systemd accepts booleans as numbers or words, in any case and with surrounding spaces, and
+// ignores invalid values.
 func TestSystemdBool(t *testing.T) {
 	for v, want := range map[any][2]bool{
 		true: {true, true}, "Yes": {true, true}, " on\t": {true, true}, "1": {true, true}, "t": {true, true},
@@ -115,9 +117,9 @@ func TestSystemdBool(t *testing.T) {
 	}
 }
 
-// networkd reads router advertisements under their former names as well, IPv6PrefixDelegation=
-// in [Network] and the section [IPv6PrefixDelegation], and the unit lists them before the
-// current names, whose valid values win.
+// networkd also accepts the former names for router advertisements: IPv6PrefixDelegation= in
+// [Network] and the section [IPv6PrefixDelegation]. The unit lists them before the current names,
+// so valid values of the current names win.
 func TestSubnet6FormerAdvertisementNames(t *testing.T) {
 	office := derivetest.SubnetDoc(t, "office6", `{"interfaces": ["lan0"], "subnet": "2001:db8:1::/64", "pools": [{"first": "2001:db8:1::100", "last": "2001:db8:1::1ff"}]}`)
 	for name, c := range map[string]struct {
@@ -144,9 +146,9 @@ func TestSubnet6FormerAdvertisementNames(t *testing.T) {
 	}
 }
 
-// A delegated range holds no static route of a Network of the VRF's links, nor a NAT64's prefix
-// in the VRF, whose routes a route of a delegated prefix would replace. A route of a wider range
-// or of another VRF, and a NAT64 of another VRF, may lie over it.
+// A delegated range must not contain a static route in a Network of the VRF's links or a NAT64's
+// prefix in the VRF, because the route of a delegated prefix would replace it. Routes with a wider
+// range, and routes and NAT64s of other VRFs, are allowed.
 func TestSubnet6DelegatesNoConfiguredRoute(t *testing.T) {
 	cpe := derivetest.SubnetDoc(t, "cpe", `{"interfaces": ["lan1"], "subnet": "2001:db8:2::/64", "prefixDelegation": {"prefix": "2001:db8:100::/40", "length": 56}}`)
 	nat64 := func(vrf string) any {
@@ -180,8 +182,8 @@ func TestSubnet6DelegatesNoConfiguredRoute(t *testing.T) {
 	}
 }
 
-// The router routes 65536 delegated prefixes at most, so the subnets of all VRFs delegate no
-// more altogether.
+// The subnets of all VRFs may delegate at most 65536 prefixes in total, the number that the router
+// routes.
 func TestSubnet6DelegatesAtMost65536(t *testing.T) {
 	cpe := func(name, link, subnet, prefix string, length int) any {
 		return derivetest.SubnetDoc(t, name, `{"interfaces": ["`+link+`"], "subnet": "`+subnet+`", "prefixDelegation": {"prefix": "`+prefix+`", "length": `+strconv.Itoa(length)+`}}`)
@@ -195,8 +197,8 @@ func TestSubnet6DelegatesAtMost65536(t *testing.T) {
 		"DHCPSubnet/cpe: spec.prefixDelegation.length: the DHCPSubnet documents delegate more than 65536 prefixes, the most the router routes; delegate fewer")
 }
 
-// The validator refuses what spans a relay's documents, and guards what dnsmasq's config would
-// read as syntax.
+// The model refuses conflicts between a relay and other documents. Values that dnsmasq's config
+// would read as syntax are internal errors.
 func TestRelayRefusals(t *testing.T) {
 	office := relayDoc(t, "office", `["lan0"]`, `["198.51.100.53", "2001:db8:ff::53"]`)
 	for name, c := range map[string]struct {
@@ -224,8 +226,8 @@ func TestRelayRefusals(t *testing.T) {
 	}
 }
 
-// A family relays in a VRF beside another VRF's server of the family, and beside a server of the
-// other family in any VRF.
+// A relay can run beside a server of the same address family in another VRF, and beside a server of
+// the other family in any VRF.
 func TestRelaysBesideServers(t *testing.T) {
 	dhcpAccepted(t, derivetest.RelayDocs(t,
 		[]any{
@@ -236,8 +238,8 @@ func TestRelaysBesideServers(t *testing.T) {
 	))
 }
 
-// A relay forwards from none of the router's addresses on a link that the servers' rule refuses,
-// such as one of 240.0.0.0/4 or of ::/8.
+// A relay does not forward from an address in a range that the rule for servers refuses, such as
+// 240.0.0.0/4 or ::/8.
 func TestRelayAddressRanges(t *testing.T) {
 	relay := relayDoc(t, "lab", `["lan5"]`, `["198.51.100.53", "2001:db8:ff::53"]`)
 	for name, c := range map[string]struct{ addresses, want string }{

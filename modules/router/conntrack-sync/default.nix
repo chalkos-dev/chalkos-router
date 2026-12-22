@@ -1,9 +1,8 @@
-# The synchronisation of the router's connection tracking on images whose
-# chalkos.router.conntrackSync.enable is true, the default: conntrackd synchronises the router's
-# connections with another router's over the link of the ConntrackSync document, from the config
-# the output conntrackd renders, which a change restarts it on. A node without a ConntrackSync has
-# no config, and conntrackd does not run. The firewall accepts conntrackd's port on the link from
-# the other router.
+# Connection tracking synchronisation on images with chalkos.router.conntrackSync.enable, which is
+# on by default. conntrackd synchronises the router's connections with another router over the link
+# in the ConntrackSync document. The output conntrackd renders its config, and a change restarts it.
+# Without a ConntrackSync, conntrackd does not run. The firewall accepts conntrackd's port on that
+# link from the other router.
 {
   chalkos-router,
   chalkosLib,
@@ -30,8 +29,9 @@ in
     chalkos.kinds = kinds;
 
     chalkos.outputs.conntrackd = {
-      # The VRFs, the Networks and the WireGuards give the link its VRF and its address, and they
-      # and the virtual routers the addresses whose connections stay out.
+      # The VRFs, Networks and WireGuards determine the link's VRF and address. Together with the
+      # virtual routers they also determine the router's own addresses, whose connections are not
+      # synchronised.
       inputs =
         lib.attrNames kinds
         ++ [
@@ -44,14 +44,14 @@ in
     };
     # The firewall opens conntrackd's port.
     chalkos.outputs.router-nftables.inputs = lib.attrNames kinds;
-    # conntrackd reads its config when it starts. The port is open before it sends.
+    # conntrackd only reads its config when it starts. The port must be open before it sends.
     chalkos.effects.conntrackd = {
       outputs = [ "conntrackd" ];
       restart = [ "conntrackd.service" ];
       after = [ "router-nftables" ];
     };
 
-    # conntrackd follows the kernel's connections and writes the other router's through ctnetlink.
+    # conntrackd uses ctnetlink to follow the kernel's connections and to add the other router's.
     boot.kernelModules = [ "nf_conntrack_netlink" ];
     systemd.services.conntrackd = {
       description = "Synchronise the router's connection tracking with another router's";
@@ -67,7 +67,7 @@ in
         Restart = "always";
         RestartSec = 5;
         RuntimeDirectory = "conntrackd";
-        # ctnetlink takes the connections, and the sync socket binds to the link.
+        # Needed to use ctnetlink and to bind the sync socket to the link.
         CapabilityBoundingSet = [
           "CAP_NET_ADMIN"
           "CAP_NET_RAW"
@@ -81,7 +81,7 @@ in
       };
     };
 
-    # The kind's rules, and a case of its schema or rules per document of tests/refusals.json.
+    # Each document in tests/refusals.json is one case.
     chalkos.tests = refusalTests "conntrack-sync" ./tests/refusals.json;
   };
 }

@@ -1,13 +1,12 @@
-# VRFs on images with the router flavor: each VRF document declares a kernel VRF, its routing table
-# and the links it holds, which the output networkd renders on router images (default.nix). Other
-# router kinds name a VRF by its document's name; the default VRF, of every link no VRF holds, has
-# no document.
+# The VRF kind: a kernel VRF with its routing table and links, which the output networkd renders
+# (default.nix). Other router kinds refer to a VRF by its document's name. The default VRF has no
+# document and contains every link that is in no other VRF.
 #
-# CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a config's lists. So
-# the rules bind the members of every VRF as a flat list before they loop over them, and match the
-# Network documents' names against one regular expression of the VRFs' members. Checks across
-# documents too costly for CEL live in the model of
-# pkg/derive and in the output networkd's renderer.
+# CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a
+# config's lists. The rules therefore bind the members of all VRFs as a flat list before they loop
+# over them. They match the Network documents' names against one regular expression of all members.
+# Checks across documents that cost too much for CEL are in the model of pkg/derive and in the
+# output networkd's renderer.
 {
   chalkosLib,
   lib,
@@ -18,20 +17,21 @@ let
   inherit (routerTypes) interface interfaceText matchNames;
 
   inherit (routerTypes) delivered;
-  # The interfaces and globs of every VRF document, as written.
+  # The interfaces and globs of all VRF documents, as written.
   members = "documents.map(n, documents[n].spec.interfaces).flatten()";
-  # The alternatives of a regular expression that matches a name each of held's names and globs
-  # covers. Globs match as globs: `*` stands for any characters but a space, and `.` for itself.
-  # The interface type admits no other character that RE2 reads as more than itself, so escaping
-  # `.` and `*` is enough.
+  # The alternatives of a regular expression that matches the names and globs in held. In a glob,
+  # `*` matches any characters except a space, and `.` only matches itself. The interface type
+  # allows no other characters that are special in RE2, so escaping `.` and `*` is enough.
   heldPattern = ''held.map(i, i.replace(".", "[.]").replace("*", "[^ ]*")).join("|")'';
-  # Whether the names of matchNames are each held or a negation: a regular expression of
-  # heldPattern's alternatives and negations matches the whole string.
+  # Whether every name in matchNames is either in held or a negation. The regular expression must
+  # match the whole string.
   allHeld = ''${matchNames "config"}.matches("^( +(" + ${heldPattern} + "|![^ ]*))* *$")'';
-  # Binds, for body, importers to the VRFs whose BGP instances import routes of another VRF and
-  # imported to the VRFs they import from, "default" standing for the default VRF. The import
-  # families of every instance are bound as one list first: CEL estimates a list flattened in an
-  # expression at the product of its lists' sizes, a bound list at one list's.
+  # Binds two lists for body. importers has the VRFs whose BGP instances import routes from another
+  # VRF, and imported has the VRFs they import from. "default" is the default VRF.
+  #
+  # The import families of all instances are bound as one list first, because of how CEL estimates
+  # costs. A list flattened inside an expression costs the product of its lists' sizes, but a bound
+  # list only costs its own size.
   leaking =
     body:
     ''cel.bind(bgps, ${delivered "BGP"}, cel.bind(families, bgps.map(n, [bgps[n].spec["import"].ipv4, bgps[n].spec["import"].ipv6]).flatten(), cel.bind(importers, bgps.filter(n, bgps[n].spec["import"].ipv4 != null || bgps[n].spec["import"].ipv6 != null).map(n, bgps[n].spec.vrf), cel.bind(imported, families.filter(f, f != null).map(f, f.vrfs).flatten(), ${body}))))'';
@@ -74,8 +74,8 @@ in
         example = 100;
         description = "Routing table of the VRF, which no other VRF uses; not 253, 254 or 255, the kernel's tables of the default VRF. A change creates the VRF anew, which ends the sessions in it.";
       };
-      # An interface or glob is in one VRF, once, compared as written; the model refuses globs
-      # whose links overlap.
+      # An interface or glob can only be in one VRF, and only once. They are compared as strings
+      # here; the model refuses globs that match the same links.
       interfaces = chalkosLib.mkOption {
         type = types.listOf interface;
         unique.hint = "give each interface one VRF";

@@ -7,7 +7,7 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/frr/credentials"
 )
 
-// A node name FRR's hostname does not take renders no hostname, whatever it holds.
+// A node name that FRR does not accept as hostname is left out, whatever it contains.
 func TestHeaderHostname(t *testing.T) {
 	for name, want := range map[string]bool{"r1": true, "r1\nrouter bgp 64999": false, "-r1": false, "": false} {
 		var b strings.Builder
@@ -26,8 +26,8 @@ func TestHeaderHostname(t *testing.T) {
 	}
 }
 
-// A peer group's password line holds the placeholder the fill replaces; a Secret's name or key
-// that would add to the line is refused.
+// A peer group's password line contains the placeholder that the fill replaces. A Secret's name or
+// key that would add to the line is refused.
 func TestPassword(t *testing.T) {
 	p, err := Password("bgp", "fabric")
 	if err != nil || p != "@secret_bgp.fabric@" {
@@ -56,8 +56,8 @@ func TestBFDProfiles(t *testing.T) {
 	}
 }
 
-// CheckASPath refuses each AS path glibc's regcomp refuses once bgpd has replaced its _, and takes
-// the common ones it compiles.
+// CheckASPath refuses each AS path that glibc's regcomp refuses after bgpd has replaced its _, and
+// accepts the common ones that it compiles.
 func TestCheckASPath(t *testing.T) {
 	for _, r := range []string{"^65001_", "_64512$", "^(64512|64513)_.*$", "^1{1,2}?$", "^$", ".*", "_6451(2|3)_", "(|1)", "1|", "}", "_*", "1{0}", "1{2,}", "1{1,2}{3}", "_^"} {
 		if err := CheckASPath(r); err != nil {

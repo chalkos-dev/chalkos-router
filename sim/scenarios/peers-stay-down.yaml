@@ -1,7 +1,7 @@
-# r1's sessions stay down after its reboot, as with a dead upstream: its boot is healthy all the
-# same, so it keeps the new image and is not rolled back. Its ready gate outlasts the ready
-# phase's 5m and pauses the run there, holding r1, with the routing hook's answer, until
-# --max-pause stops it Paused before r2's turn.
+# r1's sessions stay down after its reboot, for example because the upstream is dead. Its boot still
+# counts as healthy, so it keeps the new image and is not rolled back. Its ready gate takes longer
+# than the ready phase's 5m and pauses the run at r1 with the routing hook's answer. --max-pause
+# then ends the run as Paused before r2's turn.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: peers-stay-down

@@ -1,7 +1,7 @@
-# A router without BGP or a resolver that translates the well-known prefix for an IPv6-only LAN on
-# eth1, so that images without them render a NAT64 too. Its pool takes addresses of
-# 198.51.100.0/30, which the WAN's router routes to it, and its forward chain accepts the
-# translated traffic ahead of the policy from the LAN to the WAN.
+# NAT64 with the well-known prefix for an IPv6-only LAN on eth1. The router has no BGP and no
+# resolver, so this also tests NAT64 on images without them. The pool uses addresses of
+# 198.51.100.0/30, which the WAN's router routes to this one. The forward chain accepts the
+# translated traffic before the policy from the LAN to the WAN.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: FirewallZone
 metadata: {name: wan}

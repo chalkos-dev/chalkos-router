@@ -11,16 +11,16 @@ import (
 	"strings"
 )
 
-// RoutesCommand is the vtysh command of the paths of a family, ipv4 or ipv6, of the VRF of the
-// name, or of the default VRF for an empty one. With a valid prefix, it asks for the paths within
-// it alone, so a router with a full table answers a narrow request at once:
+// RoutesCommand returns the vtysh command that shows the paths of a family, ipv4 or ipv6, in the
+// VRF with the given name, or in the default VRF if the name is empty. With a valid prefix, it only
+// asks for the paths within it, so that a router with a full table answers quickly:
 //
 //	show bgp [vrf <name>] <family> unicast detail json
 //	show bgp [vrf <name>] <family> unicast <prefix> longer-prefixes json detail
 //
-// Both print the same paths. The first lists each prefix's paths, as FRR takes detail for
-// detail-routes there; with json detail, the second prints each prefix as an object holding its
-// paths in paths.
+// Both print the same paths. The first prints each prefix as a list of its paths, because FRR reads
+// detail as detail-routes there. The second has json detail and prints each prefix as an object
+// with its paths in the field paths.
 func RoutesCommand(vrf, family string, prefix netip.Prefix) string {
 	command := "show bgp "
 	if vrf != "" {
@@ -33,11 +33,11 @@ func RoutesCommand(vrf, family string, prefix netip.Prefix) string {
 	return command + "detail json"
 }
 
-// BGPRoute is a path BGP selected and installs for a prefix.
+// BGPRoute is a path that BGP selected and installs for a prefix.
 type BGPRoute struct {
 	Prefix string `json:"prefix"`
-	// ASPath is the path's ASes separated by spaces, and Peer the neighbour it came from; both
-	// empty for a route the router originates.
+	// ASPath has the path's AS numbers, separated by spaces. Peer is the neighbour that sent the
+	// path. Both are empty for a route that the router originates.
 	ASPath   string   `json:"asPath"`
 	Peer     string   `json:"peer"`
 	NextHops []string `json:"nextHops"`
@@ -45,18 +45,17 @@ type BGPRoute struct {
 	LocalPref   *uint32  `json:"localPref"`
 	MED         uint32   `json:"med"`
 	Communities []string `json:"communities"`
-	// Best is set for the best path; otherwise the path is one of the equal paths installed beside
-	// it.
+	// Best is set for the best path. The other paths are equal paths that are installed with it.
 	Best bool `json:"best"`
-	// ImportedFrom is the VRF whose instance the path came from, for a path the instance imports;
-	// empty for a path of its own peers or networks.
+	// ImportedFrom is the VRF from whose instance the path was imported. It is empty for a path
+	// from the instance's own peers or networks.
 	ImportedFrom string `json:"importedFrom"`
 }
 
-// path is a path as RoutesCommand's commands print it.
+// path is a path as printed by the commands from RoutesCommand.
 type path struct {
-	// ImportedFrom is set for a path the instance imports from another VRF's, whose name
-	// NHVRFName holds.
+	// ImportedFrom is set for a path that the instance imports from another VRF. NHVRFName is that
+	// VRF's name.
 	ImportedFrom string `json:"importedFrom"`
 	NHVRFName    string `json:"nhVrfName"`
 
@@ -67,9 +66,9 @@ type path struct {
 	LocalPref *uint32 `json:"locPrf"`
 	Valid     bool    `json:"valid"`
 	Multipath bool    `json:"multipath"`
-	// Local is set for a network or aggregate of the instance and for a path it imports from
-	// another VRF, and Sourced for a network, a route it redistributes and an imported path; FRR
-	// marks neither on a path a peer sent.
+	// Local is set for a network or aggregate of the instance and for a path imported from another
+	// VRF. Sourced is set for a network, a redistributed route and an imported path. FRR sets
+	// neither for a path from a peer.
 	Local   bool `json:"local"`
 	Sourced bool `json:"sourced"`
 	Best    *struct {
@@ -90,7 +89,8 @@ type path struct {
 	} `json:"largeCommunity"`
 }
 
-// prefixPaths are the paths of a prefix: a list, or an object that holds them in paths.
+// prefixPaths are the paths of a prefix. In JSON, they are a list or an object with the list in
+// paths.
 type prefixPaths []path
 
 func (ps *prefixPaths) UnmarshalJSON(data []byte) error {
@@ -105,9 +105,9 @@ func (ps *prefixPaths) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, (*[]path)(ps))
 }
 
-// ParseRoutes reads the paths RoutesCommand's commands print into the routes BGP selected: the
-// best path of each prefix and the equal paths installed beside it, by prefix. FRR prints a
-// warning and no routes without a BGP instance.
+// ParseRoutes reads the output of the commands from RoutesCommand and returns the routes that BGP
+// selected, sorted by prefix: the best path of each prefix and the equal paths installed with it.
+// Without a BGP instance, FRR prints a warning and no routes.
 func ParseRoutes(data []byte) ([]*BGPRoute, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, errors.New("bgpd did not answer")
@@ -128,9 +128,9 @@ func ParseRoutes(data []byte) ([]*BGPRoute, error) {
 			r := &BGPRoute{Prefix: prefix, MED: p.Metric, LocalPref: p.LocalPref, Best: best}
 			switch {
 			case p.ImportedFrom != "":
-				// FRR marks an imported path local; it keeps the AS path it had in its VRF, where
-				// the router's own networks have the path Local. A path that names no VRF of its
-				// next hop names the route distinguisher it came from.
+				// FRR marks an imported path as local. The path keeps the AS path from its VRF,
+				// where the router's own networks have the path Local. If it has no VRF name for
+				// its next hop, use the route distinguisher it came from.
 				r.ImportedFrom = cmp.Or(p.NHVRFName, p.ImportedFrom)
 				if p.ASPath.String != "Local" {
 					r.ASPath = p.ASPath.String
@@ -157,7 +157,7 @@ func ParseRoutes(data []byte) ([]*BGPRoute, error) {
 		if c := comparePrefixes(a.Prefix, b.Prefix); c != 0 {
 			return c
 		}
-		// The best path first.
+		// Sort the best path first.
 		switch {
 		case a.Best && !b.Best:
 			return -1
@@ -169,8 +169,7 @@ func ParseRoutes(data []byte) ([]*BGPRoute, error) {
 	return routes, nil
 }
 
-// comparePrefixes orders address ranges by family, address and length, and other strings after
-// them.
+// comparePrefixes sorts address ranges by family, address and length, and other strings after them.
 func comparePrefixes(a, b string) int {
 	pa, errA := netip.ParsePrefix(a)
 	pb, errB := netip.ParsePrefix(b)

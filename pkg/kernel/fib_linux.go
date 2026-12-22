@@ -10,12 +10,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// KernelRoutes lists the routes the filter keeps, by table, family and destination, at most limit
-// of them, or all with a limit of 0. It asks the kernel for the filter's families alone and drops
-// the routes the filter does not keep as it reads them.
-// zebra installs routes with nexthop objects, whose next hops the kernel adds to the dump while
-// net.ipv4.nexthop_compat_mode is 1, its default; RTA_NH_ID is not resolved here. A dump the kernel
-// interrupts because the routes changed is listed as it came.
+// KernelRoutes lists the routes that match the filter, sorted by table, family and destination. It
+// returns at most limit routes, or all with a limit of 0. It only asks the kernel for the filter's
+// families and drops other routes while reading.
+//
+// zebra installs routes with nexthop objects. The kernel adds their next hops to the dump while
+// net.ipv4.nexthop_compat_mode is 1, the default. RTA_NH_ID is not resolved here. If the kernel
+// interrupts a dump because the routes changed, the routes received so far are returned.
 func KernelRoutes(f Filter, limit int) ([]*KernelRoute, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -54,10 +55,11 @@ func KernelRoutes(f Filter, limit int) ([]*KernelRoute, error) {
 	return routes, nil
 }
 
-// kernelRoute converts a route of netlink, naming interfaces by index.
+// kernelRoute converts a route from netlink. names has the interfaces' names by index.
 func kernelRoute(r netlink.Route, names map[int]string) (*KernelRoute, error) {
 	k := &KernelRoute{Table: uint32(r.Table), Metric: uint32(r.Priority), Protocol: protocolName(uint8(r.Protocol)), Type: typeName(uint8(r.Type))}
-	// netlink sets Dst on every route, default routes included; guard against that changing.
+	// netlink sets Dst on every route, including default routes. This check is in case that
+	// changes.
 	if r.Dst == nil {
 		return nil, errors.New("list the node's routes: a route without a destination")
 	}
@@ -65,7 +67,7 @@ func kernelRoute(r netlink.Route, names map[int]string) (*KernelRoute, error) {
 	if !ok {
 		return nil, fmt.Errorf("list the node's routes: a route to %v", r.Dst)
 	}
-	// netlink gives a default route of IPv4 the 16 bytes of net.IPv4zero.
+	// For an IPv4 default route, netlink returns the 16 bytes of net.IPv4zero.
 	if r.Family == netlink.FAMILY_V4 {
 		dst = dst.Unmap()
 	}
@@ -84,8 +86,8 @@ func kernelRoute(r netlink.Route, names map[int]string) (*KernelRoute, error) {
 	return k, nil
 }
 
-// gateway is a next hop's gateway, of the route's family or of another one (RTA_VIA), as for an
-// IPv4 route over an IPv6 next hop; empty for a route on the link alone.
+// gateway returns a next hop's gateway. It can be of another family than the route (RTA_VIA), for
+// example for an IPv4 route over an IPv6 next hop. It is empty for a route without a gateway.
 func gateway(gw net.IP, via netlink.Destination) string {
 	if v, ok := via.(*netlink.Via); ok {
 		gw = v.Addr

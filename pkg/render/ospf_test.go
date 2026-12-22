@@ -11,14 +11,15 @@ import (
 	frrrender "github.com/chalkos-dev/chalkos-router/pkg/frr/render"
 )
 
-// ospfSpec is an OSPF document's spec of router ID 192.0.2.1, its defaults written out but the
-// families and interfaces given.
+// ospfSpec returns an OSPF document's spec with the router ID 192.0.2.1, the given families and
+// interfaces and explicit defaults for the other fields.
 func ospfSpec(vrf, families, interfaces string) string {
 	return `{"vrf": "` + vrf + `", "routerID": "192.0.2.1", "families": {` + families + `}, "maximumPaths": 64,
 		"bfd": {"receiveMs": 300, "transmitMs": 300, "multiplier": 3}, "interfaces": [` + interfaces + `]}`
 }
 
-// ospfInterface is an interface's entry with the defaults written out and the fields given.
+// ospfInterface returns an interface's entry with the given fields and explicit defaults for the
+// others.
 func ospfInterface(fields string) string {
 	return `{"area": "0.0.0.0", "cost": null, "passive": false, "pointToPoint": false, "bfd": false, "authentication": null, ` + fields + `}`
 }
@@ -37,10 +38,9 @@ func renderInput(t *testing.T, in derive.Input) (string, error) {
 	return string(b), nil
 }
 
-// Without BGP, frr.conf holds the PrefixList and RoutingPolicy of a redistribution, the
-// interfaces' settings in each family, the instance of each family with its paths, its
-// redistribution and its default route, and the BFD profile of its timers. A key is the
-// placeholder of the Secret's credential.
+// Without BGP, frr.conf has the PrefixList and RoutingPolicy of a redistribution, the interfaces'
+// settings for each family, each family's instance with its paths, redistribution and default
+// route, and the BFD profile with its timers. A key is the placeholder of the Secret's credential.
 func TestFRROSPF(t *testing.T) {
 	core := ospfInterface(`"name": "eth1", "cost": 10, "pointToPoint": true, "bfd": true, "authentication": {"secretRef": {"name": "ospf", "key": "core"}}`)
 	lan := ospfInterface(`"name": "lan0", "area": "0.0.0.1", "passive": true`)
@@ -78,8 +78,8 @@ func TestFRROSPF(t *testing.T) {
 	}
 }
 
-// vrfInput is a router of the VRF tenant on swp1 and swp2, both of which Network documents name,
-// besides the default VRF's link eth1, with the OSPF documents given by name.
+// vrfInput returns the input of a router with the given OSPF documents by name. Its VRF tenant has
+// the links swp1 and swp2, and the default VRF has eth1. Each has a Network document.
 func vrfInput(t *testing.T, ospf map[string]string) derive.Input {
 	docs := map[string][]any{
 		"VRF": {routerDoc(t, "VRF", "tenant", `{"table": 100, "interfaces": ["swp1", "swp2"]}`)},
@@ -97,8 +97,8 @@ func vrfInput(t *testing.T, ospf map[string]string) derive.Input {
 	return inputOf(t, docs)
 }
 
-// Each VRF's instance runs on its own links: a glob stands for the links of its VRF that the
-// Network documents name, and the default VRF's instance comes first.
+// Each VRF's instance runs on its own links. A glob covers the links of its VRF that have a Network
+// document. The default VRF's instance comes first.
 func TestFRROSPFVRF(t *testing.T) {
 	got, err := renderInput(t, vrfInput(t, map[string]string{
 		"default": ospfSpec("default", `"ipv4": {"redistribute": []}`, ospfInterface(`"name": "eth*"`)),
@@ -116,8 +116,8 @@ func TestFRROSPFVRF(t *testing.T) {
 	}
 }
 
-// The renderer refuses an interface that is no link of the instance's VRF, a link two entries
-// match, and guards what frr.conf writes unquoted.
+// The renderer refuses an interface that is not a link of the instance's VRF and a link that two
+// entries match. Invalid values that frr.conf would contain unquoted are internal errors.
 func TestFRROSPFRefusals(t *testing.T) {
 	v4 := `"ipv4": {"redistribute": []}`
 	inVRF := func(name, iface string) derive.Input {
@@ -157,8 +157,8 @@ func TestFRROSPFRefusals(t *testing.T) {
 	}
 }
 
-// OSPF's packets pass on the interfaces that are not passive, BFD's on those with bfd, in the
-// instance's VRF and the families it carries.
+// OSPF's packets are accepted on the interfaces that are not passive, and BFD's on those with bfd,
+// in the instance's VRF and for its families.
 func TestOSPFOpenings(t *testing.T) {
 	tenant := "tenant"
 	v6 := derive.OSPFSpec{VRF: &tenant, Interfaces: []derive.OSPFInterface{{Name: "swp*", BFD: true}, {Name: "lan0", Passive: true, BFD: true}}}

@@ -1,11 +1,14 @@
-# A fabric edge: the node API from the WAN, SSH from an office's set, forwarding from the fabric
-# to the WAN, masquerade out of the WAN and a web server behind a destination NAT. It peers
-# unnumbered with the fabric's leaves on eth1 and eth2, with BFD and a password, sends them a
-# default route while the WAN's router advertises one, and takes IPv4 routes from a transit peer
-# on the WAN. Its NAT64 translates the well-known prefix, which it announces, from addresses of
-# the 192.0.2.0/24 it announces too, and its resolver answers the fabric with DNS64. Its WireGuard
-# wg0 takes a laptop as a peer, with a preshared key, and dials an office whose network it routes
-# through the tunnel.
+# A fabric edge with a firewall, BGP, NAT64, a resolver and WireGuard:
+#
+# - The firewall accepts the node API from the WAN and SSH from an office's address set. It forwards
+#   from the fabric to the WAN with masquerading, and a destination NAT publishes a web server.
+# - BGP peers unnumbered with the fabric's leaves on eth1 and eth2, with BFD and a password. They
+#   get a default route while the WAN's router advertises one. A transit peer on the WAN sends IPv4
+#   routes.
+# - NAT64 translates the well-known prefix from addresses of 192.0.2.0/24. BGP announces both.
+# - The resolver answers the fabric with DNS64.
+# - WireGuard's wg0 has two peers: a laptop with a preshared key, and an office that the router dials
+#   and whose network it routes through the tunnel.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}
@@ -230,7 +233,7 @@ spec:
   endpoint: "office.example.org:51820"
   persistentKeepalive: 25
 ---
-# Keys for the example alone, which wg genkey and wg genpsk printed; never use them.
+# Example keys, printed by wg genkey and wg genpsk. Never use them.
 apiVersion: chalkos.dev/v1alpha1
 kind: Secret
 metadata: {name: wireguard}

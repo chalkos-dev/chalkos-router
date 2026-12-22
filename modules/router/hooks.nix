@@ -1,13 +1,19 @@
-# The router's hooks and its part of the orchestration descriptor: the facts the orchestration
-# reads, the router's section of chalkctl status and the console, its routes as the operation
-# chalkctl router routes, whether its BGP sessions are up, whether it carries the routes while
-# another router reboots, and the graceful shutdown of its sessions around its own reboot, which
-# orchestration.nix runs. chalkos-router-hooks reads FRR through vtysh, as a member of frrvty, the
-# group of FRR's sockets, the kernel through netlink and networkd's LLDP neighbours through
-# networkctl, whose varlink socket admits every user. bgp-shutdown and bgp-restore write the
-# marker of the shutdown in /run/router and the VRRP hold in /var/lib/router, which
-# chalkos-router-frr fill reads, and reload frr.service. release-hold ends the hold as bgp-restore
-# does, for an operator whose run was abandoned: chalkctl router release-hold --node r1.
+# The router's hooks, and its part of the orchestration descriptor (orchestration.nix):
+#
+# - the facts that the orchestration reads, such as whether the BGP sessions are up and whether the
+#   router can carry the routes while another one reboots
+# - the router's section in chalkctl status and on the console
+# - the graceful shutdown of its sessions around its own reboot
+# - the operation chalkctl router routes, which lists its routes
+# - the operation chalkctl router release-hold, for an operator whose run was abandoned. It ends the
+#   hold like bgp-restore does.
+#
+# chalkos-router-hooks reads FRR through vtysh as a member of frrvty, the group of FRR's sockets. It
+# reads the kernel through netlink, and networkd's LLDP neighbours through networkctl, whose varlink
+# socket is open to every user.
+#
+# bgp-shutdown and bgp-restore write the marker of the shutdown in /run/router and the VRRP hold in
+# /var/lib/router, then reload frr.service. chalkos-router-frr fill reads both files.
 {
   chalkosLib,
   config,
@@ -18,18 +24,17 @@
 let
   chalkos-router-hooks = pkgs.callPackage ../../nix/packages/chalkos-router-hooks.nix { };
   frr = config.chalkos.router.frr.enable;
-  # The status reports Jool's instances; TAYGA's units report themselves.
+  # The status only reports Jool's instances. TAYGA runs as units, which report themselves.
   nat64 = config.chalkos.router.nat64.enable && config.chalkos.router.nat64.backend == "jool";
   joolDir = config.chalkos.outputs.jool.dir;
   dhcp = config.chalkos.router.dhcp.enable;
   keaDir = config.chalkos.outputs.kea.dir;
   relay = config.chalkos.router.dhcpRelay.enable;
   relayDir = config.chalkos.outputs.dhcp-relay.dir;
-  # The outputs' directories the status reads, below the hidden /run/chalkos.
+  # Directories the status reads. They are below /run/chalkos, which is otherwise hidden from it.
   outputs = lib.optional nat64 joolDir ++ lib.optional dhcp keaDir ++ lib.optional relay relayDir;
   marker = "/run/router/bgp-shutdown";
-  # The file that keeps the virtual routers shut down through the reboot, on /var, which the reboot
-  # keeps.
+  # Keeps the virtual routers shut down through a reboot, so it is on /var.
   vrrpHold = config.chalkos.router.frr.vrrpHold;
   program = [
     (lib.getExe chalkos-router-hooks)
@@ -66,7 +71,7 @@ let
     "-relay-dir"
     relayDir
   ];
-  # Netlink for the kernel's routes, and FRR's sockets on an image that runs FRR.
+  # Netlink is for the kernel's routes. An image that runs FRR also needs FRR's sockets.
   sandbox =
     chalkosLib.sandbox.hardened
     // {
@@ -80,12 +85,18 @@ let
     inherit program sandbox;
     role = "reader";
   };
-  # The status asks Jool about each NAT64 instance in the instance's network namespace, which
-  # nsenter enters: setns takes CAP_SYS_ADMIN and a namespace of that type, and Jool's statistics
-  # CAP_NET_ADMIN. The output jool's files, below the hidden /run/chalkos, tell the instances; the
-  # path may be missing, as in maintenance mode. It asks each DHCP server of the output kea's
-  # configs for its leases on its control socket in /run/kea, which admits the group kea, and
-  # systemd for the state of each DHCP relay of the output dhcp-relay's configs.
+  # The status hook needs more access than the others:
+  #
+  # - It asks Jool about each NAT64 instance inside the instance's network namespace. Entering the
+  #   namespace with nsenter takes CAP_SYS_ADMIN and access to network namespaces, and reading Jool's
+  #   statistics takes CAP_NET_ADMIN.
+  # - It asks each DHCP server for its leases on its control socket in /run/kea, which the group kea
+  #   can use.
+  # - It reads the directories of the outputs jool, kea and dhcp-relay to find the instances, the DHCP
+  #   servers and the DHCP relays. They are below /run/chalkos, which is otherwise hidden, and may be
+  #   missing, as in maintenance mode.
+  #
+  # It asks systemd for the state of each DHCP relay.
   status = chalkosLib.hook {
     inherit program;
     role = "reader";
@@ -106,8 +117,7 @@ let
       };
   };
   # The shutdown's hooks write the marker and the VRRP hold and ask systemd to reload frr.service,
-  # as root over its private socket; they take the operator role, as every write hook does by
-  # default.
+  # as root over its private socket. They require the operator role, the default for write hooks.
   writer = chalkosLib.hook {
     inherit program;
     sandbox = sandbox // {
@@ -134,13 +144,9 @@ in
   chalkos.orchestration = {
     status.hook = config.chalkos.hooks.status;
     commands.names = [ "router" ];
-    # chalkctl router routes --node r1: the kernel's routes of the main table, then the paths BGP
-    # selected and the routes OSPF gave zebra, each a table.
-    # chalkctl router release-hold --node r1: ends the hold of a run that was abandoned, which
-    # keeps the router's virtual routers shut down through every later reboot.
-    # chalkctl router release-hold --node r1: ends the hold of a run that was abandoned, which
-    # keeps the router's virtual routers shut down through every later reboot, once the router
-    # routes, or at once with --force.
+    # chalkctl router release-hold --node r1 ends the hold that an abandoned run left behind. The
+    # hold would otherwise keep the router's virtual routers shut down through every later reboot.
+    # It is refused until the router routes again, unless --force is set.
     operations.release-hold = chalkosLib.operation {
       help = "End a router's hold of an abandoned upgrade, so its virtual routers run again";
       args = {

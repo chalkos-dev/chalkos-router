@@ -1,8 +1,10 @@
-# Image tests of refusals from a JSON file of cases: base holds the documents of every case's
-# config, and cases, by name, the documents each case adds to it, replacing a document of the same
-# kind and name, and the refusals its config gets, as chalkos.tests takes them. A test is named
-# <prefix>-<case>, and each config holds its case alone, as the schemas stop at the first document
-# they refuse and the rules skip a config whose references or uniqueness fail.
+# Builds image tests of refused configs from a JSON file. base is a list of documents that every
+# case starts from. cases maps a name to the documents it adds and to the expected refusals, in the
+# format of chalkos.tests. An added document replaces one in base with the same kind and name.
+#
+# Each case is a separate test, <prefix>-<case>. Several cases in one config would hide each other:
+# the schemas stop at the first refused document, and the rules are skipped if a reference or
+# uniqueness check fails.
 { lib, pkgs }:
 prefix: file:
 let
@@ -13,7 +15,7 @@ let
     let
       kept = lib.filter (b: !lib.any (d: key d == key b) documents) base;
     in
-    # JSON is YAML, one document per line.
+    # JSON is valid YAML, so each document can be one line of JSON.
     pkgs.writeText "${prefix}-${name}.yaml" (
       lib.concatMapStringsSep "---\n" (d: builtins.toJSON d + "\n") (kept ++ documents)
     );

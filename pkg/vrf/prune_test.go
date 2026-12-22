@@ -13,7 +13,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// touch writes data to path, with its directory.
+// touch writes data to path and creates its directory if needed.
 func touch(t *testing.T, path, data string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -24,8 +24,8 @@ func touch(t *testing.T, path, data string) {
 	}
 }
 
-// The kind, name and table of a .netdev, with comments, spaces around keys and values, the last of
-// a key winning, and keys of other sections.
+// Reads the kind, name and table of a .netdev with comments, spaces around keys and values,
+// repeated keys, of which the last counts, and keys in other sections.
 func TestReadNetdev(t *testing.T) {
 	for _, c := range []struct {
 		unit string
@@ -48,10 +48,11 @@ func TestReadNetdev(t *testing.T) {
 	}
 }
 
-// Prune removes the VRFs no unit declares with their tables, after their unreachable
-// defaults, and the WireGuard devices and virtual routers' devices no unit declares, but no
-// other macvlan, and a device of another kind than the unit of its name declares; a unit of an
-// earlier directory, or one it masks, wins. A failed removal fails the run after the others.
+// Prune removes the VRFs that no unit declares with their tables, after their unreachable defaults,
+// and the WireGuard devices and virtual routers' devices that no unit declares. It also removes a
+// device of another kind than the unit with its name declares, but no other macvlans. A unit in an
+// earlier directory replaces or masks later ones. If a removal fails, the run continues with the
+// others and then fails.
 func TestPruneDevices(t *testing.T) {
 	r := &tooltest.Runner{}
 	etc, rendered := t.TempDir(), t.TempDir()
@@ -91,7 +92,7 @@ func TestPruneDevices(t *testing.T) {
 	r.Rules = append(r.Rules, tooltest.Rule{Prefix: "ip -6 route flush table 400 ", Err: errors.New("exit status 2")})
 	var stderr bytes.Buffer
 	var unshaped []string
-	// ifb-foreign is no Shaper's: it has no Shaper's CAKE.
+	// ifb-foreign has no Shaper's CAKE, so it does not belong to a Shaper.
 	unshape := func(device string) (bool, error) {
 		unshaped = append(unshaped, device)
 		if device == "ifb-stuck" {

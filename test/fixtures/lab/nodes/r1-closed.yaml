@@ -1,4 +1,5 @@
-# r1's zones with a policy between them, which closes forwarding, and none from the fabric.
+# r1's zones with a policy between them, which restricts forwarding. There is no policy from the
+# fabric.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: FirewallZone
 metadata: {name: uplink}

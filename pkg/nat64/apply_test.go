@@ -19,15 +19,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// fakeKernel is a fake kernel's links, IPv4 addresses and protocol-64 routes.
+// fakeKernel has the links, IPv4 addresses and protocol-64 routes of a fake kernel.
 type fakeKernel struct {
 	links  []kernel.Link
 	addrs  []kernel.Addr
 	routes map[int][]kernel.TableRoute
 }
 
-// nat64Node is the router flavor of a node whose kernel is k, with the output jool in a directory
-// of its own and the named namespaces in another.
+// nat64Node returns a Host with the kernel k and with temporary directories for the output jool and
+// for the named namespaces.
 func nat64Node(t *testing.T, k *fakeKernel) (*Host, *tooltest.Runner) {
 	t.Helper()
 	r := &tooltest.Runner{}
@@ -49,13 +49,13 @@ func nat64Node(t *testing.T, k *fakeKernel) (*Host, *tooltest.Runner) {
 		return k.routes[family], nil
 	}
 	p.NetnsDir = t.TempDir()
-	// Each namespace's peer is missing until a rule says otherwise, and has no addresses.
+	// A namespace's peer is missing until a rule says otherwise, and has no addresses.
 	r.Rules = append(r.Rules, tooltest.Rule{Prefix: "nsenter --net=" + p.NetnsDir + "/nat64-edge ip link show dev nat64", Err: errors.New("Device \"nat64\" does not exist.")})
 	return p, r
 }
 
-// edge renders the NAT64 edge of the default VRF, with prefix 64:ff9b::/96 and a pool of
-// 192.0.2.252/30, and returns its Jool file.
+// edge renders the NAT64 edge in the default VRF, with the prefix 64:ff9b::/96, and returns its
+// Jool file. veth is the content of its link's file.
 func edge(t *testing.T, p *Host, veth string) string {
 	t.Helper()
 	f := filepath.Join(p.Dir, "edge.json")
@@ -66,8 +66,8 @@ func edge(t *testing.T, p *Host, veth string) string {
 
 const edgeVeth = `{"table": 254, "vrf": null, "outer": "100.64.0.1/30", "inner": "100.64.0.2/30", "routes": ["192.0.2.252/30"]}`
 
-// A first run makes the namespace, link, instance and routes of a NAT64, and removes the routes,
-// links and namespaces of NAT64s that went.
+// A first run creates the namespace, link, instance and routes of a NAT64. It removes the routes,
+// links and namespaces of NAT64s that no longer exist.
 func TestNAT64(t *testing.T) {
 	k := &fakeKernel{
 		links: []kernel.Link{{Name: "eth0"}, {Name: "n64-old", Kind: "veth"}, {Name: "n64-dummy", Kind: "dummy"}},
@@ -118,8 +118,8 @@ func TestNAT64(t *testing.T) {
 	}
 }
 
-// A second run over a namespace and link that exist keeps both, sets the namespace's forwarding
-// off again and replaces the instance in place; a new pool6 removes the instance first.
+// A second run with an existing namespace and link keeps both, turns the namespace's forwarding off
+// again and replaces the instance in place. With a new pool6, it removes the instance first.
 func TestNAT64Again(t *testing.T) {
 	for name, c := range map[string]struct {
 		current string
@@ -158,8 +158,8 @@ func TestNAT64Again(t *testing.T) {
 	}
 }
 
-// A file jool or the link's form refuses, or a pool that holds an address of a router link,
-// changes nothing.
+// If jool or readLink refuses a file, or a pool contains an address of a router link, nothing is
+// changed.
 func TestNAT64Refused(t *testing.T) {
 	for name, c := range map[string]struct {
 		veth, jool, says string
@@ -191,8 +191,8 @@ func TestNAT64Refused(t *testing.T) {
 	}
 }
 
-// NAT64s of a VRF that lacks the table of their files wait 30 seconds once, fail and keep their
-// routes, while the other NAT64s run.
+// If a VRF does not have the table from the files, its NAT64s wait 30 seconds once, fail and keep
+// their routes. The other NAT64s still run.
 func TestNAT64VRFWithoutTable(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		k := &fakeKernel{
@@ -230,7 +230,7 @@ func TestNAT64VRFWithoutTable(t *testing.T) {
 	})
 }
 
-// A device of another kind of a NAT64 link's name fails the NAT64 and stays.
+// If another kind of device has the name of a NAT64's link, the NAT64 fails and the device stays.
 func TestNAT64DeviceOfAnotherKind(t *testing.T) {
 	p, r := nat64Node(t, &fakeKernel{links: []kernel.Link{{Name: "n64-edge", Kind: "dummy"}}})
 	edge(t, p, edgeVeth)
@@ -248,8 +248,8 @@ func TestNAT64DeviceOfAnotherKind(t *testing.T) {
 	}
 }
 
-// stop, and a missing output directory, remove every NAT64's routes, links and namespaces, and
-// a failed step does not stop the others.
+// With stop or a missing output directory, the routes, links and namespaces of every NAT64 are
+// removed. If a step fails, the others still run.
 func TestNAT64Stop(t *testing.T) {
 	for name, stop := range map[string]bool{"stop": true, "no output": false} {
 		t.Run(name, func(t *testing.T) {
@@ -285,7 +285,7 @@ func TestNAT64Stop(t *testing.T) {
 	}
 }
 
-// touch writes content to file, with its directory.
+// touch writes content to file and creates its directory if needed.
 func touch(t *testing.T, file, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {

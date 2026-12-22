@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// A virtual router's devices take the names vrrp4-<vrid> and vrrp6-<vrid> and the virtual MAC
-// addresses of their families, and the VRF of the link; a device that takes a VRF's or a
-// WireGuard's name, an address a WireGuard has and a NAT64's link are refused.
+// A virtual router's devices are named vrrp4-<vrid> and vrrp6-<vrid>. They have the virtual MAC
+// addresses of their address families and are in the VRF of the link. A device with the name of a
+// VRF or a WireGuard, an address that a WireGuard has, and a NAT64's link are refused.
 func TestVRRPRouters(t *testing.T) {
 	vrrp := `{"interface": "eth2", "vrid": 7, "priority": 100, "preempt": true, "advertisementIntervalMs": 1000, "addresses": ["192.0.2.1/24", "2001:db8::1/64"]}`
 	docs := wireGuardDocs(t, "default", nil, map[string][]any{"VRRP": {routerDoc(t, "VRRP", "lan", vrrp)}})
@@ -52,7 +52,7 @@ func TestVRRPRouters(t *testing.T) {
 	}
 }
 
-// IsVRRPDevice matches the device names of the VRIDs 1 to 255 alone.
+// IsVRRPDevice only matches the device names of the VRIDs 1 to 255.
 func TestIsVRRPDevice(t *testing.T) {
 	for name, want := range map[string]bool{
 		"vrrp4-1": true, "vrrp6-99": true, "vrrp4-199": true, "vrrp6-249": true, "vrrp4-255": true,

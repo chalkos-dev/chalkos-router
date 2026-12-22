@@ -11,16 +11,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// vrrpd's defaults of a virtual router, which FRR's running config leaves out.
+// These are vrrpd's defaults for a virtual router. FRR's running config leaves them out.
 const (
 	vrrpPriority = 100
 	vrrpInterval = 1000
 )
 
-// writeVRRP renders each virtual router on its link: VRRPv3, its priority, advertisement interval
-// and preemption where they are not vrrpd's defaults, and its addresses, as FRR's running config
-// shows them. vrrpd finds the addresses on the virtual router's devices, which router-networkd
-// creates.
+// writeVRRP renders each virtual router on its link in the format of FRR's running config: VRRPv3,
+// its addresses, and its priority, advertisement interval and preemption if they differ from
+// vrrpd's defaults. vrrpd finds the addresses on the virtual router's devices, which
+// router-networkd creates.
 func writeVRRP(b *strings.Builder, routers []derive.VRRPRouter) {
 	for _, r := range routers {
 		s := r.Spec
@@ -48,20 +48,29 @@ func writeVRRP(b *strings.Builder, routers []derive.VRRPRouter) {
 	}
 }
 
-// vrrpUnitPrefix starts the names of a virtual router's device's units, 00-<device>.
+// vrrpUnitPrefix starts the names of the units for a virtual router's device, 00-<device>.
 const vrrpUnitPrefix = "00-"
 
-// withVRRPUnits is docs with a .netdev and a .network 00-<device> per device of a virtual router,
-// and the devices as MACVLAN= of the Network that networkd picks for the virtual router's link. A
-// device is a macvlan of the family's virtual MAC address in bridge mode, so that a backup, whose
-// device vrrpd holds down, still receives the master's advertisements on the link. It keeps its
-// addresses while down and configures them without a carrier, as a backup's device starts without
-// one, and leaves the link's online state alone. IPv4's has no IPv6 link-local address, which
-// would be the same on every router of the link, IPv6's a random one, which vrrpd advertises from
-// and which may be no router's other one, and takes no router advertisements, which the other
-// routers' devices send. It refuses a link no Network picks, or one whose other [Match] keys may
-// not match it, a Network that derive.Model.CheckVRRPNetwork refuses, and a Network or NetDev
-// that clashes with a device's units or device, or that networkd may pick for a device first.
+// withVRRPUnits returns docs with a .netdev and a .network 00-<device> for each device of a virtual
+// router. The Network that networkd uses for the virtual router's link gets the devices as
+// MACVLAN=.
+//
+// A device is a macvlan in bridge mode with the family's virtual MAC address. A backup, whose
+// device vrrpd holds down, therefore still receives the master's advertisements on the link. The
+// device gets its addresses without a carrier, because a backup's device starts without one, and
+// keeps them while it is down. It does not affect the link's online state.
+//
+// The IPv4 device has no IPv6 link-local address, because it would be the same on every router of
+// the link. The IPv6 device has a random one, from which vrrpd sends advertisements and which must
+// differ from the other routers' addresses. It ignores router advertisements, because the other
+// routers' devices send them.
+//
+// withVRRPUnits refuses:
+//
+//   - a link that no Network matches, or whose Network's other [Match] keys may not match it,
+//   - a Network that derive.Model.CheckVRRPNetwork refuses,
+//   - a Network or NetDev that conflicts with a device's units or name, or that networkd may use for
+//     the device first.
 func withVRRPUnits(d derive.Model, byKind, docs map[string]any) (map[string]any, error) {
 	if len(d.VRRP) == 0 {
 		return docs, nil
@@ -77,7 +86,8 @@ func withVRRPUnits(d derive.Model, byKind, docs map[string]any) (map[string]any,
 	netdevs, _ := docs["NetDev"].([]any)
 	networks, _ := docs["Network"].([]any)
 	netdevs, networks = slices.Clone(netdevs), slices.Clone(networks)
-	// The devices of the Networks networkd picks for the links, by the Network's name.
+	// devices has the devices for each Network that networkd uses for a link, by the Network's
+	// name.
 	devices := map[string][]string{}
 	var own []derive.Unit
 	for _, r := range routers {
@@ -155,7 +165,7 @@ func withVRRPUnits(d derive.Model, byKind, docs map[string]any) (map[string]any,
 	return out, nil
 }
 
-// namesOnly reports whether the unit's Name= names the link alone, by its name.
+// namesOnly reports whether the unit's Name= only matches the link, by its name.
 func namesOnly(u derive.Unit, link string) bool {
 	p := u.Match.Positives()
 	return len(p) == 1 && p[0].Glob == link

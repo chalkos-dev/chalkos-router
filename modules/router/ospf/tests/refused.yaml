@@ -1,4 +1,4 @@
-# OSPF on a link of a VRF other than its instance's.
+# OSPF on a link that is in another VRF than its instance.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

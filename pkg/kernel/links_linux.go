@@ -16,18 +16,19 @@ import (
 // Link is a network device of the node's network namespace.
 type Link struct {
 	Name string
-	// Kind is the device's rtnetlink kind, such as veth, vrf or wireguard; empty for a device of
-	// none, such as a physical port.
+	// Kind is the device's rtnetlink kind, such as veth, vrf or wireguard. It is empty for a device
+	// without a kind, such as a physical port.
 	Kind string
-	// Table is a VRF's routing table, 0 for other kinds.
+	// Table is a VRF's routing table. It is 0 for other kinds.
 	Table uint32
-	// VRF is the VRF device the device is a link of; empty for a link of the default VRF.
+	// VRF is the VRF device that the device belongs to. It is empty for a link in the default VRF.
 	VRF string
 }
 
-// Links lists the network devices of the node's network namespace. A dump the kernel interrupts
-// because the devices changed may lack devices, so Links dumps again, and fails once dumpTries
-// dumps were interrupted: its callers remove devices they do not find and check the VRFs they do.
+// Links lists the network devices of the node's network namespace. If the kernel interrupts a dump
+// because the devices changed, the dump may be incomplete, so Links tries again. It fails after
+// dumpTries interrupted dumps, because its callers remove devices that are not in the list and
+// check the VRFs of those that are.
 func Links() ([]Link, error) {
 	links, err := completeDump(netlink.LinkList)
 	if err != nil {
@@ -36,7 +37,7 @@ func Links() ([]Link, error) {
 	return fromNetlink(links)
 }
 
-// completeDump calls dump until the kernel does not interrupt it, dumpTries times at most.
+// completeDump calls dump until the kernel does not interrupt it, at most dumpTries times.
 func completeDump[T any](dump func() ([]T, error)) ([]T, error) {
 	for range dumpTries {
 		out, err := dump()
@@ -47,8 +48,8 @@ func completeDump[T any](dump func() ([]T, error)) ([]T, error) {
 	return nil, fmt.Errorf("the kernel interrupted %d dumps", dumpTries)
 }
 
-// fromNetlink converts netlink's devices, which name their masters by index; a master the devices
-// lack is an error.
+// fromNetlink converts devices from netlink, which refers to their masters by index. A master that
+// is not in links is an error.
 func fromNetlink(links []netlink.Link) ([]Link, error) {
 	byIndex := map[int]netlink.Link{}
 	for _, l := range links {
@@ -70,7 +71,7 @@ func fromNetlink(links []netlink.Link) ([]Link, error) {
 		case *netlink.Vrf:
 			k.Table = v.Table
 		case *netlink.Device:
-			// netlink's type of a device without a kind.
+			// netlink returns this type for a device without a kind.
 			k.Kind = ""
 		}
 		out = append(out, k)
@@ -86,8 +87,8 @@ type Addr struct {
 	Prefix netip.Prefix
 }
 
-// IPv4Addrs lists the IPv4 addresses of the device link, or of every device of the node's network
-// namespace when link is empty, in the kernel's order.
+// IPv4Addrs lists the IPv4 addresses of the device link in the kernel's order. If link is empty, it
+// lists those of all devices of the node's network namespace.
 func IPv4Addrs(link string) ([]Addr, error) {
 	var dev netlink.Link
 	if link != "" {
@@ -120,8 +121,8 @@ func IPv4Addrs(link string) ([]Addr, error) {
 	return out, nil
 }
 
-// HeldAddrs lists the addresses of the node's network namespace that the kernel takes as a
-// route's source, by the VRF of their devices, "" for the default one.
+// HeldAddrs lists the addresses of the node's network namespace that the kernel accepts as a
+// route's source, by the VRF of their devices, with "" for the default one.
 func HeldAddrs() (map[string][]netip.Addr, error) {
 	links, err := completeDump(netlink.LinkList)
 	if err != nil {
@@ -134,9 +135,10 @@ func HeldAddrs() (map[string][]netip.Addr, error) {
 	return held(links, addrs)
 }
 
-// held are addrs by the VRF of their devices among links, a VRF device's own for its addresses,
-// but the tentative ones and those whose duplicate address detection failed, which the kernel
-// refuses as a route's source, and those of a device the links lack, which a later call finds.
+// held returns addrs by the VRF of their devices in links. The addresses of a VRF device belong to
+// that VRF. Tentative addresses and those whose duplicate address detection failed are left out,
+// because the kernel refuses them as a route's source. Addresses of a device that is not in links
+// are left out too; a later call finds them.
 func held(links []netlink.Link, addrs []netlink.Addr) (map[string][]netip.Addr, error) {
 	devices, err := fromNetlink(links)
 	if err != nil {
@@ -168,8 +170,8 @@ type TableRoute struct {
 	Destination netip.Prefix
 }
 
-// ProtocolRoutes lists the routes of protocol proto of family, netlink.FAMILY_V4 or FAMILY_V6, in
-// every table.
+// ProtocolRoutes lists the routes with the protocol proto in all tables. family is
+// netlink.FAMILY_V4 or FAMILY_V6.
 func ProtocolRoutes(family, proto int) ([]TableRoute, error) {
 	var out []TableRoute
 	var convErr error
@@ -201,9 +203,9 @@ func ProtocolRoutes(family, proto int) ([]TableRoute, error) {
 	return out, convErr
 }
 
-// LinkChanges sends the name of each network device of the node's network namespace that the
-// kernel announces anew, as on a change of its state, until ctx ends; the channel closes then, or
-// when the kernel's socket fails, whose error goes to onError first.
+// LinkChanges sends the name of a network device of the node's network namespace whenever the
+// kernel announces it, for example because its state changed. The channel closes when ctx ends or
+// the kernel's socket fails. In the second case, onError gets the error first.
 func LinkChanges(ctx context.Context, onError func(error)) (<-chan string, error) {
 	updates := make(chan netlink.LinkUpdate)
 	if err := netlink.LinkSubscribeWithOptions(updates, ctx.Done(), netlink.LinkSubscribeOptions{
@@ -225,9 +227,9 @@ func LinkChanges(ctx context.Context, onError func(error)) (<-chan string, error
 	return names, nil
 }
 
-// LinkEvents announces the network devices the kernel adds, changes and removes, from the time it
-// subscribed, until ctx ends, and returns the indexes of the devices it listed after it subscribed;
-// a device added in between is among both. It reports the errors of the subscription to onError.
+// LinkEvents announces the network devices that the kernel adds, changes and removes, until ctx
+// ends. It also returns the indexes of the devices that exist after it subscribed. A device added
+// in between can be in both. Errors of the subscription go to onError.
 func LinkEvents(ctx context.Context, onError func(error)) (<-chan links.Event, map[int]bool, error) {
 	updates := make(chan netlink.LinkUpdate)
 	if err := netlink.LinkSubscribeWithOptions(updates, ctx.Done(), netlink.LinkSubscribeOptions{

@@ -1,5 +1,5 @@
-# The time server listens on an address that a Network gives a link of VRF guest alone, but chrony
-# runs in the default VRF, so it never receives its queries.
+# The time server listens on an address that only a link of the VRF guest has. chrony runs in the
+# default VRF, so it would never receive the queries.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 10-lan}

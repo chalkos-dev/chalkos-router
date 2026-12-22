@@ -1,10 +1,10 @@
-# OSPF on router images that run FRR: an OSPF instance per VRF, whose interfaces run OSPFv2 for IPv4
-# and OSPFv3 for IPv6, which the output frr renders into FRR's config (default.nix). Its
-# redistributions name the RoutingPolicy documents of the BGP kinds.
+# The OSPF kind: an OSPF instance per VRF, whose interfaces run OSPFv2 for IPv4 and OSPFv3 for IPv6.
+# The output frr renders it into FRR's config (default.nix). Redistributions use the RoutingPolicy
+# documents of the BGP kinds.
 #
-# CEL's cost limit (docs/reference/extension-runtime.md) allows two nested loops over a config's
-# lists, so the rules over the families' redistributions sit on spec.families, written out per
-# family, and loop over a redistribution's policy's terms alone.
+# CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a
+# config's lists. The rules over redistributions are therefore on spec.families and written out per
+# family, so that only a policy's terms need a loop.
 {
   chalkosLib,
   lib,
@@ -21,21 +21,22 @@ let
     policyOfFamily
     vrfRef
     ;
-  # Whether the delivered OSPF documents keep the router ID of the running document of their VRF,
-  # whatever its name, and the first VRF whose router ID changes.
+  # Whether the delivered document n keeps the router ID of the running document o, if both are for
+  # the same VRF. The documents' names do not matter.
   keepsRouterID =
     n: o:
     "documents[${n}].spec.vrf != oldDocuments[${o}].spec.vrf || documents[${n}].spec.routerID == oldDocuments[${o}].spec.routerID";
-  # Whether the RoutingPolicy p sets and matches what ospfd and ospf6d read of a route-map alone: a
-  # PrefixList and the metric, which `med` sets from 1 to 16777214. They know no match of
-  # communities or AS paths, so a term that named one would match every route; ospfd ignores a
-  # metric of 0, and a larger one than 16777214 is out of reach.
+  # Whether the RoutingPolicy p only uses what ospfd and ospf6d understand in a route-map: a
+  # PrefixList and the metric, set by `med` from 1 to 16777214. They do not know matches on
+  # communities or AS paths, so such a term would match every route. ospfd ignores a metric of 0,
+  # and a metric above 16777214 means unreachable.
   ospfPolicy =
     p:
     ''document("RoutingPolicy", ${p}).spec.terms.all(t, t.match.communityList == null && t.match.asPath == null && t["then"].localPref == null && size(t["then"].addCommunities) == 0 && size(t["then"].removeCommunities) == 0 && t["then"].prepend == null && (t["then"].med == null || t["then"].med >= 1 && t["then"].med <= 16777214))'';
-  # Whether each redistribution's policy of the families, self, passes ok, a function of the policy
-  # and the family as a CEL string, and the first that fails as [policy, family]. Written out per
-  # family, as a loop over them would cost a loop more.
+  # eachRedistribution: whether every redistribution policy in the families, self, passes ok, a
+  # function of the policy and the family as a CEL string. firstRedistribution: the first that
+  # fails, as [policy, family]. Both are written out per family, because a loop would add to the CEL
+  # cost.
   eachRedistribution =
     ok:
     lib.concatMapStringsSep " && " (
@@ -54,7 +55,7 @@ let
     "ipv4"
     "ipv6"
   ];
-  # What OSPF does in one address family besides the interfaces' prefixes.
+  # What OSPF announces in one address family besides the interfaces' prefixes.
   ospfFamily = types.submodule {
     options = {
       redistribute = chalkosLib.mkOption {

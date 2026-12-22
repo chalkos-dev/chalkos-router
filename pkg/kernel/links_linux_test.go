@@ -11,9 +11,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// A device's VRF is its master's name while the master is a VRF device; a device without a master
-// or with another kind of master is of the default VRF, and one whose master the devices lack is an
-// error rather than a device of the default VRF.
+// A device's VRF is the name of its master if the master is a VRF device. A device without a master
+// or with another kind of master is in the default VRF. If the master is missing from the list,
+// that is an error, and the device is not treated as one in the default VRF.
 func TestFromNetlink(t *testing.T) {
 	attrs := func(index int, name string, master int) netlink.LinkAttrs {
 		return netlink.LinkAttrs{Index: index, Name: name, MasterIndex: master}
@@ -37,8 +37,8 @@ func TestFromNetlink(t *testing.T) {
 	}
 }
 
-// A dump the kernel interrupts, which may lack devices, is dumped again, and only dumpTries
-// interrupted dumps fail; another error fails at once.
+// A dump that the kernel interrupts may be incomplete, so it is repeated. After dumpTries
+// interrupted dumps it fails. Other errors fail at once.
 func TestCompleteDump(t *testing.T) {
 	interrupted := 0
 	dump := func(n int) func() ([]string, error) {
@@ -63,9 +63,10 @@ func TestCompleteDump(t *testing.T) {
 	}
 }
 
-// An address the kernel takes as a route's source is held, by the VRF of its device, "" for the
-// default one and a VRF device's own for its addresses; a tentative one, one whose duplicate
-// address detection failed and one of a device the links lack are not.
+// held returns the addresses that the kernel accepts as a route's source, by the VRF of their
+// device, with "" for the default one. The addresses of a VRF device belong to that VRF. Tentative
+// addresses, those whose duplicate address detection failed and those of an unknown device are left
+// out.
 func TestHeld(t *testing.T) {
 	addr := func(s string, link, flags int) netlink.Addr {
 		a := netip.MustParseAddr(s)
@@ -82,7 +83,7 @@ func TestHeld(t *testing.T) {
 		addr("2001:db8::11", 2, unix.IFA_F_TENTATIVE),
 		addr("2001:db8::12", 2, unix.IFA_F_DADFAILED|unix.IFA_F_TENTATIVE),
 		addr("198.51.100.1", 5, 0),
-		// A device after the link dump, which a later call finds.
+		// The device was added after the links were listed. A later call finds it.
 		addr("203.0.113.1", 9, 0),
 	})
 	want := map[string][]netip.Addr{"": {netip.MustParseAddr("192.0.2.10")}, "tenant": {netip.MustParseAddr("2001:db8::10"), netip.MustParseAddr("198.51.100.1")}}

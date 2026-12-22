@@ -1,5 +1,5 @@
-# pair.yaml with r1's firewall closed to r2: a policy from the uplink to the fabric closes
-# forwarding, and none accepts what comes from the fabric.
+# pair.yaml with r1's firewall closed to r2. A policy from the uplink to the fabric restricts
+# forwarding, and no policy accepts traffic from the fabric.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: routers}

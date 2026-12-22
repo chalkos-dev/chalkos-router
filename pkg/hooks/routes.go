@@ -12,31 +12,31 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
-// RoutesArgs are what routes lists: the kernel's routes, BGP's selected paths or OSPF's routes,
-// within a prefix, and for the kernel's of a protocol and a table.
+// RoutesArgs select what routes lists: the kernel's routes, BGP's selected paths or OSPF's routes,
+// optionally within a prefix. The kernel's routes can also be filtered by protocol and table.
 type RoutesArgs struct {
-	// Source is kernel, for the kernel's routing tables, bgp, for the paths BGP selected, or ospf,
-	// for the routes OSPF gave zebra.
+	// Source is kernel for the kernel's routing tables, bgp for the paths that BGP selected, or
+	// ospf for the routes that OSPF gave zebra.
 	Source string `json:"source"`
-	// Prefix keeps the routes within it; empty keeps all.
+	// Prefix limits the list to the routes within it. If empty, all are listed.
 	Prefix string `json:"prefix"`
-	// Protocol keeps the kernel's routes of the protocol, such as kernel, static, ra, dhcp or bgp;
-	// empty keeps all.
+	// Protocol limits the kernel's routes to a protocol, such as kernel, static, ra, dhcp or bgp.
+	// If empty, all are listed.
 	Protocol string `json:"protocol"`
-	// Table is main, local, default, all or a table's number; empty for main.
+	// Table is main, local, default, all or a table's number. Empty means main.
 	Table string `json:"table"`
 }
 
-// RoutesFacts are the routes, a row each, as an operation's table prints them.
+// RoutesFacts has a row for each route, as printed in an operation's table.
 type RoutesFacts struct {
 	Routes []map[string]string `json:"routes"`
 }
 
-// routesLimit bounds the routes one call lists.
+// routesLimit is the maximum number of routes that one call lists.
 const routesLimit = 10000
 
-// Routes lists the kernel's routes, BGP's selected paths or OSPF's routes that args keep, at most
-// routesLimit of them; the message says when it cut the list.
+// Routes lists the routes of the kernel, BGP's selected paths or OSPF's routes that match args, at
+// most routesLimit of them. If there are more, the message says so.
 func (h *Hooks) Routes(ctx context.Context, _ hook.Call, a RoutesArgs) hook.Result[RoutesFacts] {
 	f, err := kernel.NewFilter(a.Prefix, a.Protocol, a.Table)
 	if err != nil {
@@ -115,8 +115,8 @@ func (h *Hooks) Routes(ctx context.Context, _ hook.Call, a RoutesArgs) hook.Resu
 	return hook.OK(out, "%d routes", len(out.Routes))
 }
 
-// bgpRoutes are BGP's selected paths of the default VRF within the filter's prefix, of each
-// family the filter keeps.
+// bgpRoutes returns BGP's selected paths in the default VRF that are within the filter's prefix,
+// for each family of the filter.
 func (h *Hooks) bgpRoutes(ctx context.Context, f kernel.Filter) ([]*status.BGPRoute, error) {
 	var all []*status.BGPRoute
 	for _, family := range f.Families() {
@@ -137,8 +137,8 @@ func (h *Hooks) bgpRoutes(ctx context.Context, f kernel.Filter) ([]*status.BGPRo
 	return all, nil
 }
 
-// ospfRoutes are the routes OSPF gave zebra in the default VRF within the filter's prefix, of each
-// family the filter keeps.
+// ospfRoutes returns the routes that OSPF gave zebra in the default VRF and that are within the
+// filter's prefix, for each family of the filter.
 func (h *Hooks) ospfRoutes(ctx context.Context, f kernel.Filter) ([]*status.OSPFRoute, error) {
 	var all []*status.OSPFRoute
 	for _, family := range f.Families() {
@@ -155,8 +155,8 @@ func (h *Hooks) ospfRoutes(ctx context.Context, f kernel.Filter) ([]*status.OSPF
 	return all, nil
 }
 
-// nextHop is a kernel route's next hop as routes prints it: the gateway on the interface, with
-// its weight among several.
+// nextHop formats a kernel route's next hop for routes: the gateway and the interface, with the
+// weight if there are several.
 func nextHop(h *kernel.NextHop) string {
 	s := h.Interface
 	if h.Gateway != "" {

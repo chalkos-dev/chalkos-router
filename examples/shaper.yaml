@@ -1,7 +1,7 @@
-# A home router behind a cable modem: CAKE shapes its uplink wan0 below the line's rates, 40
-# Mbit/s up and 250 Mbit/s down, with the overhead of DOCSIS framing and four tins of DSCP marks,
-# so the queues build up on the router and not in the modem. The firewall forwards from the LAN
-# to the uplink and masquerades.
+# A home router behind a cable modem. CAKE shapes the uplink wan0 to 40 Mbit/s up and 250 Mbit/s
+# down. This is below the line's rates, so that queues build up on the router and not in the modem.
+# It accounts for the overhead of DOCSIS framing and sorts traffic into four tins by DSCP mark. The
+# firewall forwards from the LAN to the uplink and masquerades.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

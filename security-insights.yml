@@ -1,6 +1,6 @@
 # chalkos-router's security practices in the OpenSSF Security Insights format, version 2.2.0
-# (https://github.com/ossf/security-insights-spec), as chalkos keeps them. Update last-updated
-# with each change, and last-reviewed when the file has been checked against the repository.
+# (https://github.com/ossf/security-insights-spec). Update last-updated with each change, and
+# last-reviewed when the file has been checked against the repository.
 header:
   schema-version: 2.2.0
   last-updated: "2026-12-06"

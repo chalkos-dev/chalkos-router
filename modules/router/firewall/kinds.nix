@@ -1,9 +1,10 @@
-# The router's firewall: its zones, policies, address sets and NAT rules, which the output
-# router-nftables renders (default.nix).
+# The firewall kinds: zones, policies, address sets and NAT rules, which the output router-nftables
+# renders (default.nix).
 #
-# CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a config's lists. So a
-# rule over a policy's firewall rules sits on spec.rules, where document() looks up a rule's
-# AddressSet at a constant cost, and lists of lists are flattened before the next loop reads them.
+# CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a
+# config's lists. Rules over a policy's firewall rules are therefore on spec.rules, where document()
+# looks up an AddressSet at a constant cost. Lists of lists are flattened before the next loop reads
+# them.
 {
   chalkosLib,
   lib,
@@ -27,7 +28,7 @@ let
     oneOfSetAndCIDRs
     ;
 
-  # A FirewallZone document's name, or local for the router itself, which has no document.
+  # The name of a FirewallZone document, or local for the router itself, which has no document.
   localRef = ref {
     kind = "FirewallZone";
     reserved = [ "local" ];
@@ -38,7 +39,7 @@ let
     "reject"
   ];
 
-  # A rule over a FirewallPolicy's firewall rules, self: `ok` holds for each firewall rule r.
+  # A rule over a FirewallPolicy's firewall rules, self. `ok` must be true for each firewall rule r.
   rulesRule =
     {
       description,
@@ -111,7 +112,8 @@ in
       }
     ];
     spec = {
-      # An interface or glob is in one FirewallZone, once, compared as written.
+      # An interface or glob can only be in one FirewallZone, and only once. They are compared as
+      # strings.
       interfaces = chalkosLib.mkOption {
         type = types.listOf interface;
         unique.hint = "give each interface one zone";
@@ -142,7 +144,7 @@ in
         messageExpression = ''documents.filter(n, documents[n].spec.from == "local").map(n, "FirewallPolicy " + n).join(", ") + " comes from local, the router itself, whose own connections the firewall accepts; a policy comes from a FirewallZone"'';
       }
     ];
-    # One FirewallPolicy at most goes from a zone to another.
+    # Only one FirewallPolicy may go from one zone to another.
     unique = [
       {
         by = [
@@ -153,8 +155,9 @@ in
       }
     ];
     spec = {
-      # local is the router itself, which has no FirewallZone document: a rule refuses it
-      # in from, where it would be a policy of the router's own connections.
+      # The reference check accepts local, the router itself, although it has no FirewallZone
+      # document. A separate rule refuses it in from, where the policy would apply to the router's
+      # own connections.
       from = mkOption {
         type = localRef;
         description = "FirewallZone the connections come from.";

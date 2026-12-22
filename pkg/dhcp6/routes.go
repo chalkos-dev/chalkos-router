@@ -13,33 +13,37 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/keaconf"
 )
 
-// Kea routes none of the prefixes its DHCPv6 servers delegate. Its run_script hook runs
-// chalkos-router-dhcp6-pd as the user kea, which records each delegated prefix in PDRecordDir as a
-// file <link>_<address>_<length> holding the client's link-local address and the lease's end in
-// Unix seconds, and removes the file when the lease ends. chalkos-router dhcp6 routes runs as root,
-// routes each recorded prefix the rendered configs delegate on its link, removes the other routes
-// of protocol PDProtocol, and trusts no record: it follows no links, reads a few bytes of regular
-// files alone, and removes no file.
+// Kea does not install routes for the prefixes its DHCPv6 servers delegate. Two programs do this
+// instead:
+//
+//   - chalkos-router-dhcp6-pd is Kea's run_script hook and runs as the user kea. It records each
+//     delegated prefix in PDRecordDir as a file <link>_<address>_<length> with the client's
+//     link-local address and the lease's end in Unix seconds. It removes the file when the lease ends.
+//   - chalkos-router dhcp6 routes runs as root. It routes each recorded prefix that the rendered
+//     configs delegate on its link, and removes the other routes with the protocol PDProtocol.
+//
+// The second does not trust the records. It follows no links, only reads a few bytes of regular
+// files and removes no file.
 
-// PDRecordDir is the directory chalkos-router-dhcp6-pd records the delegated prefixes in. The user
-// kea owns it, in a directory it cannot write, so that it cannot put another directory in its
-// place. That directory also holds PDRecordDir.new, where the hook writes a record before it
-// renames it in, and Kea's sandbox binds it whole, so that the rename stays on one mount.
+// PDRecordDir is where chalkos-router-dhcp6-pd records the delegated prefixes. The user kea owns
+// it, but not its parent, so kea cannot replace the directory. The hook first writes a record to
+// PDRecordDir.new in the same parent and then renames it. Kea's sandbox binds the whole parent,
+// because a rename must stay on one mount.
 const PDRecordDir = "/var/lib/router-dhcp6-pd/records"
 
-// MaxPDRecords caps the live records ReadPDRecords routes; the renderer keeps all pools within
-// it. maxPDRecordSize caps the bytes read of a record; a longer one is ignored.
+// MaxPDRecords limits the live records that ReadPDRecords routes; the renderer keeps all pools
+// within this limit. maxPDRecordSize limits a record's size in bytes; longer files are ignored.
 const (
 	MaxPDRecords    = derive.MaxDelegated
 	maxPDRecordSize = 128
 )
 
-// PDProtocol is the protocol number of the routes of delegated prefixes, which routes lists as
-// dhcp-pd.
+// PDProtocol is the protocol number of the routes of delegated prefixes. The routes hook shows it
+// as dhcp-pd.
 const PDProtocol = 65
 
-// PDPool is a range that an IPv6 subnet of a config of the output kea delegates prefixes of
-// Length from to the clients on its link, in the VRF VRF, for leases of Valid at most.
+// PDPool is a range from which an IPv6 subnet of the output kea delegates prefixes of length Length
+// to clients on its link in the VRF. A lease lasts at most Valid.
 type PDPool struct {
 	VRF, Link string
 	Range     netip.Prefix
@@ -47,8 +51,8 @@ type PDPool struct {
 	Valid     time.Duration
 }
 
-// ParseKea6Pools reads the ranges of delegated prefixes of a DHCPv6 config of the output kea,
-// that of the server of vrf.
+// ParseKea6Pools reads the ranges of delegated prefixes from a DHCPv6 config of the output kea. vrf
+// is the VRF of the config's server.
 func ParseKea6Pools(vrf string, data []byte) ([]PDPool, error) {
 	var c keaconf.Config
 	if err := json.Unmarshal(data, &c); err != nil {
@@ -73,8 +77,8 @@ func ParseKea6Pools(vrf string, data []byte) ([]PDPool, error) {
 	return out, nil
 }
 
-// PDRoute is the route of a delegated prefix: to the link-local address Via on the link Link,
-// in the VRF VRF, until Ends.
+// PDRoute is the route of a delegated prefix. It goes to the link-local address Via on Link, in the
+// VRF, until Ends.
 type PDRoute struct {
 	VRF, Link string
 	Prefix    netip.Prefix
@@ -82,8 +86,8 @@ type PDRoute struct {
 	Ends      time.Time
 }
 
-// pdRecordName reads the name of a record: the link, whose name may hold underscores, and the
-// delegated prefix.
+// pdRecordName parses a record's file name into its link and delegated prefix. The link's name may
+// contain underscores.
 func pdRecordName(name string) (string, netip.Prefix, bool) {
 	i := strings.LastIndexByte(name, '_')
 	if i < 0 {
@@ -109,8 +113,8 @@ func pdRecordName(name string) (string, netip.Prefix, bool) {
 	return link, p, true
 }
 
-// pdRecord reads a record's end and, if it is one, its link-local address; via is invalid when
-// the record names none.
+// pdRecord parses a record's link-local address and end. via is invalid if the record has no valid
+// address.
 func pdRecord(data []byte) (via netip.Addr, ends time.Time, ok bool) {
 	fields := strings.Fields(string(data))
 	if len(fields) != 2 {
@@ -126,8 +130,9 @@ func pdRecord(data []byte) (via netip.Addr, ends time.Time, ok bool) {
 	return via, time.Unix(end, 0), true
 }
 
-// pdRoute is the route of a record to via until ends, if via is valid and a pool delegates the
-// prefix on the link. The route ends no later than a lease of the pool would.
+// pdRoute returns the route of a record to via until ends. There is none if via is invalid or no
+// pool delegates the prefix on the link. The route ends at the latest when a lease of the pool
+// would.
 func pdRoute(link string, prefix netip.Prefix, via netip.Addr, ends time.Time, pools []PDPool, now time.Time) (PDRoute, bool) {
 	if !via.IsValid() {
 		return PDRoute{}, false

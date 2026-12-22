@@ -11,7 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// restart is the way out of a config the reload cannot apply.
+// restart is the advice for a config that the reload cannot apply.
 const restart = "restart frr.service to load frr.conf whole"
 
 // Running reads FRR's running config with vtysh.
@@ -36,10 +36,10 @@ func Load(text string) (*Config, error) {
 	return c, nil
 }
 
-// Reload makes FRR run the target: it applies the plan from the running config with vtysh -f, from
-// a file in dir, and reads the running config again. A deleted neighbour can take commands FRR
-// then lacks, so a second plan may follow; a config that still differs after it is an error that
-// names the commands left.
+// Reload makes FRR run the target. It applies the plan from the running config with vtysh -f, using
+// a file in dir, and reads the running config again. Deleting a neighbour can also delete commands
+// that FRR then needs again, so a second plan may follow. If the config still differs after that,
+// Reload returns an error with the remaining commands.
 func Reload(ctx context.Context, r tool.Runner, vtysh, dir string, target *Config, logger *log.Logger) error {
 	for pass := 1; ; pass++ {
 		running, err := Running(ctx, r, vtysh)
@@ -59,10 +59,12 @@ func Reload(ctx context.Context, r tool.Runner, vtysh, dir string, target *Confi
 		}
 		logger.Printf("pass %d applies:\n%s", pass, plan)
 		if err := apply(ctx, r, vtysh, dir, plan); err != nil {
-			// The next pass reads what FRR took, and fails on what it did not.
+			// The next pass reads what FRR accepted. The reload fails if something is still missing
+			// after two passes.
 			logger.Printf("vtysh refused commands of pass %d: %v", pass, err)
 		}
-		// The running config shows no refresh, so no later pass would run one again.
+		// The running config does not show that a refresh is needed, so a later pass would not
+		// repeat it.
 		if again := Refresh(plan); !again.Empty() {
 			logger.Printf("pass %d refreshes:\n%s", pass, again)
 			if err := apply(ctx, r, vtysh, dir, again); err != nil {
@@ -75,10 +77,11 @@ func Reload(ctx context.Context, r tool.Runner, vtysh, dir string, target *Confi
 // unmapped matches the removal of a session's advertise-map.
 var unmapped = regexp.MustCompile(`^no neighbor (\S+) advertise-map (\S+) `)
 
-// Refresh is the plan that makes bgpd send again the routes that the advertise-maps the plan
-// removes held back. Removing a peer group member's map leaves its update group withholding them,
-// even through a soft clear; unsetting the member's route-map out, which it inherits from the
-// group all the same, whatever the name, moves it into a fresh one.
+// Refresh returns the plan that makes bgpd send the routes again that were withheld by the
+// advertise-maps the plan p removes. After a peer group member's map is removed, its update group
+// still withholds them, even after a soft clear. Unsetting the member's route-map out moves the
+// member into a new update group. The member still inherits the group's route-map, and the name in
+// the command does not matter.
 func Refresh(p Plan) Plan {
 	var out Plan
 	for _, o := range p.Remove {
@@ -89,8 +92,8 @@ func Refresh(p Plan) Plan {
 	return out
 }
 
-// apply runs the plan's script with vtysh -f, which reads the file once per daemon, so it is a
-// file in dir, readable by its owner alone as it holds the passwords, rather than a pipe.
+// apply runs the plan's script with vtysh -f. vtysh reads the file once per daemon, so it cannot be
+// a pipe. The file is in dir and only its owner can read it, because it contains the passwords.
 func apply(ctx context.Context, r tool.Runner, vtysh, dir string, plan Plan) error {
 	f, err := os.CreateTemp(dir, "chalkos-router-frr-reload-*.conf")
 	if err != nil {
@@ -104,8 +107,8 @@ func apply(ctx context.Context, r tool.Runner, vtysh, dir string, plan Plan) err
 	if err := f.Close(); err != nil {
 		return err
 	}
-	// vtysh repeats a line it fails on, a password among them, on standard error, which reaches
-	// the journal only through hide.
+	// On failure, vtysh repeats the line on standard error, which may contain a password. The
+	// output therefore only reaches the journal through hide.
 	_, err = r.Exec(ctx, tool.Cmd{Name: vtysh, Args: []string{"-f", f.Name()}, Quiet: true})
 	if err != nil {
 		return errors.New(hide(err.Error()))

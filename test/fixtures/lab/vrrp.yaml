@@ -1,4 +1,4 @@
-# pair.yaml with VRRP: r1 and r2 share 192.168.200.254 and fd00:200::254 on the fabric, r2 at the
+# pair.yaml with VRRP: r1 and r2 share 192.168.200.254 and fd00:200::254 on the fabric. r2 has the
 # higher priority.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster

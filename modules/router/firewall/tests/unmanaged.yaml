@@ -1,4 +1,4 @@
-# managed.yaml without the Network of lan0, which would cut the operator off.
+# managed.yaml without the Network of lan0. Applying it would cut the operator off.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

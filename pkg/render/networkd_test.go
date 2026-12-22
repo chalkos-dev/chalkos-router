@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// router-networkd renders a VRF's device, of its table, and the .network that brings it up and
-// ends the table in unreachable default routes of both families, and gives VRF= to the Networks
-// of the links the VRF holds by name or by glob, in their first [Network] section, which a
-// Network without one gains. The other units stay as networkd renders them.
+// router-networkd renders a VRF's device with its table, and the .network that brings it up and
+// ends the table with unreachable default routes for both families. It adds VRF= to the Networks of
+// the VRF's links, which are given by name or by glob. VRF= goes into the first [Network] section,
+// which is created if there is none. The other units are rendered as networkd's renderer does.
 func TestRouterNetworkd(t *testing.T) {
 	got, err := unitFiles(t, []string{"router-networkd", networkFixture}, map[string][]any{
 		"VRF": {routerDoc(t, "VRF", "tenant", `{"table": 100, "interfaces": ["eth2", "swp*"]}`)},
@@ -35,9 +35,9 @@ func TestRouterNetworkd(t *testing.T) {
 	}
 }
 
-// A Network whose Name= globs a VRF's members, or whose own VRF= names the VRF, gets VRF= once;
-// a Network that a member's earlier Network shadows gets none, and an empty VRF= resets the
-// values before it.
+// A Network gets VRF= once if its Name= matches a VRF's members or its own VRF= is that VRF. A
+// Network that never applies, because an earlier one matches the member first, gets none. An empty
+// VRF= discards the values before it.
 func TestRouterNetworkdMembers(t *testing.T) {
 	got, err := unitFiles(t, []string{"router-networkd", networkFixture}, map[string][]any{
 		"VRF": {
@@ -70,8 +70,8 @@ func TestRouterNetworkdMembers(t *testing.T) {
 	}
 }
 
-// Without VRF documents, router-networkd renders what networkd does, a Network's own VRF=
-// included.
+// Without VRF documents, router-networkd renders the same as networkd's renderer, including a
+// Network's own VRF=.
 func TestRouterNetworkdWithoutVRFs(t *testing.T) {
 	docs := map[string][]any{"Network": {
 		doc(t, "Network", "10-eth0", `{"match": {"name": "eth0"}, "network": {"dhcp": "yes"}}`),
@@ -90,8 +90,8 @@ func TestRouterNetworkdWithoutVRFs(t *testing.T) {
 	}
 }
 
-// Without VRF documents and VRF=, router-networkd and frr take a Name= the VRF checks cannot
-// read, such as one of a backslash or of an unclosed bracket, as router images did before VRFs.
+// Without VRF documents and VRF=, router-networkd and frr accept a Name= that the VRF checks cannot
+// read, for example with a backslash or an unclosed bracket. Router images did so before VRFs.
 func TestRouterWithoutVRFsTakesAnyName(t *testing.T) {
 	docs := map[string][]any{"Network": {
 		doc(t, "Network", "10-eth1", `{"match": {"name": "eth\\x31"}}`),
@@ -113,9 +113,9 @@ func TestRouterWithoutVRFsTakesAnyName(t *testing.T) {
 	}
 }
 
-// The VRFs' units refuse a Network of a VRF unit's name and a NetDev of a VRF's device in any
-// [NetDev] section: the names of the units the renderer adds, and NetDev documents, which the
-// validator router does not read. The model refuses the rest, as derive's tests show.
+// The renderer refuses a Network with the name of a VRF's unit and a NetDev that creates a VRF's
+// device in any [NetDev] section. The renderer adds these units itself, and the validator router
+// does not read NetDev documents. The model refuses other conflicts, as derive's tests show.
 func TestVRFRefusals(t *testing.T) {
 	vrf := func(name, spec string) any { return routerDoc(t, "VRF", name, spec) }
 	net := func(name, spec string) any { return doc(t, "Network", name, spec) }
@@ -138,9 +138,9 @@ func TestVRFRefusals(t *testing.T) {
 	}
 }
 
-// A Network whose other [Match] keys narrow its Name= may match the links its Name= does, or
-// not: it gets VRF= for a VRF's links as later Networks that match them do, and it hides them
-// from none. A Network networkd ignores, of no [Match] it takes, gets none.
+// A Network with other [Match] keys may or may not match the links that its Name= matches. It gets
+// VRF= for a VRF's links, and so do later Networks that match them. A Network without a valid
+// [Match], which networkd ignores, gets none.
 func TestRouterNetworkdNarrowedMatch(t *testing.T) {
 	mac := `, "macAddress": "02:00:00:00:00:01"`
 	got, err := unitFiles(t, []string{"router-networkd", networkFixture}, map[string][]any{

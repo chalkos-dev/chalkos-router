@@ -1,9 +1,13 @@
-# Traffic shaping on images whose chalkos.router.shaper.enable is true, the default: a Shaper
-# document puts CAKE on an uplink in both directions. The output networkd renders CAKE at the
-# upload rate into the link's Network and an IFB device ifb-<name> with CAKE at the download rate;
-# router-shaper redirects what arrives on the link to the device, which networkd cannot, and
-# removes the redirects of links no longer shaped. The output router-shaper lists the links and
-# devices, which the diagnostic shaper shows the queueing disciplines of.
+# Traffic shaping on images with chalkos.router.shaper.enable, which is on by default. A Shaper
+# document puts CAKE on an uplink in both directions:
+#
+# - Upload: the output networkd renders CAKE at the upload rate into the link's Network.
+# - Download: the output networkd renders an IFB device ifb-<name> with CAKE at the download rate.
+#   router-shaper redirects the link's incoming traffic to it, because networkd cannot. It also
+#   removes the redirects of links that are no longer shaped.
+#
+# The output router-shaper lists the links and devices. The diagnostic shaper shows their queueing
+# disciplines.
 {
   chalkos-router,
   chalkosLib,
@@ -29,17 +33,17 @@ in
     chalkos.kinds = kinds;
     chalkos.outputs.networkd.inputs = lib.attrNames kinds;
     chalkos.outputs.router-shaper = {
-      # The Networks and the VRFs' units decide the Network networkd picks for a shaped link.
+      # The Networks and VRFs determine which Network networkd uses for a shaped link.
       inputs = lib.attrNames kinds ++ [
         "Network"
         "VRF"
       ];
       render = "${lib.getExe chalkos-router} render router-shaper";
     };
-    # router-shaper restarts before router-vrf removes a device no unit declares, as a redirect to a
-    # deleted device drops every packet that arrives; it redirects to a new device once networkd
-    # created it. A node without a Shaper ends router-shaper at once, so a delivery that brings one
-    # starts it.
+    # router-shaper has to restart before router-vrf removes an unused IFB device, because a
+    # redirect to a deleted device drops all incoming packets. It redirects to a new device once
+    # networkd has created it. Without a Shaper it exits, so a delivery that adds one has to start
+    # it.
     chalkos.effects.router-shaper = {
       outputs = [ "router-shaper" ];
       restart = [ "router-shaper.service" ];
@@ -51,7 +55,8 @@ in
       after = [ "systemd-networkd.service" ];
       wantedBy = [ "multi-user.target" ];
       serviceConfig = chalkosLib.sandbox.hardened // {
-        # Started once the first pass removed the redirects of links no longer shaped.
+        # The unit counts as started when the first pass has removed the redirects of links that are
+        # no longer shaped.
         Type = "notify";
         ExecStart = "${lib.getExe chalkos-router} shaper watch ${file}";
         CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];

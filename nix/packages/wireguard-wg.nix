@@ -1,6 +1,6 @@
-# wg alone, from wireguard-tools, which the router's WireGuard diagnostic runs. wg-quick is a bash
-# script, and the wrappers of wireguard-tools put iptables and openresolv on wg's PATH, which wg
-# does not use on Linux.
+# Only wg from wireguard-tools, for the router's WireGuard diagnostic. The full package has
+# wg-quick, a bash script, and wrappers that add iptables and openresolv to wg's PATH. wg does not
+# need these on Linux.
 { wireguard-tools }:
 wireguard-tools.overrideAttrs (old: {
   pname = "wireguard-wg";

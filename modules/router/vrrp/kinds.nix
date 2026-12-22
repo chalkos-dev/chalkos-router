@@ -1,5 +1,5 @@
-# VRRP on router images that run FRR: a virtual router per document, whose addresses the routers of
-# its link share, which vrrpd elects a master for (default.nix).
+# The VRRP kind: a virtual router per document. The routers on its link share its addresses, and
+# vrrpd elects a master (default.nix).
 {
   chalkosLib,
   lib,
@@ -13,8 +13,8 @@ let
     prefix
     unicast
     ;
-  # Whether the delivered VRRP documents keep the link of the running virtual router of their ID,
-  # whatever its document's name.
+  # Whether each delivered virtual router stays on the link it is running on. Virtual routers are
+  # compared by ID, so the documents' names do not matter.
   keepsInterface =
     n: o:
     "documents[${n}].spec.vrid != oldDocuments[${o}].spec.vrid || documents[${n}].spec.interface == oldDocuments[${o}].spec.interface";

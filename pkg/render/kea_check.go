@@ -12,9 +12,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
-// KeaCheck checks the output kea in out: kea-dhcp4 -t or kea-dhcp6 -t parses each config file. Both
-// refuse a config of links the check's network namespace lacks, so each gets its config without
-// its links: no interfaces, and no subnet's interface.
+// KeaCheck checks the output kea in out by parsing each config file with kea-dhcp4 -t or kea-dhcp6
+// -t. Both refuse links that are missing in the check's network namespace. The links are therefore
+// removed from the configs first, both the servers' interfaces and the subnets' interface.
 func KeaCheck(dhcp4, dhcp6, out string) error {
 	files, err := filepath.Glob(filepath.Join(out, "*.json"))
 	if err != nil {
@@ -50,8 +50,8 @@ func KeaCheck(dhcp4, dhcp6, out string) error {
 	return nil
 }
 
-// keaWithoutLinks is the Kea config data, whose server is the one of key, Dhcp4 or Dhcp6,
-// without the links it names: its interfaces-config lists none, and no subnet6 names one.
+// keaWithoutLinks returns the Kea config data without its links: interfaces-config has an empty
+// list, and no subnet6 has an interface. key is the server's section, Dhcp4 or Dhcp6.
 func keaWithoutLinks(data []byte, key string) ([]byte, error) {
 	var conf map[string]any
 	if err := jsonfile.DecodeExact(data, &conf); err != nil {
@@ -76,10 +76,10 @@ func keaWithoutLinks(data []byte, key string) ([]byte, error) {
 	return json.Marshal(conf)
 }
 
-// maxCheckOutput caps the output of a refusing check that an error carries.
+// maxCheckOutput is the maximum length of a failed check's output in an error.
 const maxCheckOutput = 4096
 
-// runCheck runs argv, an error with its output when it fails.
+// runCheck runs argv. If it fails, the error contains its output.
 func runCheck(argv []string) error {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	var printed bytes.Buffer

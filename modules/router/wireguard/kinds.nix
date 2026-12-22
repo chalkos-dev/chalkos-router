@@ -1,10 +1,9 @@
-# WireGuard on router images whose chalkos.router.wireguard.enable is true: the router's WireGuard
-# interfaces and their peers, which the output networkd renders into a .netdev and a .network per
-# interface (default.nix).
+# The WireGuard kinds: the router's WireGuard interfaces and their peers. The output networkd
+# renders a .netdev and a .network per interface (default.nix).
 #
-# The model of pkg/derive, which the networkd renderer runs, checks what spans documents, a default
-# route among a peer's allowed IPs, and an endpoint whose host is no host name, which the schema's
-# pattern lets through.
+# The model of pkg/derive, which the networkd renderer uses, does the remaining checks: those across
+# documents, a default route in a peer's allowed IPs, and an endpoint whose host is not a valid host
+# name, which the schema's pattern does not catch.
 {
   chalkosLib,
   lib,
@@ -19,14 +18,14 @@ let
     delivered
     ;
 
-  # The rule that a secretRef field names its Secret and key as credentials' names, which
-  # systemd-networkd's credentials are, secret_<secret>.<key>.
+  # A rule for secretRef fields. The Secret's name and key become the credential name
+  # secret_<secret>.<key> of systemd-networkd, so they may only use its characters.
   credentialName = field: {
     description = "A WireGuard key names its Secret and key as credentials' names.";
     rule = ''self == null || self.secretRef.name.matches("^[A-Za-z0-9._-]+$") && self.secretRef.key.matches("^[A-Za-z0-9._-]+$")'';
     message = "the Secret's name and key of ${field} hold letters, digits, '.', '_' and '-' alone, as the names of systemd-networkd's credentials do";
   };
-  # A port of the decimal numbers 1 to 65535.
+  # A port from 1 to 65535 in decimal.
   port = "([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])";
 in
 {

@@ -15,13 +15,17 @@ import (
 // sessionsWait is how long a caller waits before asking again while a session comes up.
 const sessionsWait = 5 * time.Second
 
-// Routing answers OK once every BGP session the config does not shut down is established, one at
-// least while the router has sessions and one of each VRF with sessions that a virtual router of
-// the router's is in, every OSPF neighbour the router has is Full or 2-Way and
-// every virtual router that is not shut down runs as master or backup, and RETRY while one does
-// not, as after a boot until the sessions and adjacencies come up: a boot's health check and a
-// run's ready gate wait for it. A neighbour OSPF has not met yet holds nothing.
-// A router without FRR, sessions, neighbours or virtual routers routes as its kernel does, and
+// Routing returns OK once the router routes, and RETRY until then, for example after a boot. A
+// boot's health check and a run's ready gate wait for it. The router routes if all of these are
+// true:
+//
+//   - Each BGP session is established, except those that the config shuts down. If the router has
+//     sessions, at least one is established. The same applies to the sessions in the VRF of each of
+//     its virtual routers.
+//   - Each OSPF neighbour is Full or 2-Way. A neighbour that OSPF has not found yet does not count.
+//   - Each virtual router that is not shut down runs as master or backup.
+//
+// A router without FRR, sessions, neighbours or virtual routers routes with its kernel only and
 // passes.
 func (h *Hooks) Routing(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
 	s := h.observeRouting(ctx, stopOnError)
@@ -45,8 +49,9 @@ const (
 	manualRelease
 )
 
-// readiness distinguishes missing observations from a known routing problem.
-// Manual release also counts administratively disabled sessions as down.
+// readiness returns why the router does not route, or "" if it does. It returns an error if the
+// state could not be read. A manual release also counts sessions that the config shuts down as
+// down.
 func (s routingSnapshot) readiness(check routingCheck) (string, error) {
 	for _, err := range []error{s.peersErr, s.neighboursErr, s.routersErr, s.gatewaysErr} {
 		if err != nil {
@@ -65,12 +70,14 @@ func (s routingSnapshot) readiness(check routingCheck) (string, error) {
 	return "", nil
 }
 
-// bgpDown is why the router's BGP does not route: a session that is not established, also one the
-// config shuts down with shutDown, no established session at all of a router that has sessions,
-// as when they are all shut down and leave it without an upstream, or none of a VRF of gateways
-// that has sessions, which leaves the gateways of that VRF without one, though another VRF's
-// session is established; empty otherwise. A VRF of gateways without sessions, as one with static
-// routes alone, needs none.
+// bgpDown returns why the router has no working BGP, or "" if it has. The reasons are:
+//
+//   - A session is not established. With shutDown, sessions that the config shuts down count too.
+//   - The router has sessions, but none is established, for example because all are shut down. It
+//     then has no upstream.
+//   - A VRF in gateways has sessions, but none is established. Its gateways then have no upstream,
+//     even if a session in another VRF is established. A VRF without sessions, for example with only
+//     static routes, needs none.
 func bgpDown(peers []*status.Peer, gateways map[string][]string, shutDown bool) string {
 	if d := down(peers, shutDown); len(d) > 0 {
 		return "BGP sessions not established: " + strings.Join(d, ", ")
@@ -93,9 +100,9 @@ func bgpDown(peers []*status.Peer, gateways map[string][]string, shutDown bool) 
 	return ""
 }
 
-// down are the sessions of peers that are not established, as "name (neighbor) state", sorted.
-// A session the config shuts down is down on purpose and left out unless shutDown, with the state
-// shutdown.
+// down returns the sessions that are not established, as "name (neighbor) state", sorted. A session
+// that the config shuts down is down on purpose. It is only included with shutDown, and then has
+// the state shutdown.
 func down(peers []*status.Peer, shutDown bool) []string {
 	var out []string
 	for _, p := range peers {
@@ -110,8 +117,8 @@ func down(peers []*status.Peer, shutDown bool) []string {
 	return out
 }
 
-// notRunning are the virtual routers vrrpd runs neither as master nor as backup, though they are
-// not shut down, as "vrid on interface (family) state".
+// notRunning returns the virtual routers that are not shut down but that vrrpd runs neither as
+// master nor as backup, as "vrid on interface (family) state".
 func notRunning(routers []*status.VRRPRouter) []string {
 	var out []string
 	for _, r := range routers {
@@ -122,7 +129,7 @@ func notRunning(routers []*status.VRRPRouter) []string {
 	return out
 }
 
-// shutDown are the virtual routers that are shut down, as "vrid on interface (family)".
+// shutDown returns the virtual routers that are shut down, as "vrid on interface (family)".
 func shutDown(routers []*status.VRRPRouter) []string {
 	var out []string
 	for _, r := range routers {
@@ -133,7 +140,7 @@ func shutDown(routers []*status.VRRPRouter) []string {
 	return out
 }
 
-// notUp are the OSPF neighbours whose adjacency is not up, as "router ID on interface (vrf,
+// notUp returns the OSPF neighbours whose adjacency is not up, as "router ID on interface (vrf,
 // family) state".
 func notUp(neighbours []*status.OSPFNeighbor) []string {
 	var out []string
@@ -155,7 +162,8 @@ func established(peers []*status.Peer) int {
 	return n
 }
 
-// sessions counts the established sessions and those the config shuts down for a message.
+// sessions formats the number of established sessions and of those that the config shuts down for a
+// message.
 func sessions(peers []*status.Peer) string {
 	s := fmt.Sprintf("%d BGP sessions established", established(peers))
 	if n := len(peers) - established(peers) - len(down(peers, false)); n > 0 {
@@ -164,7 +172,8 @@ func sessions(peers []*status.Peer) string {
 	return s
 }
 
-// running counts the virtual routers that run for a message, which leaves them out without any.
+// running formats the number of running virtual routers for a message, or returns "" if there are
+// none.
 func running(routers []*status.VRRPRouter) string {
 	n := 0
 	for _, r := range routers {
@@ -178,7 +187,8 @@ func running(routers []*status.VRRPRouter) string {
 	return fmt.Sprintf(", %d virtual routers running", n)
 }
 
-// adjacencies counts the OSPF adjacencies for a message, which leaves them out without any.
+// adjacencies formats the number of OSPF adjacencies for a message, or returns "" if there are
+// none.
 func adjacencies(neighbours []*status.OSPFNeighbor) string {
 	if len(neighbours) == 0 {
 		return ""

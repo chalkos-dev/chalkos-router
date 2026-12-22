@@ -1,17 +1,24 @@
-// Command chalkos-router-hooks is the router flavor's hook program, which chalkd runs in a
-// transient unit per call:
+// Command chalkos-router-hooks is the router flavor's hook program. chalkd runs it in a transient
+// unit for each call:
 //
 //	chalkos-router-hooks [-vtysh PATH [-ospf] [-vrrp [-vrrp-hold PATH]]] [-systemctl PATH]
-//		[-marker PATH] [-jool PATH -nsenter PATH -nat64-dir DIR] [-networkctl PATH]
+//		[-marker PATH] [-jool PATH -nsenter PATH -nat64-dir DIR] [-kea-dir DIR] [-relay-dir DIR]
+//		[-networkctl PATH]
 //
-// -vtysh names FRR's vtysh on an image that runs FRR; without it the hooks ask FRR nothing. -ospf
-// tells that FRR runs ospfd and ospf6d, whose neighbours the hooks ask about, and -vrrp that it
-// runs vrrpd, whose virtual routers they ask about.
-// -systemctl names systemctl, which reloads frr.service, -marker the file of a graceful shutdown,
-// which chalkos-router-frr fill reads, and -vrrp-hold the file that keeps the virtual routers shut
-// down through the reboot until bgp-restore. -jool, -nsenter and -nat64-dir name Jool's tool,
-// nsenter and the output jool's directory on an image with NAT64, whose instances the status
-// shows. -networkctl names networkctl, whose LLDP neighbours the status shows.
+// The flags tell the hooks what the image has:
+//
+//   - -vtysh is the path of FRR's vtysh. Without it, the hooks do not ask FRR anything.
+//   - -ospf means that FRR runs ospfd and ospf6d, so the hooks ask for their neighbours.
+//   - -vrrp means that FRR runs vrrpd, so the hooks ask for its virtual routers.
+//   - -vrrp-hold is the file that keeps the virtual routers shut down through a reboot, until
+//     bgp-restore.
+//   - -systemctl is the path of systemctl, which reloads frr.service.
+//   - -marker is the file that requests a graceful shutdown from chalkos-router-frr fill.
+//   - -jool, -nsenter and -nat64-dir are the paths of the jool tool, nsenter and the directory of
+//     the output jool. The status then shows the NAT64 instances.
+//   - -kea-dir and -relay-dir are the directories of the outputs kea and dhcp-relay, on an image with
+//     DHCP and DHCP relays.
+//   - -networkctl is the path of networkctl. The status then shows the LLDP neighbours.
 package main
 
 import (

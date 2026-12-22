@@ -16,8 +16,8 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/vrrp/track"
 )
 
-// vrrpSpec is a VRRP document's spec on the link of the VRID, with the defaults written out but
-// the addresses given.
+// vrrpSpec returns a VRRP document's spec for the given link and VRID, with the given addresses and
+// explicit defaults for the other fields.
 func vrrpSpec(link string, vrid, priority int, preempt bool, addresses string) string {
 	p := "false"
 	if preempt {
@@ -27,13 +27,13 @@ func vrrpSpec(link string, vrid, priority int, preempt bool, addresses string) s
 		`, "advertisementIntervalMs": 1000, "addresses": [` + addresses + `]}`
 }
 
-// lanNetworks are the Networks of lan0, of the default VRF, and of tenant0, of the VRF tenant.
+// lanNetworks are the Networks of lan0, in the default VRF, and of tenant0, in the VRF tenant.
 var lanNetworks = map[string]string{
 	"30-lan0":    `{"match": {"name": "lan0"}, "network": {"address": ["192.0.2.2/24", "2001:db8:1::2/64"]}}`,
 	"40-tenant0": `{"match": {"name": "tenant0"}, "network": {"address": ["198.51.100.2/24"]}}`,
 }
 
-// vrrpInput is the input of a router with lanNetworks, the VRF tenant and the VRRP documents.
+// vrrpInput returns the input of a router with lanNetworks, the VRF tenant and the VRRP documents.
 func vrrpInput(t *testing.T, vrrp map[string]string) derive.Input {
 	t.Helper()
 	return docs(t, map[string]map[string]string{
@@ -43,8 +43,8 @@ func vrrpInput(t *testing.T, vrrp map[string]string) derive.Input {
 	})
 }
 
-// frr.conf holds each virtual router on its link: its version, its priority and its interval where
-// they are not vrrpd's defaults, its addresses of each family and no preempt where it does not
+// frr.conf has each virtual router on its link: its version, its addresses of each family, its
+// priority and interval if they differ from vrrpd's defaults, and a no preempt line if it does not
 // preempt.
 func TestFRRVRRP(t *testing.T) {
 	got, err := renderInput(t, vrrpInput(t, map[string]string{
@@ -61,8 +61,9 @@ func TestFRRVRRP(t *testing.T) {
 	}
 }
 
-// Each virtual router has a macvlan device of its virtual MAC address per family, in the VRF of
-// its link, which holds its addresses down or up, and its link's Network names the devices.
+// Each virtual router has a macvlan device per family with its virtual MAC address, in the VRF of
+// its link. The device keeps its addresses whether it is up or down. The link's Network lists the
+// devices.
 func TestVRRPUnits(t *testing.T) {
 	in := vrrpInput(t, map[string]string{
 		"lan":    vrrpSpec("lan0", 1, 100, true, `"192.0.2.1/24", "2001:db8:1::1/64"`),
@@ -123,10 +124,13 @@ func TestVRRPUnits(t *testing.T) {
 	}
 }
 
-// The renderers refuse a virtual router on a VRF's device, on a link no Network picks or whose
-// Network may not match it, leaves it unmanaged or gives it no IPv4 address for an IPv4 virtual
-// router, an address a Network or another virtual router holds, and a Network that takes a
-// device's unit or may match a device first.
+// The renderers refuse:
+//
+//   - a virtual router on a VRF's device,
+//   - a link that no Network matches, or whose Network may not match it, leaves it unmanaged or gives
+//     it no IPv4 address for an IPv4 virtual router,
+//   - an address that a Network or another virtual router has,
+//   - a Network that uses the name of a device's unit or may match a device first.
 func TestVRRPRefusals(t *testing.T) {
 	for _, c := range []struct {
 		name     string
@@ -185,8 +189,8 @@ func TestVRRPRefusals(t *testing.T) {
 	}
 }
 
-// A Network that takes the link's IPv4 address by DHCP serves an IPv4 virtual router, and one
-// without an IPv4 address an IPv6 virtual router.
+// A Network that gets the link's IPv4 address by DHCP is enough for an IPv4 virtual router. An IPv6
+// virtual router needs no IPv4 address.
 func TestVRRPNetworkWithoutStaticIPv4(t *testing.T) {
 	for _, c := range []struct{ name, network, addresses string }{
 		{"dhcp", `{"match": {"name": "lan0"}, "network": {"dhcp": "ipv4"}}`, `"192.0.2.1/24"`},
@@ -213,9 +217,9 @@ func TestVRRPNetworkWithoutStaticIPv4(t *testing.T) {
 	}
 }
 
-// The firewall accepts VRRP on each virtual router's link, in its families and its VRF, and takes
-// the devices into the zone of their link, or of their VRF, and into the VRF's conntrack zone; the
-// strict reverse-path filter judges a device's packets by its link's routes.
+// The firewall accepts VRRP on each virtual router's link, for its families and in its VRF. It adds
+// the devices to the zone of their link or VRF and to the VRF's conntrack zone. The strict
+// reverse-path filter checks a device's packets against its link's routes.
 func TestRulesetVRRP(t *testing.T) {
 	in := vrrpInput(t, map[string]string{
 		"lan":    vrrpSpec("lan0", 1, 100, true, `"192.0.2.1/24", "2001:db8:1::1/64"`),
@@ -250,8 +254,8 @@ func TestRulesetVRRP(t *testing.T) {
 	}
 }
 
-// A virtual router's link and devices answer ARP for their own addresses alone, the link's name
-// written as sysctl.d takes it, and the routes of each device go unused while vrrpd holds it down.
+// A virtual router's link and devices only answer ARP for their own addresses. The link's name is
+// written as sysctl.d expects it. The routes of a device are not used while vrrpd holds it down.
 func TestSysctlVRRP(t *testing.T) {
 	out := t.TempDir()
 	in := docs(t, map[string]map[string]string{"VRRP": {
@@ -274,8 +278,8 @@ func TestSysctlVRRP(t *testing.T) {
 	}
 }
 
-// An interface or glob of a NATRule or PolicyRoute stands for the devices of the virtual routers
-// on the links it matches, too.
+// An interface or glob in a NATRule or PolicyRoute also covers the devices of the virtual routers
+// on the links it matches.
 func TestWithDevices(t *testing.T) {
 	f := &firewall{vrrp: []derive.VRRPRouter{
 		{Spec: derive.VRRPSpec{Interface: "lan0"}, Devices: []derive.VRRPDevice{{Name: "vrrp4-1"}, {Name: "vrrp6-1"}}},
@@ -286,8 +290,9 @@ func TestWithDevices(t *testing.T) {
 	}
 }
 
-// The frr output lists the virtual routers that track links or routes beside frr.conf, each with
-// the table of its VRF and its routes masked, and has no such file without one.
+// The output frr has a file next to frr.conf that lists the virtual routers that track links or
+// routes, each with its VRF's table and its masked routes. Without such a virtual router, there is
+// no file.
 func TestFRRVRRPTrack(t *testing.T) {
 	lan := strings.Replace(vrrpSpec("lan0", 1, 200, true, `"192.0.2.1/24"`), `"addresses"`, `"track": {"links": ["wan0"], "routes": [], "priority": 50}, "addresses"`, 1)
 	tenant := strings.Replace(vrrpSpec("tenant0", 2, 100, true, `"198.51.100.1/24"`), `"addresses"`, `"track": {"links": [], "routes": ["10.1.2.3/0"], "priority": 20}, "addresses"`, 1)

@@ -11,30 +11,33 @@ import (
 )
 
 var (
-	// pdLink, pdAddress and pdLength are the forms a link, a delegated prefix's address and its
-	// length must have before they reach a record's name.
+	// Values must match pdLink, pdAddress and pdLength before they become part of a record's file
+	// name.
 	pdLink    = regexp.MustCompile(`^[A-Za-z0-9_.:@-]{1,15}$`)
 	pdAddress = regexp.MustCompile(`^[0-9a-f:]{2,39}$`)
 	pdLength  = regexp.MustCompile(`^[0-9]{1,3}$`)
-	// pdVia is the link-local address a record routes to.
+	// pdVia matches the link-local address that a record routes to.
 	pdVia = regexp.MustCompile(`^fe80:[0-9a-f:]*$`)
-	// pdNumber is a lease's time or lifetime, in seconds.
+	// pdNumber matches a lease's time or lifetime in seconds.
 	pdNumber = regexp.MustCompile(`^[0-9]+$`)
 )
 
-// PD is Kea's run_script hook for the hook point hook, run with the leases' variables alone in env.
-// It records each prefix a DHCPv6 server delegates in a file <link>_<prefix>_<length> of dir,
-// PDRecordDir on a router, readable by every user, that holds the link-local address that asked for
-// it and when its lease ends; release, decline or expiry removes it. Values reach a file name only
-// once they match the forms of a link, an IPv6 address and a length; chalkos-router dhcp6 routes
-// checks them again. Other hook points change nothing.
+// PD is Kea's run_script hook for the hook point hook. env returns the leases' variables, its only
+// input.
+//
+// For each delegated prefix it writes a file <link>_<prefix>_<length> to dir, which is PDRecordDir
+// on a router. The file is readable by every user and contains the link-local address that asked
+// for the prefix and the end of the lease. Release, decline or expiry removes it. PD checks the
+// format of the link, address and length before it uses them in a file name, and chalkos-router
+// dhcp6 routes checks them again. Other hook points do nothing.
 func PD(dir, hook string, env func(string) string) error {
 	link := env("QUERY6_IFACE_NAME")
 	if !pdLink.MatchString(link) {
 		link = ""
 	}
 	via := env("QUERY6_REMOTE_ADDR")
-	// record is the record of the prefix address/length on the link the request came in on.
+	// record returns the file name for the prefix address/length on the link where the request
+	// arrived.
 	record := func(address, length string) (string, bool) {
 		if link == "" || !pdAddress.MatchString(address) || !pdLength.MatchString(length) {
 			return "", false
@@ -86,7 +89,7 @@ func PD(dir, hook string, env func(string) string) error {
 			remove(f)
 		}
 	case "lease6_expire":
-		// An expiry names no link: the prefix's record of any link goes.
+		// An expiry does not name the link, so remove the prefix's records of all links.
 		address, length := env("LEASE6_ADDRESS"), env("LEASE6_PREFIX_LEN")
 		if !isPD("LEASE6_TYPE") || !pdAddress.MatchString(address) || !pdLength.MatchString(length) {
 			return nil
@@ -108,7 +111,7 @@ func PD(dir, hook string, env func(string) string) error {
 	return nil
 }
 
-// count is the number of leases a hook's variable gives, 0 for none or one that is no number.
+// count returns the number of leases in a hook's variable, or 0 if it is missing or not a number.
 func count(v string) int {
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 0 {
@@ -117,9 +120,9 @@ func count(v string) int {
 	return n
 }
 
-// writeRecord writes the record f whole in dir.new, a directory of its own on the same file system,
-// then renames it into place, so that chalkos-router dhcp6 routes never reads half a record and the
-// path unit sees the record once.
+// writeRecord writes the record f to dir.new, which must be on the same file system, and then
+// renames it into place. chalkos-router dhcp6 routes therefore never reads an incomplete record,
+// and the path unit is only triggered once.
 func writeRecord(dir, f, content string) error {
 	tmp, err := os.CreateTemp(dir+".new", "")
 	if err != nil {

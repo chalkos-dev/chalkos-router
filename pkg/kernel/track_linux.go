@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// LinkUp reports whether the link is up and has a carrier; a missing link is down.
+// LinkUp reports whether the link is up and has a carrier. A missing link counts as down.
 func LinkUp(name string) (bool, error) {
 	l, err := netlink.LinkByName(name)
 	if _, ok := errors.AsType[netlink.LinkNotFoundError](err); ok {
@@ -25,11 +25,13 @@ func LinkUp(name string) (bool, error) {
 	return l.Attrs().RawFlags&up == up, nil
 }
 
-// HasRoute reports whether the table holds a unicast route of the prefix with a next hop that
-// is neither dead nor on a link without a carrier. A dump the kernel interrupts because the routes
-// changed proves no absence, so it asks again, and fails after dumpTries interrupted dumps.
-// The next hops' flags are in the dump while net.ipv4.nexthop_compat_mode is 1, its default, also
-// for zebra's routes of nexthop objects.
+// HasRoute reports whether the table has a unicast route for the prefix with a next hop that is
+// neither dead nor on a link without a carrier. If the kernel interrupts a dump because the routes
+// changed, a missing route may still exist, so HasRoute tries again. It fails after dumpTries
+// interrupted dumps.
+//
+// The dump contains the next hops' flags while net.ipv4.nexthop_compat_mode is 1, the default. This
+// includes zebra's routes with nexthop objects.
 func HasRoute(table uint32, p netip.Prefix) (bool, error) {
 	family := netlink.FAMILY_V4
 	if p.Addr().Is6() {
@@ -53,13 +55,13 @@ func HasRoute(table uint32, p netip.Prefix) (bool, error) {
 	return false, fmt.Errorf("list the routes of table %d: the kernel interrupted %d dumps", table, dumpTries)
 }
 
-// dumpTries is how often HasRoute and Links dump what changes meanwhile.
+// dumpTries is how often HasRoute and Links repeat a dump that the kernel interrupts.
 const dumpTries = 3
 
-// unusable are the flags of a next hop that carries no traffic.
+// unusable are the flags of a next hop that cannot carry traffic.
 const unusable = unix.RTNH_F_DEAD | unix.RTNH_F_LINKDOWN
 
-// usable reports whether a next hop of the route carries traffic.
+// usable reports whether a next hop of the route can carry traffic.
 func usable(r netlink.Route) bool {
 	if len(r.MultiPath) == 0 {
 		return r.Flags&unusable == 0
@@ -67,7 +69,7 @@ func usable(r netlink.Route) bool {
 	return slices.ContainsFunc(r.MultiPath, func(n *netlink.NexthopInfo) bool { return n.Flags&unusable == 0 })
 }
 
-// prefixOf is the route's destination as a prefix; invalid for none.
+// prefixOf returns the route's destination as a prefix, or an invalid one if it has none.
 func prefixOf(d *net.IPNet) netip.Prefix {
 	if d == nil {
 		return netip.Prefix{}
@@ -80,8 +82,8 @@ func prefixOf(d *net.IPNet) netip.Prefix {
 	return netip.PrefixFrom(a.Unmap(), ones)
 }
 
-// RouteChanges announces each change of a route whose table and destination keep takes, as
-// "<table> <destination>".
+// RouteChanges announces each change of a route for which keep returns true, as "<table>
+// <destination>".
 func RouteChanges(ctx context.Context, keep func(table uint32, dst netip.Prefix) bool, onError func(error)) (<-chan string, error) {
 	updates := make(chan netlink.RouteUpdate)
 	if err := netlink.RouteSubscribeWithOptions(updates, ctx.Done(), netlink.RouteSubscribeOptions{
@@ -107,11 +109,11 @@ func RouteChanges(ctx context.Context, keep func(table uint32, dst netip.Prefix)
 	return changes, nil
 }
 
-// View answers a VRRP tracker's questions from the kernel.
+// View answers a VRRP tracker's questions with the kernel's state.
 type View struct{}
 
-// LinkUp is the package's LinkUp.
+// LinkUp calls the package's LinkUp.
 func (View) LinkUp(name string) (bool, error) { return LinkUp(name) }
 
-// HasRoute is the package's HasRoute.
+// HasRoute calls the package's HasRoute.
 func (View) HasRoute(table uint32, p netip.Prefix) (bool, error) { return HasRoute(table, p) }

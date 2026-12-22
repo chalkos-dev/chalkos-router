@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sets the vendorHash of nix/packages/chalkos-router.nix to the hash of the Go modules go.mod and go.sum
-# now require: it builds the package with an empty hash and takes the hash Nix reports.
+# Sets vendorHash in nix/packages/chalkos-router.nix after a change of go.mod or go.sum. It builds
+# the package with an empty hash and takes the hash that Nix reports.
 set -euo pipefail
 file=nix/packages/chalkos-router.nix
 sed -i -E 's#vendorHash = "sha256-[^"]*";#vendorHash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";#' "$file"

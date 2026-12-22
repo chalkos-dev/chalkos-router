@@ -1,7 +1,7 @@
-# A router that relays its links' DHCP requests to central servers. The office's lan0 relays
-# DHCPv4 and DHCPv6 to a server of each family behind wan0, in the default VRF. The guests' VLAN
-# vlan20 on lan0, in the VRF guest, relays DHCPv4 alone to a server on the VRF's own uplink,
-# vlan30, a VLAN on wan0.
+# A router that relays DHCP requests to central servers. The office's lan0, in the default VRF,
+# relays DHCPv4 and DHCPv6 to one server for each, behind wan0. The guests' VLAN vlan20 on lan0 is
+# in the VRF guest. It only relays DHCPv4, to a server on the VRF's own uplink vlan30, a VLAN on
+# wan0.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

@@ -1,8 +1,10 @@
-# A LAN router that leases addresses. The office's subnet on lan0, in the default VRF, gives its
-# clients the router as gateway and resolver, a printer its reserved address and PXE clients the
-# files of a boot server: BIOS and UEFI firmware load iPXE over TFTP, and iPXE loads its script
-# over HTTP. The guests' VLAN vlan20 on lan0 is in the VRF guest, whose DHCP server runs apart
-# and leases for an hour. wan0 takes its own address from the provider's DHCP server.
+# A LAN router with a DHCP server. The office's subnet is on lan0 in the default VRF. Its clients
+# get the router as gateway and resolver, and a printer has a reserved address. PXE clients boot
+# from a boot server: BIOS and UEFI firmware load iPXE over TFTP, and iPXE loads its script over
+# HTTP.
+#
+# The guests' VLAN vlan20 on lan0 is in the VRF guest. It has its own DHCP server, with leases of
+# one hour. wan0 gets its address from the provider's DHCP server.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

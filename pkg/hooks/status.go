@@ -12,14 +12,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
-// Status is the router's section of a node's status: its BGP sessions, a problem while one the
-// config does not shut down is not established, its OSPF neighbours, a problem while one is
-// neither Full nor 2-Way, its virtual routers, a problem while one that is not shut down runs
-// neither as master nor as backup or one is shut down while no hold is under way, the VRRP hold
-// while there is one, its NAT64 instances' sessions, bindings and pools, its DHCP servers' leases,
-// its DHCP relays' units and its LLDP neighbours. An image without FRR, NAT64, DHCP or relays, or
-// a router without sessions, neighbours, virtual routers, instances, subnets or relays, shows none
-// of them.
+// Status returns the router's section of a node's status. Each part is left out if the image does
+// not have the feature or the router has nothing to show for it:
+//
+//   - its BGP sessions, a problem while one that the config does not shut down is not established
+//   - its OSPF neighbours, a problem while one is neither Full nor 2-Way
+//   - its virtual routers, a problem while one that is not shut down runs neither as master nor as
+//     backup, or while one is shut down without a hold
+//   - the VRRP hold
+//   - the sessions, bindings and pools of its NAT64 instances
+//   - the leases of its DHCP servers
+//   - the units of its DHCP relays
+//   - its LLDP neighbours
 func (h *Hooks) Status(ctx context.Context, c hook.Call, _ hook.None) hook.Result[display.Status] {
 	routing := h.observeRouting(ctx, collectAll)
 	markers := h.observeHold(routing.routersErr == nil && len(routing.routers) > 0)
@@ -50,7 +54,7 @@ func (h *Hooks) Status(ctx context.Context, c hook.Call, _ hook.None) hook.Resul
 	return hook.OK(s, "")
 }
 
-// routingBlocks renders a single observation without consulting FRR or the filesystem.
+// routingBlocks renders what was already read. It asks neither FRR nor the file system.
 func routingBlocks(self string, state routingSnapshot, markers holdStatus) []display.Block {
 	blocks := []display.Block{}
 	if b, ok := state.bgpBlock(); ok {
@@ -127,11 +131,11 @@ func (s routingSnapshot) vrrpBlocks(self string, markers holdStatus) []display.B
 			}
 			t.Rows = append(t.Rows, []string{r.Interface, strconv.Itoa(r.VRID), r.Family, state, strconv.Itoa(r.Priority)})
 		}
-		// A virtual router stays shut down while a hold is under way, and after a restore whose
-		// reload failed, which is a problem.
+		// A virtual router stays shut down during a hold. It also stays shut down after a restore
+		// whose reload failed, which is a problem.
 		held, err := markers.held, markers.heldErr
 		b := display.Block{Line: "vrrp:", Table: t, Problem: len(notRunning(routers)) > 0 || err != nil || (!held && len(shutDown(routers)) > 0)}
-		// The hold's line heads the virtual routers it holds.
+		// Show the hold in the line above the virtual routers that it keeps shut down.
 		if hold != nil {
 			b.Line, b.Problem, hold = hold.Line, b.Problem || hold.Problem, nil
 		}
@@ -143,11 +147,13 @@ func (s routingSnapshot) vrrpBlocks(self string, markers holdStatus) []display.B
 	return blocks
 }
 
-// holdBlock is the status's line of the VRRP hold, nil without one: when it began, and a problem
-// once it looks left behind, as after a run that was abandoned: the router has rebooted since the
-// hold began, and it routes, which the run's bgp-restore waits for. A run may still be about to
-// end it, which the router cannot see, so the line names the release as a choice. release-hold
-// counts the shut-down sessions, as "name (neighbor)", as down, so with one the line says so.
+// holdBlock returns the status line of the VRRP hold with the time when it began, or nil if there
+// is none.
+//
+// The hold is a problem if it looks abandoned: the router has rebooted since the hold began, and it
+// routes. The run's bgp-restore only waits for that. The router cannot see whether a run is still
+// about to end the hold, so the line only suggests the release. release-hold counts the sessions in
+// shutDown, as "name (neighbor)", as down, so the line mentions them.
 func (s holdStatus) holdBlock(self string, routes bool, shutDown []string) *display.Block {
 	o, err := s.record, s.readErr
 	switch {
@@ -170,9 +176,9 @@ func (s holdStatus) holdBlock(self string, routes bool, shutDown []string) *disp
 	return &display.Block{Line: "vrrp: held for an upgrade since " + since}
 }
 
-// restoringBlock is the status's line of an end of a graceful shutdown or the VRRP hold whose
-// reload of frr.service failed, a problem: FRR may still hold the sessions and the virtual
-// routers until a reload succeeds; false without one.
+// restoringBlock returns the status line for a graceful shutdown or VRRP hold whose final reload of
+// frr.service failed, or false if there is none. This is a problem, because FRR may keep the
+// shutdown until a reload succeeds.
 func (s holdStatus) restoringBlock(self string) (display.Block, bool) {
 	restoring, err := s.restoring, s.restoringErr
 	switch {

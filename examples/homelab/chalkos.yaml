@@ -1,9 +1,10 @@
-# The cluster files of the home lab: the router on the home network, the cluster edge. chalkctl
-# reaches the router at its address on the home network. The router's port wan takes its address
-# by DHCP; reserve an address for wan's MAC on the home router and put it here. The machines on the
-# fabric, such as chalkos-k8s's Kubernetes nodes, are clusters of their own beside edge, each in its
-# own cluster files; a change that reaches the fabric's clusters too, such as an upgrade, runs on
-# edge first, chalkctl upgrade --cluster edge, then on the others.
+# The cluster files of the home lab. The cluster edge is the router on the home network, and
+# chalkctl reaches it at its address there. The router's port wan gets its address by DHCP; reserve
+# an address for wan's MAC on the home router and put it here.
+#
+# Machines on the fabric, such as chalkos-k8s's Kubernetes nodes, are separate clusters with their
+# own cluster files. Apply a change that affects them too, such as an upgrade, to edge first
+# (chalkctl upgrade --cluster edge) and then to the others.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: edge}
@@ -14,7 +15,7 @@ spec:
     router-metal: {source: {directory: images/router-metal}}
   files: [router/*.yaml]
   # chalkctl gen secrets --cluster edge --plaintext writes edge.json, which .gitignore keeps out of
-  # git. A real deployment encrypts it: https://chalkos.dev/operate/secrets/
+  # git. Encrypt it in a real deployment: https://chalkos.dev/operate/secrets/
   secrets: {file: {path: edge.json}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-// VRRPCommand is the vtysh command of vrrpd's virtual routers.
+// VRRPCommand is the vtysh command that shows vrrpd's virtual routers.
 const VRRPCommand = "show vrrp json"
 
 // VRRPRouter is a virtual router of one family.
@@ -14,21 +14,22 @@ type VRRPRouter struct {
 	Interface string `json:"interface"`
 	VRID      int    `json:"vrid"`
 	Family    string `json:"family"`
-	// State is Master, Backup or Initialize, which a virtual router is in while it is shut down or
-	// cannot run, as on a link without a carrier.
+	// State is Master, Backup or Initialize. A virtual router is in Initialize while it is shut
+	// down or cannot run, for example on a link without a carrier.
 	State    string `json:"state"`
 	Priority int    `json:"priority"`
-	// Shutdown tells a virtual router that is shut down, as while a reboot's hold is under way.
+	// Shutdown is set if the virtual router is shut down, for example during the hold of a reboot.
 	Shutdown bool `json:"shutdown"`
 }
 
-// Running reports whether vrrpd runs the virtual router, as master or as backup.
+// Running reports whether vrrpd runs the virtual router as master or backup.
 func (r *VRRPRouter) Running() bool {
 	return r.State == "Master" || r.State == "Backup"
 }
 
-// ParseVRRP reads vrrpd's answer to VRRPCommand: per virtual router, sorted by interface and ID,
-// the router of each family that holds addresses, IPv4's first. An empty answer holds none.
+// ParseVRRP reads vrrpd's answer to VRRPCommand, sorted by interface and ID. For each virtual
+// router, it returns one entry per family that has addresses, IPv4 first. An empty answer has no
+// virtual routers.
 func ParseVRRP(data []byte) ([]*VRRPRouter, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, nil

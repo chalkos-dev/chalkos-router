@@ -1,8 +1,10 @@
-# The client, a machine on the router's LAN. It runs the router image, as every node of the cluster
-# does, but no document of the router flavor configures it: it leases no addresses and peers with
-# no one. chalklab reaches its chalkd through the card on QEMU's user-mode network, enp0s2, which
-# takes QEMU's guest address without a gateway, so the client reaches the internet only through the
-# router.
+# The client is a machine on the router's LAN. Like every node of the cluster it runs the router
+# image, but it has no documents of the router flavor. It therefore leases no addresses and has no
+# peers.
+#
+# chalklab reaches the client's chalkd through enp0s2, the card on QEMU's user-mode network. That
+# card gets QEMU's guest address without a gateway, so the client only reaches the internet through
+# the router.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}
@@ -16,7 +18,7 @@ spec:
   match: {name: enp0s2}
   network: {address: [10.0.2.15/24], ipv6AcceptRA: false}
 ---
-# The card on the lab network takes its address, gateway and DNS server from the router.
+# The card on the lab network gets its address, gateway and DNS server from the router.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 20-lan}

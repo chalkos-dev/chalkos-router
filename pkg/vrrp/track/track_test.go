@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// fakeKernel holds the links that are up and the routes of each table.
+// fakeKernel has the links that are up and the routes of each table.
 type fakeKernel struct {
 	up     map[string]bool
 	routes map[uint32][]netip.Prefix
@@ -26,8 +26,8 @@ func (k fakeKernel) HasRoute(table uint32, p netip.Prefix) (bool, error) {
 	return false, nil
 }
 
-// A router runs at its lowered priority while one of its links is down or its table lacks one of
-// its routes, and at its own otherwise.
+// A router runs at its lowered priority while one of its links is down or its table has no route
+// for one of its prefixes. Otherwise it runs at its normal priority.
 func TestLowered(t *testing.T) {
 	routers := []Router{
 		{VRID: 1, Table: 254, Links: []string{"wan0"}, Routes: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}, Priority: 50},
@@ -57,7 +57,7 @@ func TestLowered(t *testing.T) {
 	}
 }
 
-// Lowered names the first link or route that is down.
+// The reason from Lowered is the first link or route that is down.
 func TestLoweredWhy(t *testing.T) {
 	routers := []Router{{VRID: 1, Table: 254, Links: []string{"wan0"}, Routes: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}, Priority: 50}}
 	_, why, err := Lowered(fakeKernel{up: map[string]bool{"wan0": true}}, routers)
@@ -70,7 +70,8 @@ func TestLoweredWhy(t *testing.T) {
 	}
 }
 
-// Read reads the routers of the file, none without it, and refuses a file that is no list of them.
+// Read reads the routers from the file and returns none without it. It refuses a file that is not a
+// list of them.
 func TestRead(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, File)

@@ -15,30 +15,29 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// The WireGuard interfaces, each a link of its own whose units the networkd renderer writes: a .netdev
-// and a .network, 00-wg-<name>, which gives the link its addresses and its VRF. The model takes
-// the link as one networkd puts in the WireGuard's VRF by that unit, for the firewall's zones and
-// BGP's sessions alike.
+// This file has the WireGuard interfaces. Each is a link with two units that the networkd renderer
+// writes, a .netdev and the .network 00-wg-<name>, which sets its addresses and VRF. In the model,
+// networkd puts the link in the WireGuard's VRF through that unit, so the firewall's zones and
+// BGP's sessions treat it like any other link.
 
 // WireGuardUnitPrefix starts the names of a WireGuard's units, so that its .network sorts before
-// most of the node's own. A Network that networkd may pick for the link before it is refused.
+// most of the node's own. A Network that networkd may use for the link before it is refused.
 const WireGuardUnitPrefix = "00-wg-"
 
-// WireGuardInterface is a WireGuard document with its VRF and its peers, in the order of their
-// names.
+// WireGuardInterface is a WireGuard document with its VRF and its peers, sorted by name.
 type WireGuardInterface struct {
 	Name string
 	Spec WireGuardSpec
 	VRF  string
-	// Table is the routing table of the WireGuard's VRF, the main table's 254 for the default VRF,
-	// which networkd routes the peers' allowed IPs in.
+	// Table is the routing table of the WireGuard's VRF, where networkd adds routes for the peers'
+	// allowed IPs. For the default VRF it is 254, the main table.
 	Table uint32
 	Peers []Named[WireGuardPeerSpec]
 }
 
-// withWireGuards is m with each WireGuard's .network unit, which networkd picks for its link
-// once WireGuardInterfaces refuses every Network it may pick before, and with the link as a
-// member of the WireGuard's VRF unless that is the default one.
+// withWireGuards returns m with each WireGuard's .network unit. Outside the default VRF, the link
+// also becomes a member of the WireGuard's VRF. networkd uses that unit for the link, because
+// WireGuardInterfaces refuses every Network that might come before it.
 func (m Membership) withWireGuards(wgs []Named[WireGuardSpec]) Membership {
 	if len(wgs) == 0 {
 		return m
@@ -61,9 +60,9 @@ func (m Membership) withWireGuards(wgs []Named[WireGuardSpec]) Membership {
 	return m
 }
 
-// WireGuardInterfaces are the WireGuard documents with their peers and the tables of their VRFs.
-// It refuses each fault once: a Network that clashes with a WireGuard's unit or link, a VRF member
-// that puts the link in another VRF, and a peer's faults as checkWireGuardPeer finds them.
+// WireGuardInterfaces returns the WireGuard documents with their peers and the tables of their
+// VRFs. It refuses a Network that conflicts with a WireGuard's unit or link, a VRF member that puts
+// the link in another VRF, and what checkWireGuardPeer refuses. Each fault is reported once.
 func (d Model) WireGuardInterfaces() ([]WireGuardInterface, error) {
 	if len(d.WireGuards) == 0 && len(d.WireGuardPeers) == 0 {
 		return nil, nil
@@ -77,7 +76,7 @@ func (d Model) WireGuardInterfaces() ([]WireGuardInterface, error) {
 	out := make([]WireGuardInterface, 0, len(d.WireGuards))
 	index := map[string]int{}
 	for _, w := range d.WireGuards {
-		// The WireGuard's rules keep its name to 15 characters, an interface's.
+		// The WireGuard's rules limit its name to 15 characters, the maximum for an interface.
 		if !PlainInterface.MatchString(w.Name) {
 			return nil, render.InternalErrorf("WireGuard %s: its name is no interface name of 15 characters", w.Name)
 		}
@@ -90,7 +89,8 @@ func (d Model) WireGuardInterfaces() ([]WireGuardInterface, error) {
 		if err != nil {
 			return nil, render.Within("WireGuard "+w.Name, err)
 		}
-		// The Networks refused already, which the order of the units need not refuse again.
+		// named has the Networks that are already refused, so that the check of the units' order
+		// does not report them again.
 		named := map[string]bool{}
 		for _, u := range units {
 			switch {
@@ -146,9 +146,9 @@ func (d Model) WireGuardInterfaces() ([]WireGuardInterface, error) {
 	return out, nil
 }
 
-// checkWireGuardPeer refuses the peer p at its first fault, against the peers w holds so far. The
-// kernel keeps a public key once and sends an address to the last configured peer alone, and
-// networkd would route a default route through the peer in the VRF's table.
+// checkWireGuardPeer refuses the peer p at its first fault, compared with the peers already in w.
+// The kernel stores each public key once and sends traffic for an address only to the peer
+// configured last. networkd would add a default route through the peer to the VRF's table.
 func checkWireGuardPeer(w *WireGuardInterface, p Named[WireGuardPeerSpec]) error {
 	if e := p.Spec.Endpoint; e != nil && !validEndpoint(*e) {
 		return refusals.Errorf("WireGuardPeer", p.Name, "spec.endpoint", "endpoint %q is none of [<IPv6>]:<port>, <IPv4>:<port> and <host name>:<port> with a port from 1 to 65535", *e)
@@ -175,9 +175,9 @@ func checkWireGuardPeer(w *WireGuardInterface, p Named[WireGuardPeerSpec]) error
 	return nil
 }
 
-// validEndpoint reports whether e is an endpoint networkd reads: an address and a port, the
-// address of IPv6 in brackets, or a host name of RFC 1123 labels and a port, the port from 1 to
-// 65535.
+// validEndpoint reports whether networkd accepts e as an endpoint: a host and a port from 1 to
+// 65535. The host is an IPv4 address, an IPv6 address in brackets, or a host name with RFC 1123
+// labels.
 func validEndpoint(e string) bool {
 	if ap, err := netip.ParseAddrPort(e); err == nil {
 		return ap.Port() > 0 && ap.Addr().Zone() == ""
@@ -200,6 +200,6 @@ func validEndpoint(e string) bool {
 	return true
 }
 
-// hostLabel is a label of a host name, as RFC 1123 gives them: letters, digits and inner hyphens,
-// 1 to 63 of them.
+// hostLabel matches a label of a host name as defined by RFC 1123: 1 to 63 letters, digits and
+// inner hyphens.
 var hostLabel = regexp.MustCompile(`^[A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?$`)

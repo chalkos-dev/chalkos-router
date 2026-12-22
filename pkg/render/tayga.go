@@ -12,13 +12,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/outputs/render"
 )
 
-// Tayga writes TAYGA's out/<name>.conf per NAT64 document, a stateless NAT64 of the document's
-// prefix with the dynamic pool derive.TaygaPool, out/<name>.nft, the source NAT of the instance's
-// namespace, which makes it stateful, and out/<name>.veth, as Jool's output writes it. The source
-// NAT masquerades the pool to the inner address with the ports 61001-65535 for an empty pool4,
-// and translates it to the pool's addresses for an explicit one. Without NAT64 documents it writes
-// nothing. It guards a pool4 of more than one entry or with other ports or protocols than the
-// defaults, which the kind's rules refuse with TAYGA.
+// Tayga writes three files for each NAT64 document. Without NAT64 documents it writes nothing.
+//
+//   - out/<name>.conf is TAYGA's config, a stateless NAT64 with the document's prefix and the dynamic
+//     pool derive.TaygaPool.
+//   - out/<name>.nft is the source NAT of the instance's namespace, which makes the NAT64 stateful. It
+//     masquerades the pool as the inner address with the ports 61001-65535 if pool4 is empty, and
+//     otherwise translates it to the addresses in pool4.
+//   - out/<name>.veth is the link's file, as in the output jool.
+//
+// With TAYGA, the kind's rules refuse a pool4 with several entries or with other ports or protocols
+// than the defaults. Here these are internal errors.
 func Tayga(in derive.Input, out string) error {
 	d, err := derive.Build(in)
 	if err != nil {
@@ -46,8 +50,8 @@ func Tayga(in derive.Input, out string) error {
 	return nil
 }
 
-// taygaConf is TAYGA's config of the NAT64 n. The well-known prefix takes private IPv4
-// addresses, as Jool's does, and TAYGA's IPv6 address is its IPv4 address in the prefix.
+// taygaConf returns TAYGA's config for the NAT64 n. Like Jool's, it allows private IPv4 addresses
+// with the well-known prefix. TAYGA's IPv6 address is its IPv4 address in the prefix.
 func taygaConf(n derive.NAT64Instance) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# TAYGA's config of NAT64 %s, rendered by chalkos-router render tayga.\n", n.Name)
@@ -59,8 +63,8 @@ func taygaConf(n derive.NAT64Instance) string {
 	return b.String()
 }
 
-// taygaNAT is the ruleset of the NAT64 n's namespace, which replaces its own table alone: the
-// source NAT of the dynamic pool out of the namespace's link.
+// taygaNAT returns the ruleset for the namespace of the NAT64 n, which only replaces its own table.
+// It is the source NAT of the dynamic pool on the namespace's link.
 func taygaNAT(n derive.NAT64Instance) (string, error) {
 	match := fmt.Sprintf("oifname %q ip saddr %s", derive.NAT64Peer, derive.TaygaPool)
 	var lines []string
@@ -90,7 +94,7 @@ func taygaNAT(n derive.NAT64Instance) (string, error) {
 	return b.String(), nil
 }
 
-// rangeOf is the first and last address of the IPv4 prefix p, which is masked.
+// rangeOf returns the first and last address of the IPv4 prefix p, which must be masked.
 func rangeOf(p netip.Prefix) (first, last netip.Addr) {
 	a := p.Addr().As4()
 	n := uint32(a[0])<<24 | uint32(a[1])<<16 | uint32(a[2])<<8 | uint32(a[3])

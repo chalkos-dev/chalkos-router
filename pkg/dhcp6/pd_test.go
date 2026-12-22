@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// pdHook runs the hook for the hook point with the variables vars, over the records of dir.
+// pdHook runs the hook for the given hook point with the variables vars and the records in dir.
 func pdHook(t *testing.T, dir, hook string, vars map[string]string) {
 	t.Helper()
 	if err := PD(dir, hook, func(k string) string { return vars[k] }); err != nil {
@@ -19,7 +19,7 @@ func pdHook(t *testing.T, dir, hook string, vars map[string]string) {
 	}
 }
 
-// records are the names of the records of dir.
+// records returns the names of the records in dir.
 func records(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -33,8 +33,8 @@ func records(t *testing.T, dir string) []string {
 	return names
 }
 
-// A committed delegation is recorded with its link-local address and end, readable by everyone;
-// leases of other types, of malformed values, and the deleted leases of a commit are not, and a
+// A committed delegation is recorded with its link-local address and end, readable by everyone.
+// Leases of other types, malformed values and a commit's deleted leases are not recorded. A
 // release, decline or expiry removes the record.
 func TestDHCP6PD(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "records")
@@ -88,8 +88,8 @@ func TestDHCP6PD(t *testing.T) {
 		t.Errorf("left %d files in the new records' directory", len(left))
 	}
 
-	// A request from an address that is not link-local, or on a link of no link's name, records
-	// nothing.
+	// A request from an address that is not link-local, or from an invalid link name, is not
+	// recorded.
 	for _, vars := range []map[string]string{
 		{"QUERY6_IFACE_NAME": "cust0", "QUERY6_REMOTE_ADDR": "2001:db8::1"},
 		{"QUERY6_IFACE_NAME": "cust0/../x", "QUERY6_REMOTE_ADDR": "fe80::1"},
@@ -103,7 +103,7 @@ func TestDHCP6PD(t *testing.T) {
 		t.Fatalf("records = %q", got)
 	}
 
-	// A release of an address leaves the record, a release of the prefix removes it.
+	// Releasing an address keeps the record. Releasing the prefix removes it.
 	pdHook(t, dir, "lease6_release", map[string]string{"QUERY6_IFACE_NAME": "cust0", "LEASE6_TYPE": "IA_NA", "LEASE6_ADDRESS": "2001:db8:100::", "LEASE6_PREFIX_LEN": "56"})
 	pdHook(t, dir, "lease6_renew", map[string]string{"QUERY6_IFACE_NAME": "cust0", "LEASE6_TYPE": "IA_PD", "LEASE6_ADDRESS": "2001:db8:100::", "LEASE6_PREFIX_LEN": "56"})
 	if got := records(t, dir); len(got) != 1 {
@@ -114,7 +114,7 @@ func TestDHCP6PD(t *testing.T) {
 		t.Fatalf("records = %q", got)
 	}
 
-	// An expiry names no link: the prefix's records of every link go.
+	// An expiry does not name the link, so the prefix's records of all links are removed.
 	touch(t, filepath.Join(dir, "cust0_2001:db8:100::_56"), "fe80::1 1\n")
 	touch(t, filepath.Join(dir, "cust1_2001:db8:100::_56"), "fe80::1 1\n")
 	touch(t, filepath.Join(dir, "cust1_2001:db8:100::_48"), "fe80::1 1\n")
@@ -132,7 +132,8 @@ func touch(t *testing.T, file, content string) {
 	}
 }
 
-// A nonempty directory at a record path makes removal fail even when tests run as root.
+// blockRecord puts a non-empty directory at a record's path, so that removing the record fails even
+// if the tests run as root.
 func blockRecord(t *testing.T, path string) {
 	t.Helper()
 	if err := os.Mkdir(path, 0o755); err != nil {

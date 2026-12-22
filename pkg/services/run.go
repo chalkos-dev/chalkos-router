@@ -22,84 +22,88 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Host is what chalkos-router services runs a per-VRF service's instances on: systemctl through
-// Run, the devices in NetDir, /sys/class/net on a node, and the services' runtime directories, the
-// index records among them, in RunDir, /run on a node.
+// Host is where chalkos-router services runs the instances of a per-VRF service. Run runs
+// systemctl. NetDir has the devices and is /sys/class/net on a node. RunDir has the services'
+// runtime directories, including the index records, and is /run on a node.
 type Host struct {
 	Run    tool.Runner
 	NetDir string
 	RunDir string
 }
 
-// ShortName matches a VRF's name as the kind VRF takes it: at most 15 characters and safe on the
-// command lines the services' names reach.
+// ShortName matches a VRF's name as the kind VRF accepts it. It has at most 15 characters and is
+// safe on the command lines that contain the services' names.
 var ShortName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,13}[a-z0-9])?$`)
 
-// How long chalkos-router services waits for the devices of all the instances it runs, and then
-// for all the instances it started, and how often it looks again.
+// These are the times that chalkos-router services waits for the devices of all the instances it
+// runs, and then for all the instances it started, and the interval between checks.
 const (
 	deviceWait   = 30 * time.Second
 	startWait    = 30 * time.Second
 	pollInterval = 200 * time.Millisecond
 )
 
-// PerVRF is a service of the router whose instances chalkos-router services runs, one per VRF of
-// the configs its output renders into Dir. Its fields are what the services differ in. A feature
-// with a per-VRF service adds it to Registry under the name its reconciler unit passes.
+// PerVRF is a service whose instances chalkos-router services runs, one per VRF with a config in
+// Dir, the directory of its output. The other fields are the differences between the services. A
+// feature with a per-VRF service adds it to Registry under the name that its reconciler unit
+// passes.
 type PerVRF struct {
 	Dir   string
 	Units []Service
-	// VRFsOnly runs the VRFs' instances alone, for a service whose default VRF's unit runs by
-	// itself, as unbound.service does.
+	// VRFsOnly excludes the default VRF, for a service that has a separate unit for it, such as
+	// unbound.service.
 	VRFsOnly bool
-	// stopFirst stops the instances without a config before the others start, so that a link
-	// that moved to another VRF is free before the other VRF's instance starts on it; otherwise
-	// they stop last.
+	// StopFirst stops the instances without a config before the others start. A link that moved to
+	// another VRF is then free before that VRF's instance starts on it. Without StopFirst, they are
+	// stopped last.
 	StopFirst bool
-	// restart restarts a running instance rather than reloading it, for a service that reads its
-	// config at start alone. Without it, a running instance reloads, and restarts only when its
-	// VRF's device was made anew.
+	// Restart restarts a running instance and does not reload it, for a service that only reads its
+	// config at start. Without Restart, a running instance is reloaded, and only restarted if its
+	// VRF's device was created again.
 	Restart bool
-	// links reads the links an instance's config serves, which the instance needs before it
-	// starts or reloads; nil for a service that needs its VRF's device alone.
+	// Links reads the links from an instance's config. They must exist before the instance starts
+	// or reloads. It is nil for a service that only needs its VRF's device.
 	Links func(config []byte) ([]string, error)
-	// then is a unit started, without waiting for it, once the instances run; "" for none.
+	// Then is a unit that is started once the instances run, without waiting for it. It is "" if
+	// there is none.
 	Then string
 }
 
-// Registry holds the per-VRF services chalkos-router services runs, by the name it takes; the
-// command gives each its output's directory, Dir. A feature with a per-VRF service adds it here.
+// Registry has the per-VRF services that chalkos-router services runs, by their names on the
+// command line. The command sets the directory Dir of each. A feature with a per-VRF service adds
+// it here.
 var Registry = map[string]PerVRF{
 	// unbound.service runs the default VRF's resolver.
 	"unbound": {Units: []Service{Unbound}, VRFsOnly: true},
-	// Kea refuses a config that names a link that does not exist, and stops when a reload does, so
-	// an instance starts or reloads once its config's links exist. A link that moved to another
-	// VRF is free before that VRF's server starts on it. Once the servers run, the delegated
-	// prefixes are routed again.
+	// Kea refuses a config with a link that does not exist, and stops if this happens on a reload.
+	// An instance is therefore only started or reloaded once its config's links exist. Old servers
+	// are stopped first, so that a link that moved to another VRF is free before that VRF's server
+	// starts on it. Once the servers run, the delegated prefixes are routed again.
 	"kea": {
 		Units:     []Service{Kea4, Kea6},
 		StopFirst: true,
 		Links:     keaconf.Interfaces,
 		Then:      "router-dhcp6-routes.service",
 	},
-	// dnsmasq reads its relays at start alone.
+	// dnsmasq only reads its relays at start.
 	"relay": {Units: []Service{Relay}, StopFirst: true, Restart: true},
 }
 
-// instance is the instance of a service of a VRF whose config an output rendered.
+// instance is a service's instance for a VRF with a rendered config.
 type instance struct {
 	svc  Service
 	vrf  string
 	unit string
 }
 
-// RunServices runs the instances of the service s of the rendered configs: it starts those that
-// do not run once their devices exist, reloads or restarts those that run and stops those without
-// a config or whose gate is closed; with stop, it stops them all. An instance bound to a device its VRF made anew restarts
-// on the new one. A unit waits for a missing device until the device's job times out, so the run
-// waits deviceWait at most for the devices and startWait for the instances it started, and fails
-// naming those not running then; a queued start goes on once the device appears. The error joins
-// one error per failure.
+// RunServices makes the instances of the service s match the rendered configs. It starts instances
+// that do not run, once their devices exist, and reloads or restarts those that run. If a VRF's
+// device was created again, its instance is restarted to use the new one. Instances without a
+// config or with a closed gate are stopped. With stop, all are stopped.
+//
+// A unit waits for a missing device until the device's job times out. RunServices therefore waits
+// at most deviceWait for the devices and startWait for the instances it started, and returns an
+// error for each that does not run by then. A queued start continues when the device appears.
 func (h *Host) RunServices(ctx context.Context, s PerVRF, stop bool) error {
 	var want []instance
 	if !stop {
@@ -132,8 +136,8 @@ func (h *Host) RunServices(ctx context.Context, s PerVRF, stop bool) error {
 	return errors.Join(errs...)
 }
 
-// wanted are the instances of s whose configs its output rendered and whose gate, if any, is open,
-// by service, then the default VRF's first and then by VRF.
+// wanted returns the instances of s that have a rendered config and no closed gate, sorted by
+// service and then by VRF, with the default one first.
 func (h *Host) wanted(s PerVRF) []instance {
 	var want []instance
 	for _, svc := range s.Units {
@@ -150,11 +154,13 @@ func (h *Host) wanted(s PerVRF) []instance {
 	return want
 }
 
-// GateOpen reports whether the gate opens, with the devices in netDir: no gate file, or a virtual
-// router's device it names that is up and whose proto_down is 0, as vrrpd keeps a master's
-// devices. networkd brings a device up once udev initialized it, whose rule holds it down first,
-// so a device that networkd just created is none. A device that does not exist is held down, and a
-// gate that cannot be read is closed.
+// GateOpen reports whether the gate is open, using the devices in netDir. It is open if there is no
+// gate file, or if one of the virtual router's devices in the file is up and has proto_down 0,
+// which is how vrrpd keeps a master's devices.
+//
+// A device that networkd just created does not open the gate. networkd only brings it up after udev
+// has initialised it, and udev's rule first holds it down. A missing device counts as held down,
+// and a gate file that cannot be read as closed.
 func GateOpen(netDir, gate string) bool {
 	data, err := os.ReadFile(gate)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -171,7 +177,7 @@ func GateOpen(netDir, gate string) bool {
 	return false
 }
 
-// attribute is the sysfs attribute name of the device in netDir, "" when it cannot be read.
+// attribute returns the sysfs attribute name of the device in netDir, or "" if it cannot be read.
 func attribute(netDir, dev, name string) string {
 	data, err := os.ReadFile(filepath.Join(netDir, dev, name))
 	if err != nil {
@@ -180,14 +186,13 @@ func attribute(netDir, dev, name string) string {
 	return strings.TrimSpace(string(data))
 }
 
-// isUp reports whether a device's flags, as sysfs shows them in hex, hold IFF_UP.
+// isUp reports whether a device's flags have IFF_UP. sysfs shows the flags in hex.
 func isUp(flags string) bool {
 	v, err := strconv.ParseUint(strings.TrimPrefix(flags, "0x"), 16, 32)
 	return err == nil && v&unix.IFF_UP != 0
 }
 
-// stopUnwanted stops and resets the units of s that systemd holds and that are no instance of
-// want.
+// stopUnwanted stops and resets the units of s that systemd has loaded and that are not in want.
 func (h *Host) stopUnwanted(ctx context.Context, s PerVRF, want []instance) []error {
 	var patterns []string
 	for _, svc := range s.Units {
@@ -214,16 +219,16 @@ func (h *Host) stopUnwanted(ctx context.Context, s PerVRF, want []instance) []er
 	return errs
 }
 
-// runInstance waits until deadline at most for the devices of the instance in, then starts it
-// when it does not run, restarts it when s restarts running instances or it is bound to a device
-// its VRF no longer has, and reloads it otherwise. started reports a start or restart that
-// systemd queued, which awaitStarted waits for.
+// runInstance waits until deadline for the devices of the instance in. It then starts the instance
+// if it does not run. It restarts it if s has Restart or the instance is bound to an old device of
+// its VRF, and otherwise reloads it. started is set if systemd queued a start or restart, which
+// awaitStarted waits for.
 func (h *Host) runInstance(ctx context.Context, s PerVRF, in instance, deadline time.Time) (started bool, err error) {
 	if problem := h.awaitDevices(ctx, s, in, deadline); problem != "" {
 		return false, fmt.Errorf("failed to run %s, %s", in.unit, problem)
 	}
-	// The wait for the devices may outlast the role the gate opened for; the next run stops an
-	// instance whose gate closed while it ran.
+	// The gate may have closed during the wait for the devices. If it closes later, the next run
+	// stops the instance.
 	if !GateOpen(h.NetDir, filepath.Join(s.Dir, in.svc.Gate(in.vrf))) {
 		return false, nil
 	}
@@ -248,9 +253,9 @@ func (h *Host) runInstance(ctx context.Context, s PerVRF, in instance, deadline 
 	return true, nil
 }
 
-// awaitStarted waits startWait at most for the units started to be active or failed, asking each
-// at least once, also after the wait for another used up the time, and fails naming those that
-// are not active then, with their substate.
+// awaitStarted waits at most startWait until the started units are active or failed. It checks each
+// unit at least once, even if the time has already run out. It returns an error with the substate
+// for each unit that is not active.
 func (h *Host) awaitStarted(ctx context.Context, started []string) []error {
 	deadline := time.Now().Add(startWait)
 	var errs []error
@@ -275,14 +280,15 @@ func (h *Host) awaitStarted(ctx context.Context, started []string) []error {
 	return errs
 }
 
-// resetFailed forgets that unit failed, so that it may start again, and that a unit stopped
-// failed, so that it leaves systemd's list. A unit that did not fail stays as it is.
+// resetFailed resets the failed state of a unit. A unit can then start again, and a stopped one
+// disappears from systemd's list. A unit that has not failed does not change.
 func (h *Host) resetFailed(ctx context.Context, unit string) {
 	_, _ = h.Run.Exec(ctx, tool.Cmd{Name: "systemctl", Args: []string{"reset-failed", unit}, Quiet: true})
 }
 
-// awaitDevices waits until deadline at most for the devices the instance in needs: its VRF's and
-// the links its config serves. It says why the instance cannot run, or is "" once they exist.
+// awaitDevices waits until deadline for the devices that the instance in needs: its VRF's device
+// and the links in its config. It returns "" once they exist, or otherwise why the instance cannot
+// run.
 func (h *Host) awaitDevices(ctx context.Context, s PerVRF, in instance, deadline time.Time) string {
 	var devices []string
 	if s.Links != nil {
@@ -317,10 +323,10 @@ func (h *Host) awaitDevices(ctx context.Context, s PerVRF, in instance, deadline
 	return ""
 }
 
-// renderedVRFs are the VRFs of the configs of the service svc that an output rendered into dir,
-// the default VRF first, then by name. A file whose name does not match ShortName is left out, so
-// only a VRF's name reaches a command line: every VRF's name matches it, as the kind VRF refuses
-// names over 15 characters.
+// renderedVRFs returns the VRFs that have a config of the service svc in dir, sorted by name with
+// the default one first. Files with a name that does not match ShortName are ignored, so that only
+// VRF names are used on a command line. All VRF names match, because the kind VRF refuses names
+// over 15 characters.
 func renderedVRFs(dir string, svc Service) []string {
 	entries, _ := os.ReadDir(dir)
 	var vrfs []string
@@ -333,9 +339,9 @@ func renderedVRFs(dir string, svc Service) []string {
 	return vrfs
 }
 
-// staleDevice says why the VRF service whose device index record holds no longer serves the VRF's
-// device, or "": systemd binds its sockets to the ifindex at start, and a re-created VRF gets a
-// new one, which chalkos-router services restarts the service on.
+// staleDevice returns why the VRF's service no longer uses the VRF's current device, or "" if it
+// does. record is the service's device index record. systemd binds the sockets to the ifindex at
+// start. A VRF that was created again has a new one, so the service must be restarted.
 func (h *Host) staleDevice(vrf, record string) string {
 	index := func(path string) string {
 		data, err := os.ReadFile(path)

@@ -1,8 +1,9 @@
-// Package links does for a router on the container platform what udev does for one on a machine
-// of its own, which a container runs no udev for: chalkos-router links watch prepares each network
-// device the kernel adds. It holds a virtual router's device down, as the VRRP rule of udev does
-// before networkd brings the device up, and applies the device's keys of sysctl.d, as systemd's
-// rule of udev does.
+// Package links prepares network devices for a router on the container platform. On a machine, udev
+// does this, but there is no udev in a container.
+//
+// chalkos-router links watch prepares each device that the kernel adds. It holds down a virtual
+// router's device, like the udev rule for VRRP does before networkd brings the device up. It also
+// applies the device's sysctl.d keys, like systemd's udev rule does.
 package links
 
 import (
@@ -14,20 +15,21 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Event is a network device the kernel announces, by its index and name, and whether it went.
+// Event is a network device that the kernel announces, with its index and name. Gone is set if it
+// was removed.
 type Event struct {
 	Index int
 	Name  string
 	Gone  bool
 }
 
-// ErrClosed is Watch's error once the kernel's announcements end.
+// ErrClosed is returned by Watch when the kernel's announcements end.
 var ErrClosed = errors.New("the announcements of the network devices ended")
 
-// Watch calls added once for each device of events by its index: new for a device it had not seen,
-// and not new for one of listed, the devices the kernel listed once events began, which may have
-// been added between the two; a device that went and comes again is new. It returns ErrClosed once
-// events closes, and nil once ctx ends.
+// Watch calls added once for each device in events, identified by its index. The argument new is
+// false for the devices in listed. Those are the devices that existed after events began, so some
+// may also be in events. A device that was removed and comes back is new. Watch returns ErrClosed
+// when events closes, and nil when ctx ends.
 func Watch(ctx context.Context, events <-chan Event, listed map[int]bool, added func(ctx context.Context, name string, new bool)) error {
 	seen := map[int]bool{}
 	for {
@@ -50,10 +52,12 @@ func Watch(ctx context.Context, events <-chan Event, listed map[int]bool, added 
 	}
 }
 
-// Prepare holds the device name down when it is a new virtual router's device, as vrrpd lets the
-// master's up, and then applies its keys of sysctl.d with systemd-sysctl, the program at that path,
-// which a device that was there may take again. A virtual router's device that was there may be a
-// master's, so it stays as it is. It returns what failed.
+// Prepare applies the sysctl.d keys of the device name with systemd-sysctl, whose path is sysctl.
+// This can be repeated for an existing device.
+//
+// Before that, it holds the device down if it is a new device of a virtual router, because vrrpd
+// brings up the master's device. An existing one may be a master's, so it is not changed. Prepare
+// returns the errors of the steps that failed.
 func Prepare(ctx context.Context, run tool.Runner, sysctl, name string, new bool) error {
 	var errs []error
 	if new && derive.IsVRRPDevice(name) {

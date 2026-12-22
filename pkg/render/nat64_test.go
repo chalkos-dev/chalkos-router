@@ -11,14 +11,19 @@ import (
 	"testing"
 )
 
-// The forward chain accepts the NAT64 links' translated traffic ahead of the policies, from a
-// VRF's link by sdifname: out of a link the prefix's IPv6 and IPv4 from the pool or the inner
-// address, into it IPv6 to the prefix and IPv4 to an explicit pool; destination NAT translates
-// nothing out of a NAT64's link or to its prefix or explicit pool; source NAT translates nothing
-// into a NAT64's link or from an explicit pool and masquerades an own pool's inner address, ahead
-// of the NATRules; a VRF's conntrack zone holds its NAT64's link; and a VRF's resolver opens port
-// 53 in its VRF alone. Without policies between zones the forward chain accepts everything, and
-// without NATRules an explicit pool needs no source NAT chain.
+// Checks the firewall's rules for NAT64:
+//
+//   - The forward chain accepts the translated traffic of the NAT64 links before the policies. A VRF's
+//     link is matched by sdifname. Out of a link it accepts the prefix's IPv6 and IPv4 from the pool or
+//     the inner address. Into it, it accepts IPv6 to the prefix and IPv4 to an explicit pool.
+//   - Destination NAT does not translate traffic out of a NAT64's link or to its prefix or explicit
+//     pool.
+//   - Source NAT does not translate traffic into a NAT64's link or from an explicit pool. It
+//     masquerades the inner address of an empty pool, before the NATRules.
+//   - A VRF's conntrack zone includes its NAT64's link, and a VRF's resolver only opens port 53 in its
+//     own VRF.
+//   - Without policies between zones, the forward chain accepts everything. Without NATRules, an
+//     explicit pool needs no source NAT chain.
 func TestNAT64Firewall(t *testing.T) {
 	docs := map[string][]any{
 		"VRF":            {routerDoc(t, "VRF", "guest", `{"table": 300, "interfaces": ["eth3", "eth4"], "conntrackZone": 1}`)},
@@ -60,8 +65,8 @@ func TestNAT64Firewall(t *testing.T) {
 			"\t\tip saddr 169.254.111.206 meta l4proto { tcp, udp } masquerade to :61001-65535 comment \"NAT64 guest\"\n" +
 			"\t\tip saddr 169.254.111.206 masquerade comment \"NAT64 guest\"\n" +
 			"\t\tmeta nfproto ipv4 oifname { \"eth4\" } masquerade\n",
-		// A DNAT rule leaves the translated IPv4 that leaves a NAT64's link, and an explicit
-		// pool's addresses, alone.
+		// A DNAT rule does not apply to the translated IPv4 traffic from a NAT64's link or to an
+		// explicit pool's addresses.
 		"\t\ttype nat hook prerouting priority dstnat; policy accept;\n" +
 			"\t\tiifname \"n64-edge\" accept comment \"NAT64 edge\"\n" +
 			"\t\tip6 daddr 64:ff9b::/96 accept comment \"NAT64 edge\"\n" +
@@ -86,8 +91,8 @@ func TestNAT64Firewall(t *testing.T) {
 	if got := ruleset(open); !strings.Contains(got, "\t\tip saddr 169.254.111.206 masquerade comment \"NAT64 guest\"\n") {
 		t.Errorf("a ruleset without NATRules lacks the masquerade of an own pool:\n%s", got)
 	}
-	// A VRF without a conntrack zone leaves its NAT64's link out of the zones, and the forward
-	// chain still picks the link by sdifname.
+	// Without a conntrack zone for the VRF, its NAT64's link is not in any zone. The forward chain
+	// still matches the link by sdifname.
 	zoneless := maps.Clone(docs)
 	zoneless["VRF"] = []any{routerDoc(t, "VRF", "guest", `{"table": 300, "interfaces": ["eth3", "eth4"]}`)}
 	got = ruleset(zoneless)
@@ -99,8 +104,9 @@ func TestNAT64Firewall(t *testing.T) {
 	}
 }
 
-// A dnat rule whose destination is wider than a NAT64's pool translates the connections the NAT64
-// does not take; the validator router refuses a destination inside the pool or the prefix.
+// If the destination of a dnat rule is wider than a NAT64's pool, the rule translates the
+// connections that the NAT64 does not use. The validator router refuses a destination inside the
+// pool or the prefix.
 func TestNATRuleWiderThanNAT64Pool(t *testing.T) {
 	nat64 := routerDoc(t, "NAT64", "edge", `{"prefix": "64:ff9b::/96", "pool4": [{"prefix": "192.0.2.8/30", "ports": "61001-65535", "protocols": ["tcp"]}]}`)
 	zone := routerDoc(t, "FirewallZone", "wan", `{"interfaces": ["eth0"]}`)
@@ -111,10 +117,9 @@ func TestNATRuleWiderThanNAT64Pool(t *testing.T) {
 	}
 }
 
-// The Jool renderer guards, with an internal error, what jool file check passes and the kernel
-// refuses once chalkos-nat64 loads an instance, and values that would add to the JSON Jool reads,
-// were it written by hand. The validator router refuses NAT64s that share a prefix, a pool's
-// address or a link.
+// Values that pass jool file check but that the kernel refuses when the instance is loaded are
+// internal errors. So are values that would add to Jool's JSON if it were built from strings. The
+// validator router refuses NAT64s that share a prefix, a pool's address or a link.
 func TestJoolRefusals(t *testing.T) {
 	nat64 := func(name, spec string) any { return routerDoc(t, "NAT64", name, spec) }
 	pool := func(entries string) any { return nat64("edge", `{"prefix": "64:ff9b::/96", "pool4": [`+entries+`]}`) }
@@ -123,7 +128,7 @@ func TestJoolRefusals(t *testing.T) {
 		docs []any
 		want string
 	}{
-		// What jool file check passes and the kernel refuses once chalkos-nat64 loads the instance.
+		// These pass jool file check, but the kernel refuses them when the instance is loaded.
 		"a name of 12 characters": {[]any{nat64("abcdefghijkl", `{"prefix": "64:ff9b::/96", "pool4": []}`)},
 			"internal error: NAT64 abcdefghijkl: its link n64-abcdefghijkl is longer than an interface name's 15 characters; chalkd checks the config against the schemas, the rules and the validators before it renders"},
 		"a prefix of 95 bits": {[]any{nat64("edge", `{"prefix": "64:ff9b::/95", "pool4": []}`)}, `internal error: NAT64 edge: the prefix 64:ff9b::/95 ` + notPrefix},
@@ -133,7 +138,7 @@ func TestJoolRefusals(t *testing.T) {
 		"a pool of a /15":     {[]any{pool(`{"prefix": "198.18.0.0/15", "ports": "61001-65535", "protocols": ["tcp"]}`)}, `internal error: NAT64 edge: pool entry 1: 198.18.0.0/15 is no IPv4 range of 16 bits or more`},
 		"ephemeral ports":     {[]any{pool(`{"prefix": "192.0.2.8/30", "ports": "1-65535", "protocols": ["tcp"]}`)}, "internal error: NAT64 edge: pool entry 1: the ports 1-65535 take the kernel's ephemeral ports, 32768 to 60999, which Jool refuses"},
 		"one ephemeral port":  {[]any{pool(`{"prefix": "192.0.2.8/30", "ports": 40000, "protocols": ["icmp"]}`)}, "internal error: NAT64 edge: pool entry 1: the ports 40000 take the kernel's ephemeral ports"},
-		// Values that would add to the JSON Jool reads, were it written by hand.
+		// These would add to Jool's JSON if it were built from strings.
 		"a prefix that adds a key": {[]any{nat64("edge", `{"prefix": "64:ff9b::/96\", \"framework\": \"iptables", "pool4": []}`)}, "internal error: NAT64 edge: netip.ParsePrefix"},
 		"ports that add a key":     {[]any{pool(`{"prefix": "192.0.2.8/30", "ports": "61001-65535\", \"mark\": \"1", "protocols": ["tcp"]}`)}, "is no range of ports"},
 	} {
@@ -141,9 +146,9 @@ func TestJoolRefusals(t *testing.T) {
 	}
 }
 
-// Jool's instance takes no protocol the schema does not: a pool entry renders an entry per
-// protocol of Jool's own words, whatever else the document names, and an entry of none of them is
-// an internal error, not an entry the pool drops.
+// Jool's instance only gets protocols that the schema allows. A pool entry renders one entry per
+// protocol with Jool's names and ignores others in the document. An entry without any valid
+// protocol is an internal error, so it is not dropped silently.
 func TestJoolProtocols(t *testing.T) {
 	nat64 := func(protocols string) map[string][]any {
 		return map[string][]any{"NAT64": {routerDoc(t, "NAT64", "edge", `{"prefix": "64:ff9b::/96", "pool4": [{"prefix": "192.0.2.8/30", "ports": "61001-65535", "protocols": [`+protocols+`]}]}`)}}
@@ -167,10 +172,10 @@ func TestJoolProtocols(t *testing.T) {
 	refused(t, []string{"jool"}, nat64(`"tcp\", \"mark\": \"1"`), "internal error: NAT64 edge: pool entry 1 names no protocol Jool takes")
 }
 
-// Each NAT64 renders Jool's file and its link's: an explicit pool's prefixes are routed to the
-// inner end, and an empty pool4 takes the inner address with the ports 61001-65535. The /30 of a
-// NAT64's link comes from the hash of its name alone, so a NAT64 keeps it while others come and
-// go; a VRF's NAT64 names the VRF and its table.
+// Each NAT64 renders Jool's file and its link's file. An explicit pool's prefixes are routed to the
+// inner end. An empty pool4 uses the inner address with the ports 61001-65535. The /30 of a NAT64's
+// link only depends on the hash of its name, so it stays the same when other NAT64s are added or
+// removed. The file of a NAT64 in a VRF contains the VRF and its table.
 func TestNAT64Links(t *testing.T) {
 	edge := routerDoc(t, "NAT64", "edge", `{"prefix": "64:ff9b::/96", "pool4": [{"prefix": "192.0.2.8/30", "ports": "61001-65535", "protocols": ["tcp", "udp"]}, {"prefix": "192.0.2.8/30", "ports": "1-1000", "protocols": ["icmp"]}]}`)
 	guest := routerDoc(t, "NAT64", "guest", `{"vrf": "guest", "prefix": "64:ff9b::/96", "pool4": []}`)
@@ -178,7 +183,7 @@ func TestNAT64Links(t *testing.T) {
 		"VRF":     {routerDoc(t, "VRF", "guest", `{"table": 300, "interfaces": ["eth3"]}`)},
 		"Network": {doc(t, "Network", "40-guest", `{"match": {"name": "eth3"}}`)},
 	}
-	// rendered renders the output jool of the NAT64 documents nat64 beside the VRF guest.
+	// rendered renders the output jool for the given NAT64 documents and the VRF guest.
 	rendered := func(nat64 ...any) string {
 		t.Helper()
 		docs := map[string][]any{"NAT64": nat64}
@@ -217,7 +222,7 @@ func TestNAT64Links(t *testing.T) {
 	if !slices.Equal(g.Pool4, want) {
 		t.Errorf("guest's pool4 = %v, want %v", g.Pool4, want)
 	}
-	// guest keeps its link without edge.
+	// guest keeps the same link without edge.
 	var alone nat64Link
 	read(rendered(guest), "guest.veth", &alone)
 	if !reflect.DeepEqual(alone, links["guest"]) {
@@ -225,9 +230,9 @@ func TestNAT64Links(t *testing.T) {
 	}
 }
 
-// router-networkd leaves each NAT64's link unmanaged with a .network that networkd picks for it
-// before the node's own, also without VRFs, and refuses a Network that networkd would pick first,
-// a Network of the unit's name and a NetDev that creates a device of the link's name.
+// router-networkd leaves each NAT64's link unmanaged, also without VRFs, with a .network that
+// networkd uses before the node's own. It refuses a Network that networkd would use first, a
+// Network with the unit's name and a NetDev that creates a device with the link's name.
 func TestNAT64Units(t *testing.T) {
 	nat64 := func(name string) any {
 		return routerDoc(t, "NAT64", name, `{"prefix": "64:ff9b::/96", "pool4": []}`)
@@ -255,19 +260,19 @@ func TestNAT64Units(t *testing.T) {
 		"Network 00-n64-edge takes the name of NAT64 edge's unit; rename the document")
 	refused(t, args, map[string][]any{"NAT64": {nat64("edge")}, "NetDev": {doc(t, "NetDev", "10-dummy", `{"netDev": {"kind": "dummy", "name": "n64-edge"}}`)}},
 		"NetDev 10-dummy creates the device n64-edge, the link of NAT64 edge; give the device another name")
-	// The NAT64's rules refuse a name whose link is longer than an interface's name.
+	// The NAT64's rules refuse a name whose link's name would be too long for an interface.
 	refused(t, args, map[string][]any{"NAT64": {nat64("abcdefghijkl")}},
 		"internal error: NAT64 abcdefghijkl: its link n64-abcdefghijkl is no interface name of 15 characters; chalkd checks the config against the schemas, the rules and the validators before it renders")
-	// A .netdev of the unit's name is another file than the unit's .network.
+	// A .netdev with the unit's name does not conflict with the unit's .network.
 	if _, err := unitFiles(t, args, map[string][]any{"NAT64": {nat64("edge")}, "NetDev": {doc(t, "NetDev", "00-n64-edge", `{"netDev": {"kind": "dummy", "name": "d0"}}`)}}); err != nil {
 		t.Errorf("a NetDev of the unit's name: %v", err)
 	}
 }
 
-// TAYGA's output holds per NAT64 TAYGA's config of the prefix and the dynamic pool, the source NAT
-// of its namespace, which masquerades the pool to the inner address within the ports 61001-65535
-// or translates it to an explicit pool's addresses, and the link's file. It guards a pool of more
-// than one entry and other ports or protocols than the defaults.
+// For each NAT64, the output tayga has TAYGA's config with the prefix and the dynamic pool, the
+// source NAT of its namespace and the link's file. The source NAT masquerades the pool as the inner
+// address with the ports 61001-65535, or translates it to an explicit pool's addresses. A pool with
+// several entries or with other ports or protocols than the defaults is an internal error.
 func TestTayga(t *testing.T) {
 	guest := routerDoc(t, "NAT64", "guest", `{"prefix": "2001:db8:64::/96", "pool4": []}`)
 	edge := routerDoc(t, "NAT64", "edge", `{"prefix": "64:ff9b::/96", "pool4": [{"prefix": "192.0.2.8/30", "ports": "61001-65535", "protocols": ["tcp", "udp", "icmp"]}]}`)

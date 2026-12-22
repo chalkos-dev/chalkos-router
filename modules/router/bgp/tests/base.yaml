@@ -1,4 +1,4 @@
-# A BGP instance with one peer, whose AS number a later delivery may not change.
+# A BGP instance with one peer. A later delivery may not change its AS number.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: BGP
 metadata: {name: bgp}

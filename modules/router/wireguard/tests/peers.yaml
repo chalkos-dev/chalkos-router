@@ -1,5 +1,5 @@
-# Peers of one WireGuard that the model refuses: one with the public key of another, one whose
-# allowed IPs overlap another's, and one that takes a default route.
+# Peers that the model refuses: one with the same public key as another, one whose allowed IPs
+# overlap with another's, and one with a default route.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

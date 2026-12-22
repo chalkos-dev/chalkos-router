@@ -1,11 +1,11 @@
-// Package kernel reads the kernel's state that the router's hooks report: its routes, through
-// netlink.
+// Package kernel reads and changes the kernel's network state through netlink: routes, addresses,
+// network devices and the redirects of shaped links.
 package kernel
 
 // KernelRoute is a route in the kernel's routing tables.
 type KernelRoute struct {
 	Destination string
-	// Type and Protocol are the kernel's names, or numbers it has no name for.
+	// Type and Protocol are the kernel's names, or numbers if there is no name.
 	Type, Protocol string
 	Table, Metric  uint32
 	NextHops       []*NextHop
@@ -13,8 +13,9 @@ type KernelRoute struct {
 
 // NextHop is a next hop of a kernel route.
 type NextHop struct {
-	// Gateway is empty for a route on the link alone.
+	// Gateway is empty for a route without a gateway.
 	Gateway, Interface string
-	// Weight is the next hop's weight among several, from 1; 0 for a route of one next hop.
+	// Weight is the next hop's weight, from 1, if there are several. It is 0 for a route with one
+	// next hop.
 	Weight uint32
 }

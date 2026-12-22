@@ -1,5 +1,4 @@
-# The container test, test/container, as one program, which the app container-test runs: it builds
-# from chalkos-router's source and vendored modules.
+# The container test, test/container, as a program. The app container-test runs it.
 { chalkos-router }:
 chalkos-router.overrideAttrs {
   pname = "chalkos-router-container-e2e";

@@ -1,5 +1,5 @@
-# The repository's checks beside the image's tests: the Go tests and vet, the format of the Go
-# and Nix code, and that go.mod and flake.lock pin the same chalkos.
+# Checks besides the image's tests: the Go tests and vet, the format of the Go and Nix code, and
+# that go.mod and flake.lock pin the same chalkos.
 {
   pkgs,
   chalkos-router,
@@ -8,14 +8,14 @@
   routerChecks,
 }:
 let
-  # A hook table or descriptor as the goldens hold it: store paths, which change with every build,
-  # as <store>.
+  # Replaces the store paths in a hook table or descriptor by <store>, because they change with
+  # every build.
   normalize = ''walk(if type == "string" then gsub("/nix/store/[a-z0-9]{32}-[^/]*"; "<store>") else . end)'';
 in
 {
-  # The router image's hook table and orchestration descriptor, as chalkd and chalkctl read them,
-  # against their golden files; regenerate them with
-  # nix build .#checks.x86_64-linux.hooks 2>&1 | less, or with the jq of the check.
+  # Compares the router image's hook table and orchestration descriptor with their golden files. To
+  # regenerate these, use the diff that nix build .#checks.x86_64-linux.hooks prints, or run the
+  # check's jq command.
   hooks =
     pkgs.runCommand "chalkos-router-hooks-golden"
       {
@@ -47,7 +47,7 @@ in
     doCheck = false;
   };
 
-  # Exercise the selector against the real exports without building the VMs.
+  # Tests the selector with the flake's real exports, without building the VMs.
   ci-matrix =
     let
       e2e = builtins.attrNames routerChecks.e2e;
@@ -103,8 +103,8 @@ in
           echo "$unformatted" >&2
           exit 1
         fi
-        # go.mod requires the chalkos that flake.lock pins: the commit of a pseudo-version, or the
-        # tag the flake's input names.
+        # go.mod must require the chalkos that flake.lock pins: the commit of a pseudo-version, or
+        # the tag in the flake's input.
         want=$(grep -oP 'github.com/chalkos-dev/chalkos \Kv\S+' go.mod)
         rev=$(jq -r .nodes.chalkos.locked.rev flake.lock)
         ref=$(jq -r '.nodes.chalkos.original.ref // .nodes.chalkos.original.rev' flake.lock)

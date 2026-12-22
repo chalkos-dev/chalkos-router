@@ -10,11 +10,11 @@ import (
 	"strings"
 )
 
-// tables are the routing tables the kernel names, by name.
+// tables are the routing tables for which the kernel has names.
 var tables = map[string]uint32{"default": 253, "main": 254, "local": 255}
 
-// protocols are the route protocols the kernel names, as iproute2 does, nat64, the protocol of the
-// routes of the router's NAT64 prefixes, and dhcp-pd, that of the prefixes its DHCPv6 servers
+// protocols are the route protocols with the names that iproute2 uses. Two are the router's own:
+// nat64 for the routes to its NAT64 prefixes, and dhcp-pd for the prefixes that its DHCPv6 servers
 // delegate.
 var protocols = map[uint8]string{
 	1: "redirect", 2: "kernel", 3: "boot", 4: "static", 8: "gated", 9: "ra", 10: "mrt", 11: "zebra", 12: "bird",
@@ -25,7 +25,7 @@ var protocols = map[uint8]string{
 // routeTypes are the kernel's route types, by number.
 var routeTypes = []string{"unspec", "unicast", "local", "broadcast", "anycast", "multicast", "blackhole", "unreachable", "prohibit", "throw"}
 
-// protocolName is the name of a route protocol, or its number.
+// protocolName returns the name of a route protocol, or its number if it has none.
 func protocolName(p uint8) string {
 	if name, ok := protocols[p]; ok {
 		return name
@@ -33,7 +33,7 @@ func protocolName(p uint8) string {
 	return strconv.Itoa(int(p))
 }
 
-// typeName is the name of a route type, or its number.
+// typeName returns the name of a route type, or its number if it has none.
 func typeName(t uint8) string {
 	if int(t) < len(routeTypes) {
 		return routeTypes[t]
@@ -41,8 +41,8 @@ func typeName(t uint8) string {
 	return strconv.Itoa(int(t))
 }
 
-// Filter is what a Routes request keeps: routes within a prefix, the kernel's of one protocol and
-// one table, or of every table.
+// Filter selects the routes for a Routes request: those within a prefix and, for the kernel's
+// routes, those of one protocol and of one or all tables.
 type Filter struct {
 	prefix    netip.Prefix
 	protocol  string
@@ -50,8 +50,8 @@ type Filter struct {
 	allTables bool
 }
 
-// NewFilter reads a Routes request's prefix, protocol and table; empty ones keep every prefix,
-// every protocol and the main table.
+// NewFilter reads the prefix, protocol and table of a Routes request. An empty prefix or protocol
+// matches all, and an empty table means the main table.
 func NewFilter(prefix, protocol, table string) (Filter, error) {
 	f := Filter{protocol: protocol, table: tables["main"]}
 	if prefix != "" {
@@ -66,7 +66,7 @@ func NewFilter(prefix, protocol, table string) (Filter, error) {
 		if err != nil {
 			return f, fmt.Errorf("protocol %q is none the kernel names, such as kernel, static, ra, dhcp or bgp, nor a number from 0 to 255", protocol)
 		}
-		// The kernel's routes carry the name of a protocol that has one.
+		// The kernel's routes have the protocol's name if there is one.
 		f.protocol = protocolName(uint8(n))
 	}
 	switch {
@@ -96,12 +96,12 @@ func (f Filter) Within(d string) bool {
 	return err == nil && p.Addr().Is4() == f.prefix.Addr().Is4() && p.Bits() >= f.prefix.Bits() && f.prefix.Contains(p.Addr())
 }
 
-// Keeps reports whether the filter keeps the kernel route.
+// Keeps reports whether the kernel route matches the filter.
 func (f Filter) Keeps(r *KernelRoute) bool {
 	return (f.allTables || r.Table == f.table) && (f.protocol == "" || r.Protocol == f.protocol) && f.Within(r.Destination)
 }
 
-// Kernel keeps the kernel routes the filter keeps.
+// Kernel returns the kernel routes that match the filter.
 func (f Filter) Kernel(routes []*KernelRoute) []*KernelRoute {
 	var kept []*KernelRoute
 	for _, r := range routes {
@@ -112,8 +112,8 @@ func (f Filter) Kernel(routes []*KernelRoute) []*KernelRoute {
 	return kept
 }
 
-// Families are the address families, ipv4 and ipv6, of the routes the filter keeps: the prefix's
-// alone, or both.
+// Families returns the address families, ipv4 and ipv6, of the routes that the filter matches. With
+// a prefix, that is only the prefix's family.
 func (f Filter) Families() []string {
 	switch {
 	case !f.prefix.IsValid():
@@ -124,15 +124,16 @@ func (f Filter) Families() []string {
 	return []string{"ipv6"}
 }
 
-// Prefix is the address range whose routes the filter keeps; invalid for every one.
+// Prefix returns the filter's address range. It is invalid if the filter matches all ranges.
 func (f Filter) Prefix() netip.Prefix { return f.prefix }
 
-// WantsBGP reports whether the filter keeps BGP's paths: for the protocol bgp, or for any.
+// WantsBGP reports whether the filter matches BGP's paths, which is the case for the protocol bgp
+// or no protocol.
 func (f Filter) WantsBGP() bool {
 	return f.protocol == "" || f.protocol == "bgp"
 }
 
-// sortKernel orders kernel routes by table, family, destination and metric.
+// sortKernel sorts kernel routes by table, family, destination and metric.
 func sortKernel(routes []*KernelRoute) {
 	slices.SortStableFunc(routes, func(a, b *KernelRoute) int {
 		if c := cmp.Compare(a.Table, b.Table); c != 0 {
@@ -145,8 +146,7 @@ func sortKernel(routes []*KernelRoute) {
 	})
 }
 
-// comparePrefixes orders address ranges by family, address and length, and other strings after
-// them.
+// comparePrefixes sorts address ranges by family, address and length, and other strings after them.
 func comparePrefixes(a, b string) int {
 	pa, errA := netip.ParsePrefix(a)
 	pb, errB := netip.ParsePrefix(b)

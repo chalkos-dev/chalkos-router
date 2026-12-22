@@ -1,10 +1,11 @@
-# DNS on router images whose chalkos.router.resolver.enable is true: a DNS resolver with DNS64 per
-# VRF, which the output unbound renders for Unbound (default.nix). A resolver's DNS64 prefix names
-# no NAT64 document: it may be that of a NAT64 another router runs.
+# The Resolver kind: a DNS resolver with DNS64 per VRF, which the output unbound renders for Unbound
+# (default.nix). The DNS64 prefix does not refer to a NAT64 document, because another router may run
+# that NAT64.
 #
 # CEL's cost limit (chalkos's docs/reference/extension-runtime.md) allows two nested loops over a
-# config's lists. So the rules over the local zones' records loop over the records flattened. Checks
-# across documents too costly for CEL live in the output unbound's renderer and its check.
+# config's lists. The rules over the local zones' records therefore loop over the flattened records.
+# Checks across documents that cost too much for CEL are in the output unbound's renderer and its
+# check.
 {
   chalkosLib,
   lib,
@@ -22,18 +23,19 @@ let
     listenFamily
     ;
 
-  # A DNS name in lower case: labels of letters, digits, dashes and underscores, without the root's
-  # dot.
+  # A DNS name in lower case, without the final dot. Labels have letters, digits, dashes and
+  # underscores.
   dnsName = types.strMatching "([a-z0-9_]([-a-z0-9_]{0,61}[a-z0-9])?[.])*[a-z0-9_]([-a-z0-9_]{0,61}[a-z0-9])?";
 
-  # The records of the local zones, self, flattened. A loop over them costs as much as two nested
-  # loops, so their rules call isDNSName() and isRecordData(), which cost what a scan of their
-  # string costs, and no regular expression.
+  # The records of the local zones, self, as a flat list. A loop over them already costs as much as
+  # two nested loops. Their rules therefore use isDNSName() and isRecordData(), which only cost a
+  # scan of the string, and no regular expressions.
   records = "self.map(z, z.records).flatten()";
-  # What the data of a record of each type is, as isRecordData() reads it, for a message that says
-  # "which is no <data>".
+  # Describes the data that isRecordData() expects for each record type. Used in the message "which
+  # is no <data>".
   recordData = ''{"A": "IPv4 address", "AAAA": "IPv6 address", "CNAME": "DNS name in lower case without the root's dot", "PTR": "DNS name in lower case without the root's dot", "MX": "preference from 0 to 65535 and DNS name, a single space apart", "SRV": "priority, weight and port from 0 to 65535 and DNS name, a single space apart", "TXT": "text of 1 to 255 printable characters without quotes or backslashes"}'';
-  # Whether a local zone named z holds ipv4only.arpa or a name below it, which DNS64 answers.
+  # Whether a local zone named z contains ipv4only.arpa or a name below it. DNS64 answers those
+  # names.
   overIPv4Only =
     z:
     ''(${z} == "ipv4only.arpa" || ${z}.endsWith(".ipv4only.arpa") || "ipv4only.arpa".endsWith("." + ${z}))'';
@@ -202,7 +204,8 @@ in
           {
             description = "The names of local zones and their records are DNS names of 253 characters at most.";
             rule = "self.all(z, isDNSName(z.name)) && ${records}.all(r, isDNSName(r.name))";
-            # The schema's pattern takes the labels, so a name this rule refuses is too long.
+            # The schema's pattern has already checked the labels, so a name that fails here is too
+            # long.
             messageExpression = ''"the name " + (self.map(z, z.name) + ${records}.map(r, r.name)).filter(n, !isDNSName(n))[0] + " holds more than 253 characters"'';
           }
           {

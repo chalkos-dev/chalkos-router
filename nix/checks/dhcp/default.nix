@@ -1,22 +1,19 @@
-# The VM check dhcp: Kea's DHCPv4 and DHCPv6 servers on the configs the dhcp and dhcp6 examples
-# render (modules/router/tests), those of the default VRF and those of the VRFs guest and access,
-# with their sockets bound to their VRF's device as their units bind them, behind the dhcp6
-# example's firewall. Clients run in network namespaces: busybox's udhcpc on lan0 and on vlan20, in
-# guest, and dhcpcd on lan0 and, as a home router, on cust0, in access. The clients get their pools'
-# addresses, reservations, options and boot files; the home router's delegated prefix is recorded by
-# chalkos-router-dhcp6-pd and routed in access's table by chalkos-router dhcp6 routes, and its
-# release removes both; chalkos-router diag dhcp-leases lists the leases of every VRF, which a
-# restart of the servers keeps; and the firewall without DHCPv6's opening answers no DHCPv6 client.
+# The VM check dhcp has three parts. Clients run in network namespaces, and the servers and relays
+# bind their sockets to their VRF's device like their units do.
 #
-# Then the dhcp-relay example's dnsmasq relays, of the default VRF and of the VRF guest, bound as
-# their units bind them, relay a client's DHCPv4 and DHCPv6 requests on lan0 and another client's
-# DHCPv4 requests on vlan20 to central Kea servers in a namespace of their own, whichever relay
-# starts first, behind the example's firewall; behind the firewall of the none example, which opens
-# no relay's ports, the clients get nothing.
-#
-# Last, a DHCPv4 server of a VRF whose gate names a virtual router's device runs, as chalkos-router
-# services runs it, only while that device is up, as vrrpd keeps a master's, and chalkos-router vrrp
-# watch has it follow each change.
+# 1. Kea's servers run with the rendered configs of the dhcp and dhcp6 examples (modules/router/tests),
+#    behind the dhcp6 example's firewall. busybox's udhcpc runs on lan0 and on vlan20 in the VRF
+#    guest. dhcpcd runs on lan0 and, as a home router, on cust0 in the VRF access. The check shows:
+#    - The clients get the addresses, reservations, options and boot files of their subnets.
+#    - chalkos-router-dhcp6-pd records the home router's delegated prefix, and chalkos-router dhcp6
+#      routes adds its route to access's table. A release removes both.
+#    - chalkos-router diag dhcp-leases lists the leases of every VRF, also after the servers restart.
+#    - Without the firewall's opening for DHCPv6, DHCPv6 clients get no answer.
+# 2. The dhcp-relay example's dnsmasq relays forward requests to central Kea servers in a namespace:
+#    DHCPv4 and DHCPv6 on lan0, and DHCPv4 on vlan20. It must not matter which relay starts first.
+#    Behind the firewall of the none example, which opens no relay ports, the clients get nothing.
+# 3. A DHCPv4 server is gated by a virtual router's device. chalkos-router services must only run it
+#    while the device is up, as on a master, and chalkos-router vrrp watch must react to each change.
 {
   pkgs,
   lib,
@@ -25,18 +22,18 @@ let
   kea = pkgs.callPackage ../../packages/kea.nix { };
   chalkos-router = pkgs.callPackage ../../packages/chalkos-router.nix { };
   tests = ../../../modules/router/tests;
-  # The hook as the image links it: chalkos-router under the name it runs the hook by.
+  # The hook as in the image: chalkos-router, linked under the hook's name.
   pdHook = pkgs.runCommand "chalkos-router-dhcp6-pd" { } ''
     mkdir -p $out/bin
     ln -s ${lib.getExe chalkos-router} $out/bin/chalkos-router-dhcp6-pd
   '';
-  # The configs' directory, as the output kea's.
+  # Stands in for the directory of the output kea.
   dir = "/run/kea-test";
   records = "/var/lib/router-dhcp6-pd/records";
-  # The configs' directory of the gated server's output.
+  # The same for the config of the gated server.
   gated = "/run/kea-gated";
-  # The dhcp6 example's configs with the hook of this check in place of the golden files', whose
-  # store path has its hash written as e's.
+  # The dhcp6 example's configs with this check's hook. The golden files have a store path whose
+  # hash is replaced by e's.
   kea6Configs = pkgs.runCommand "kea-dhcp6" { nativeBuildInputs = [ pkgs.jq ]; } ''
     mkdir $out
     for f in ${tests}/dhcp6/kea/*.json; do
@@ -45,19 +42,19 @@ let
         "$f" >$out/$(basename "$f")
     done
   '';
-  # What udhcpc got: its address, gateway, DNS server, domain, search domain, host name, boot
+  # Prints what udhcpc got: address, gateway, DNS server, domain, search domain, host name, boot
   # server and boot file.
   bound4 = pkgs.writeShellScript "bound4" ''
     [ "$1" = bound ] || exit 0
     echo "ip=$ip router=$router dns=$dns domain=$domain search=$search hostname=$hostname siaddr=$siaddr boot_file=$boot_file"
   '';
-  # What dhcpcd got: its DNS servers and search domains.
+  # Prints what dhcpcd got: DNS servers and search domains.
   bound6 = pkgs.writeShellScript "bound6" ''
     case $reason in BOUND6 | REBIND6 | RENEW6) ;; *) exit 0 ;; esac
     echo "dns=$new_dhcp6_name_servers search=$new_dhcp6_domain_search" >/tmp/bound6
   '';
-  # The central servers the relays relay to: Kea's DHCPv4 server on UDP sockets, as relayed
-  # requests come by unicast, and its DHCPv6 server on s0's address, which the relays send to.
+  # The central servers behind the relays. Kea's DHCPv4 server uses UDP sockets, because relayed
+  # requests arrive by unicast. Its DHCPv6 server listens on s0's address, to which the relays send.
   central4 = pkgs.writeText "central-dhcp4.json" (
     builtins.toJSON {
       Dhcp4 = {
@@ -131,7 +128,7 @@ let
             f.write(record)
   '';
   relayConfigs = "${tests}/dhcp-relay/dhcp-relay";
-  # The DHCPv6 servers' hook path, as their units set it.
+  # The path of the DHCPv6 servers' hook, set like in their units.
   hookPath = "-E KEA_HOOK_SCRIPTS_PATH=${pdHook}/bin";
 in
 pkgs.testers.runNixOSTest {
@@ -143,16 +140,15 @@ pkgs.testers.runNixOSTest {
       pkgs.nftables
     ];
     networking.dhcpcd.enable = false;
-    # The router's own firewall in place of NixOS's.
+    # The router's own firewall replaces NixOS's.
     networking.firewall.enable = false;
-    # No network of the test driver's, whose eth1 would hold an address of the dhcp6 example's
-    # 2001:db8:1::/64.
+    # Without the test driver's networks, because its eth1 would have an address in the dhcp6
+    # example's 2001:db8:1::/64.
     virtualisation.vlans = [ ];
     virtualisation.memorySize = 1536;
-    # Last, a DHCPv4 server of the VRF gated runs as router-dhcp runs it, through chalkos-router
-    # services, with a gate that names the device of a virtual router: kea-dhcp4@ stands in for
-    # the image's server, router-dhcp and router-dhcp6-routes for its units, and router-vrrp-roles
-    # reloads router-dhcp as the image's does.
+    # Units for the last part, a gated DHCPv4 server in the VRF gated. kea-dhcp4@, router-dhcp and
+    # router-dhcp6-routes stand in for the image's units. router-vrrp-roles reloads router-dhcp like
+    # in the image.
     systemd.services =
       let
         reconcile = "${lib.getExe chalkos-router} services kea ${gated}";
@@ -179,8 +175,8 @@ pkgs.testers.runNixOSTest {
     def ns(name, command):
         return f"ip netns exec {name} {command}"
 
-    # start_kea starts the server of the config <stem>.json, bound to the VRF's device as
-    # kea-<family>@<vrf>.service is, and waits for its control socket.
+    # start_kea starts the server with the config <stem>.json and waits for its control socket. The
+    # server is bound to the VRF's device, like in kea-<family>@<vrf>.service.
     def start_kea(stem, vrf=None, env=""):
         family = stem.split("-")[1]
         bind = f"-p BindNetworkInterface={vrf}" if vrf else ""
@@ -232,7 +228,7 @@ pkgs.testers.runNixOSTest {
             "printf 'ipv6only\\nnoipv6rs\\npersistent\\nduid ll\\noption dhcp6_name_servers, dhcp6_domain_search\\ninterface eth0\\n  ia_na 1\\n' >/tmp/pc.conf",
             "printf 'ipv6only\\nnoipv6rs\\npersistent\\nduid ll\\ninterface eth0\\n  ia_pd 2 -\\n' >/tmp/cpe.conf",
         )
-        # The DHCPv6 servers bind the links' link-local addresses, once they are no longer
+        # The DHCPv6 servers bind the links' link-local addresses, which must no longer be
         # tentative.
         machine.wait_until_succeeds("test -z \"$(ip -6 addr show tentative)\"", timeout=30)
         start_all_kea()
@@ -350,8 +346,8 @@ pkgs.testers.runNixOSTest {
         for family, config in [("dhcp4", "${central4}"), ("dhcp6", "${central6}")]:
             machine.succeed(f"systemd-run --unit central-{family} -p NetworkNamespacePath=/run/netns/server -E KEA_LOCKFILE_DIR=none -E KEA_PIDFILE_DIR=/tmp ${kea}/bin/kea-{family} -c {config}")
 
-    # relays starts the relays in the order given, the guest's bound to its VRF's device as
-    # dnsmasq-relay@guest.service is, and checks that both run beside each other.
+    # relays starts the relays in the given order and checks that both keep running. The guest's
+    # relay is bound to its VRF's device, like in dnsmasq-relay@guest.service.
     def relays(order):
         machine.execute("systemctl stop relay relay-guest")
         for r in order:
@@ -360,8 +356,8 @@ pkgs.testers.runNixOSTest {
             machine.wait_until_succeeds(f"systemctl is-active {unit}", timeout=10)
         machine.succeed("systemctl is-active relay relay-guest")
 
-    # relayed are the addresses the clients take through the relays: the client's on lan0 of both
-    # families and the guest client's on vlan20.
+    # relayed returns the addresses that the clients get through the relays: IPv4 and IPv6 on lan0,
+    # and IPv4 on vlan20.
     def relayed():
         machine.succeed(ns("client", "ip addr flush dev eth0 scope global"), "rm -f /var/lib/dhcpcd/*")
         v4 = machine.succeed(ns("client", "${pkgs.busybox}/bin/busybox udhcpc -i eth0 -n -q -f -s ${bound4} -t 4 -T 1 2>/dev/null || true")).strip()
@@ -383,9 +379,9 @@ pkgs.testers.runNixOSTest {
         leases = relayed()
         assert leases == ("", "", ""), f"the clients took {leases} through a firewall without the relays' openings"
 
-    # vrrpd holds a backup's devices down and lets a master's up, as ip link set protodown does
-    # here: router-dhcp runs the gated server only while vrrp4-9 is up, and router-vrrp-roles has
-    # it look again on each change.
+    # vrrpd holds down a backup's devices and lets up a master's. Here ip link set protodown does
+    # that. router-dhcp must only run the gated server while vrrp4-9 is up, and router-vrrp-roles
+    # must make it check again after each change.
     with subtest("a gated server runs on its virtual router's master alone"):
         machine.succeed(
             "ip link add gated type vrf table 700 && ip link set gated up",

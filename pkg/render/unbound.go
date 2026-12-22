@@ -15,24 +15,24 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// unboundControlOf is the socket on which unbound-control, and chalkd through it, reach the
-// resolver of vrf: unbound.ctl in its runtime directory, /run/unbound for the default VRF's and
-// /run/unbound-<vrf> for a VRF's.
+// unboundControlOf returns the control socket of vrf's resolver, for unbound-control and chalkd. It
+// is unbound.ctl in the resolver's runtime directory, which is /run/unbound for the default VRF and
+// /run/unbound-<vrf> for others.
 func unboundControlOf(vrf string) string {
 	return "/run/" + services.Unbound.RuntimeDir(vrf) + "/unbound.ctl"
 }
 
-// ipv4OnlyZone is the zone RFC 8880 has a DNS64 resolver answer itself.
+// ipv4OnlyZone is the zone that a DNS64 resolver must answer itself, according to RFC 8880.
 const ipv4OnlyZone = "ipv4only.arpa."
 
-// storeFile is a path the renderer writes into Unbound's config between quotes: absolute, clean,
-// and of characters that need no quoting.
+// storeFile matches a path that the renderer can write between quotes into Unbound's config. It
+// must be absolute and clean and only have characters that need no escaping.
 var storeFile = regexp.MustCompile(`^(/[A-Za-z0-9+._-]+)+$`)
 
-// Unbound writes Unbound's config of each Resolver, out/unbound.conf for the default VRF and
-// out/unbound-<vrf>.conf for another: its addresses and clients, DNSSEC validation with the root's
-// trust anchor in trustAnchor, DNS64 with the zone ipv4only.arpa of zoneFile, the local zones, the
-// forwarders and the control socket. Without a Resolver the node runs no Unbound.
+// Unbound writes the config of each Resolver, out/unbound.conf for the default VRF and
+// out/unbound-<vrf>.conf for others. It has the addresses and clients, DNSSEC validation with the
+// root's trust anchor from trustAnchor, DNS64 with the zone ipv4only.arpa from zoneFile, the local
+// zones, the forwarders and the control socket. Without a Resolver, the node does not run Unbound.
 func Unbound(trustAnchor, zoneFile string, in derive.Input, out string) error {
 	for _, f := range []string{trustAnchor, zoneFile} {
 		if !storeFile.MatchString(f) || filepath.Clean(f) != f {
@@ -51,8 +51,8 @@ func Unbound(trustAnchor, zoneFile string, in derive.Input, out string) error {
 		declared[v.Name] = true
 	}
 	for _, r := range d.Resolvers {
-		// The VRF names a file and a control socket. A VRF document's name holds the characters
-		// Build takes alone.
+		// The VRF's name is used in the names of a file and a control socket. Build has checked the
+		// characters in the names of VRF documents.
 		vrf, err := derive.VRFName(r.Spec.VRF)
 		if err != nil {
 			return render.Within("Resolver "+r.Name, err)
@@ -71,7 +71,7 @@ func Unbound(trustAnchor, zoneFile string, in derive.Input, out string) error {
 	return nil
 }
 
-// unboundConfig is Unbound's config of r, the spec of the Resolver called name, which serves vrf.
+// unboundConfig returns Unbound's config for the Resolver name with the spec r, which serves vrf.
 func unboundConfig(name string, r derive.ResolverSpec, vrf, trustAnchor, zoneFile string) (string, error) {
 	var b strings.Builder
 	from := "the node's Resolver"
@@ -96,8 +96,8 @@ func unboundConfig(name string, r derive.ResolverSpec, vrf, trustAnchor, zoneFil
 	for _, a := range listen {
 		fmt.Fprintf(&b, "  interface: %s\n", a)
 	}
-	// Unbound refuses clients outside allow by default; the config says so itself. Of two lines of
-	// one range the later decides, so an allow of a whole family opens it.
+	// Unbound refuses clients that are not in allow by default, but the config says so explicitly.
+	// If two lines have the same range, the later one applies, so allow can open a whole family.
 	b.WriteString("  access-control: 0.0.0.0/0 refuse\n  access-control: ::/0 refuse\n")
 	for _, p := range allow {
 		fmt.Fprintf(&b, "  access-control: %s allow\n", p)
@@ -122,7 +122,7 @@ func unboundConfig(name string, r derive.ResolverSpec, vrf, trustAnchor, zoneFil
 		if r.DNS64.SynthesizeAll {
 			b.WriteString("  dns64-synthall: yes\n")
 		}
-		// The zone of ipv4only.arpa below holds no signatures.
+		// The zone ipv4only.arpa below has no signatures.
 		if r.DNSSEC {
 			fmt.Fprintf(&b, "  domain-insecure: %q\n", ipv4OnlyZone)
 		}
@@ -137,8 +137,8 @@ func unboundConfig(name string, r derive.ResolverSpec, vrf, trustAnchor, zoneFil
 			b.WriteString("  " + l + "\n")
 		}
 	}
-	// The iterator answers ipv4only.arpa from the zone, which the dns64 module then synthesizes
-	// AAAA records from, without asking another server.
+	// The iterator answers ipv4only.arpa from the zone without asking another server. The dns64
+	// module then creates AAAA records from its answers.
 	if r.DNS64 != nil {
 		fmt.Fprintf(&b, "auth-zone:\n  name: %q\n  zonefile: %q\n  for-downstream: no\n  for-upstream: yes\n  fallback-enabled: no\n", ipv4OnlyZone, zoneFile)
 	}
@@ -152,9 +152,9 @@ func unboundConfig(name string, r derive.ResolverSpec, vrf, trustAnchor, zoneFil
 	return b.String(), nil
 }
 
-// serviceAddresses are the addresses a service of the protocol proto listens on and the masked
-// ranges of the clients it answers, as netip prints them. It guards an empty listen or allow, for
-// which the firewall would open the service's port on every address or to every client.
+// serviceAddresses returns the addresses on which a service of the protocol proto listens and the
+// masked ranges of its clients, as netip prints them. An empty listen or allow is an internal
+// error, because the firewall would open the service's port on every address or to every client.
 func serviceAddresses(proto string, listen []netip.Addr, allow []netip.Prefix) ([]netip.Addr, []netip.Prefix, error) {
 	if len(listen) == 0 {
 		return nil, nil, render.InternalErrorf("listen names no address, so the firewall would accept %s on every address of the router", proto)
@@ -169,18 +169,21 @@ func serviceAddresses(proto string, listen []netip.Addr, allow []netip.Prefix) (
 	return listen, masked, nil
 }
 
-// renderedRecords are the records of the local zones rendered so far: each as "<name>. <type>
-// <data>", of which Unbound keeps one of two alike, and the type of each name's first record.
+// renderedRecords are the records of the local zones that have been rendered so far. It has each
+// record as "<name>. <type> <data>", because Unbound only keeps one of two identical ones, and the
+// type of each name's first record.
 type renderedRecords struct {
 	keys  map[string]bool
 	types map[string]string
 }
 
-// localZoneLines are Unbound's local-zone line of z, the zone at index zone of the Resolver
-// resolver, and a local-data line per record; it adds z's records to seen. It refuses a record that
-// seen holds and a CNAME of a name that holds another record, in any zone. A zone's name stands
-// between double quotes and a record between single quotes, a TXT record's text between double
-// quotes; it guards names and data that would end those quotes, start a comment or add a line.
+// localZoneLines returns Unbound's local-zone line for z, the zone at index zone of the Resolver
+// resolver, and a local-data line per record. It adds z's records to seen. It refuses a record that
+// is already in seen, and a CNAME for a name with another record, in any zone.
+//
+// A zone's name is written between double quotes, a record between single quotes and a TXT record's
+// text between double quotes. Names and data that would end those quotes, start a comment or add a
+// line are internal errors.
 func localZoneLines(resolver string, zone int, z derive.LocalZone, seen renderedRecords) ([]string, error) {
 	if !dns.IsName(z.Name) {
 		return nil, render.InternalErrorf("%q is no DNS name in lower case without the root's dot", z.Name)
@@ -209,9 +212,9 @@ func localZoneLines(resolver string, zone int, z derive.LocalZone, seen rendered
 	return lines, nil
 }
 
-// recordValue is the data v of a record of type t as Unbound's local-data takes it: an address as
-// netip prints it, a name with the root's dot, and a TXT record's text between double quotes. It
-// guards, with an internal error, data that dns.IsRecordData refuses, as the rules do.
+// recordValue returns the data v of a record of type t for Unbound's local-data: an address as
+// netip prints it, a name with the root's dot, or a TXT record's text between double quotes. Data
+// that dns.IsRecordData refuses is an internal error, because the rules refuse it first.
 func recordValue(t, v string) (string, error) {
 	if !dns.IsRecordData(t, v) {
 		return "", render.InternalErrorf("%q is no %s record's data", v, t)
@@ -222,6 +225,6 @@ func recordValue(t, v string) (string, error) {
 	case "TXT":
 		return `"` + v + `"`, nil
 	}
-	// CNAME, PTR, MX and SRV end in a name, after the numbers of MX and SRV.
+	// CNAME, PTR, MX and SRV end with a name. In MX and SRV, numbers come before it.
 	return v + ".", nil
 }

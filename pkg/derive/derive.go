@@ -1,5 +1,5 @@
-// Package derive is the model of the router flavor's kinds that its renderers and validator read:
-// the documents of a renderer's input, decoded into the kinds' specs with their schema defaults.
+// Package derive is the model of the router flavor's kinds, which its renderers and validator use.
+// It decodes the documents of a renderer's input into the kinds' specs, with their schema defaults.
 package derive
 
 import (
@@ -14,11 +14,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// Group is the API group of the router flavor's kinds, which the project keeps for chalkos-router.
+// Group is the API group of the router flavor's kinds. The chalkos project reserves it for
+// chalkos-router.
 const Group = "router.chalkos.dev"
 
-// Input is what a renderer reads on standard input: the node's name and the documents of each
-// kind it takes, with their schema defaults.
+// Input is what a renderer reads from standard input: the node's name, and the documents of its
+// kinds with their schema defaults.
 type Input struct {
 	Node struct {
 		Name string `json:"name"`
@@ -29,7 +30,7 @@ type Input struct {
 // Read decodes a renderer's input from r.
 func Read(r io.Reader) (Input, error) {
 	var in Input
-	// Numbers stay exact, as chalkos's networkd renderer takes them.
+	// Keep numbers exact, as chalkos's networkd renderer expects them.
 	dec := json.NewDecoder(r)
 	dec.UseNumber()
 	if err := dec.Decode(&in); err != nil {
@@ -38,22 +39,22 @@ func Read(r io.Reader) (Input, error) {
 	return in, nil
 }
 
-// Named is the spec of a document, with the document's name.
+// Named is the spec of a document together with the document's name.
 type Named[T any] = render.Named[T]
 
-// Model is the router's view of a node's config: each router kind's documents in the input's
-// order, which chalkd sorts by name.
+// Model is the router's view of a node's config. It has the documents of each router kind in the
+// input's order; chalkd sorts them by name.
 type Model struct {
 	Routers  []Named[RouterSpec]
 	Zones    []Named[ZoneSpec]
 	Policies []Named[PolicySpec]
 	Sets     []Named[AddressSetSpec]
 	NAT      []Named[NATSpec]
-	// BGP is the node's BGP document, one at most, and Peers its BGPPeer documents.
+	// BGP holds the BGP documents, at most one per VRF. Peers holds the BGPPeer documents.
 	BGP      []Named[BGPSpec]
 	Peers    []Named[PeerSpec]
 	Prefixes []Named[PrefixListSpec]
-	// Communities are the CommunityList documents and RoutingPolicies the RoutingPolicy ones.
+	// Communities are the CommunityList documents, and RoutingPolicies the RoutingPolicy documents.
 	Communities     []Named[CommunityListSpec]
 	RoutingPolicies []Named[RoutingPolicySpec]
 	VRFs            []Named[VRFSpec]
@@ -62,32 +63,32 @@ type Model struct {
 	Resolvers       []Named[ResolverSpec]
 	TimeServers     []Named[TimeServerSpec]
 	NAT64           []Named[NAT64Spec]
-	// DHCPSubnets are the DHCPSubnet documents and DHCPRelays the DHCPRelay ones.
+	// DHCPSubnets are the DHCPSubnet documents, and DHCPRelays the DHCPRelay documents.
 	DHCPSubnets    []Named[DHCPSubnetSpec]
 	DHCPRelays     []Named[DHCPRelaySpec]
 	WireGuards     []Named[WireGuardSpec]
 	WireGuardPeers []Named[WireGuardPeerSpec]
-	// OSPF are the OSPF documents, one per VRF at most.
+	// OSPF are the OSPF documents, at most one per VRF.
 	OSPF []Named[OSPFSpec]
 	// VRRP are the VRRP documents, one per virtual router.
 	VRRP []Named[VRRPSpec]
-	// ConntrackSyncs are the ConntrackSync documents, one at most.
+	// ConntrackSyncs are the ConntrackSync documents, at most one.
 	ConntrackSyncs []Named[ConntrackSyncSpec]
 	Shapers        []Named[ShaperSpec]
-	// Links are the interface names the Network documents' [Match] sections name and the
-	// WireGuards' links, sorted.
+	// Links are the interface names in the Network documents' [Match] sections and the WireGuards'
+	// links, sorted.
 	Links []string
-	// Addresses are the static addresses the Network documents give their links.
+	// Addresses are the static addresses in the Network documents.
 	Addresses []NetworkAddress
 	// Networks are the Network documents' specs, by name.
 	Networks map[string]map[string]any
-	// Membership is the VRF of the links of Links and of the Network documents.
+	// Membership finds the VRF of the links in Links and of the Network documents.
 	Membership Membership
-	// networkDocs are the Network documents in the input's order, which Units reads.
+	// networkDocs are the Network documents in the input's order, for Units.
 	networkDocs []Named[map[string]any]
 }
 
-// Build decodes the router kinds' documents of in, and reads the links of its Network documents.
+// Build decodes the router kinds' documents of in and collects the links of its Network documents.
 func Build(in Input) (Model, error) {
 	var m Model
 	var err error
@@ -176,7 +177,7 @@ func Build(in Input) (Model, error) {
 	if m.Membership, err = vrfLinks(m.VRFs, m.Links, wireguards, m.networkDocs); err != nil {
 		return m, err
 	}
-	// Each WireGuard's link is one of the node's, which its own unit configures.
+	// The WireGuards' links are configured by their own units, not by a Network document.
 	for _, w := range wireguards {
 		if !slices.Contains(m.Links, w) {
 			m.Links = append(m.Links, w)
@@ -187,9 +188,9 @@ func Build(in Input) (Model, error) {
 	return m, nil
 }
 
-// decodeKind decodes the documents of kind. The schemas give each field the type of its Go field,
-// and the values its enums, formats and patterns take, so a spec that does not decode, or holds a
-// value checkDecoded refuses, is one chalkd did not check.
+// decodeKind decodes the documents of kind. The schemas already check each field's type, enum,
+// format and pattern. If a spec does not decode or checkDecoded refuses a value, chalkd has not
+// checked it.
 func decodeKind[T any](in Input, kind string) ([]Named[T], error) {
 	docs := in.Documents[kind]
 	out := make([]Named[T], 0, len(docs))
@@ -199,7 +200,7 @@ func decodeKind[T any](in Input, kind string) ([]Named[T], error) {
 		if err != nil {
 			return nil, err
 		}
-		// The ruleset writes the name unquoted in the names of its sets and chains.
+		// The ruleset uses the name unquoted in the names of its sets and chains.
 		if !refusals.DocumentName.MatchString(name) {
 			return nil, render.InternalErrorf("a %s document: %q is no document name, which nftables takes in the names of sets and chains", kind, name)
 		}
@@ -220,8 +221,8 @@ func decodeKind[T any](in Input, kind string) ([]Named[T], error) {
 	return out, nil
 }
 
-// Router is the node's Router, or the kind's defaults when its config holds none. A node holds
-// one Router at most, as the kind takes one document.
+// Router returns the node's Router, or the kind's defaults if the config has none. The kind allows
+// only one document per node.
 func (m Model) Router() RouterSpec {
 	if len(m.Routers) == 0 {
 		return DefaultRouter()
@@ -229,7 +230,7 @@ func (m Model) Router() RouterSpec {
 	return m.Routers[0].Spec
 }
 
-// DefaultRouter is the Router of a node whose config holds none: the kind's defaults.
+// DefaultRouter returns the Router of a node whose config has none, with the kind's defaults.
 func DefaultRouter() RouterSpec {
 	var r RouterSpec
 	r.Forwarding.IPv4, r.Forwarding.IPv6 = true, true
@@ -237,8 +238,8 @@ func DefaultRouter() RouterSpec {
 	return r
 }
 
-// VRFOf is the VRF a document's vrf names: its name, which is default for the default VRF, or the
-// default VRF's when the input leaves it out.
+// VRFOf returns the VRF that a document's vrf field refers to. It returns default for the default
+// VRF and for a missing field.
 func VRFOf(v *string) string {
 	if v == nil {
 		return DefaultVRF
@@ -246,9 +247,9 @@ func VRFOf(v *string) string {
 	return *v
 }
 
-// VRFName is the VRF a document's vrf names, as VRFOf reads it, for an output that writes it in
-// a file's or a socket's name or unquoted in its config. It guards, with an internal error, a
-// name that is no interface's: a VRF document's name holds the characters Build takes alone.
+// VRFName returns the same VRF as VRFOf, for outputs that write it unquoted in a config or use it
+// in the name of a file or socket. It returns an internal error if the name is not a valid
+// interface name. Build already checks the names of VRF documents.
 func VRFName(v *string) (string, error) {
 	vrf := VRFOf(v)
 	if !PlainInterface.MatchString(vrf) {
@@ -257,8 +258,8 @@ func VRFName(v *string) (string, error) {
 	return vrf, nil
 }
 
-// Devices are the VRFs' devices, sorted: those of the VRF documents and of the Networks' own
-// VRF=.
+// Devices returns the VRFs' devices, sorted: those of the VRF documents and those in VRF= of the
+// Network documents.
 func (m Model) Devices() []string {
 	devices := map[string]bool{}
 	for _, v := range m.VRFs {
@@ -270,6 +271,6 @@ func (m Model) Devices() []string {
 	return slices.Sorted(maps.Keys(devices))
 }
 
-// InterfaceName is an interface's name, or a glob of names: a prefix and `*`, the one wildcard
-// nftables matches.
+// InterfaceName matches an interface's name or a glob. A glob is a prefix followed by `*`, the only
+// wildcard nftables supports.
 var InterfaceName = regexp.MustCompile(`^(?:[A-Za-z0-9_.:@-]{1,15}|[A-Za-z0-9_.:@-]{0,14}[*])$`)

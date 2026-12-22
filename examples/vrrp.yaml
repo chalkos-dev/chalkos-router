@@ -1,10 +1,14 @@
-# One router of a pair that shares the gateways of its LANs with the other over VRRP: the LAN's
-# gateway of both families, which this router holds while it runs, at a higher priority than the
-# other's, and the guests' gateway in the VRF guest, which stays with whichever router holds it
-# and which the routers advertise twice a second. The firewall accepts VRRP on both links and
-# forwards from the LAN, whose zone takes the virtual router's devices, to the uplink. The LAN's
-# DHCP server runs while this router holds the LAN's gateway alone, from a pool of its own.
-# conntrackd synchronises the connections with the other router over sync0.
+# One of two routers that share the gateways of their LANs over VRRP:
+#
+# - The LAN's gateway, for both address families. This router has the higher priority, so it holds
+#   the gateway while it runs.
+# - The guests' gateway in the VRF guest. It stays with whichever router holds it, and the routers
+#   advertise it twice a second.
+#
+# The firewall accepts VRRP on both links and forwards from the LAN to the uplink. The LAN's zone
+# includes the virtual router's devices. The LAN's DHCP server only runs while this router holds the
+# LAN's gateway, and has its own pool. conntrackd synchronises the connections with the other router
+# over sync0.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

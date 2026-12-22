@@ -1,6 +1,6 @@
-# The chalkos-router documentation site, built with Zensical: nix build .#docs builds it, and nix
-# flake check builds it strictly as the check docs. It is published at router.chalkos.dev; the
-# theme is chalkos.lib.docs.theme, whose header links the other chalkos sites.
+# The chalkos-router documentation site, built with Zensical and published at router.chalkos.dev.
+# nix build .#docs builds it, and the check docs in nix flake check builds it in strict mode. The
+# theme is chalkos.lib.docs.theme, whose header links to the other chalkos sites.
 [project]
 site_name = "chalkos-router"
 site_description = "The router flavor of chalkos: routers built from NixOS modules, configured through chalkd's API"
@@ -49,12 +49,13 @@ nav = [
   ] },
 ]
 
-# The theme of the chalkos sites, chalkos.lib.docs.theme, which sets the logo, the palette, the
-# features and the header's switcher between the sites; chalkos.lib.docs.mkSite places it here.
+# The theme of the chalkos sites, chalkos.lib.docs.theme, sets the logo, the palette, the features
+# and the switcher between the sites in the header. chalkos.lib.docs.mkSite copies it here.
 [project.theme]
 custom_dir = "chalkos-theme"
 
-# Zensical's default Markdown extensions, which setting any replaces.
+# Zensical's default Markdown extensions. They must be listed because setting any extension replaces
+# the defaults.
 [project.markdown_extensions]
 abbr = {}
 admonition = {}

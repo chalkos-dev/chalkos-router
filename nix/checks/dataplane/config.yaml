@@ -1,13 +1,20 @@
-# The dataplane check's router: a LAN on lan0, a WAN on wan0, the VRF tenant on ten0, an IPv6-only
-# LAN on v6c0, whose NAT64 edge translates the well-known prefix out of the WAN, and the WireGuard
-# wg0, whose peer, a site, reaches it over site0, and lldp1, which learns the LLDP neighbour that
-# its veth peer lldp0 stands in for. The firewall forwards from the LAN, the tenant, the IPv6-only
-# LAN and the tunnel to the WAN, and nothing back, behind the strict reverse-path filter. The
-# virtual routers lan, on lan0, and tenant, on ten0, give the LAN and the tenant a second gateway,
-# conntrackd synchronises the connections with a peer on sync0, and CAKE shapes wan0 both ways.
-# The NextHop wanb4 on wanb0 probes 198.18.0.53, and the PolicyRoutes probed and probed-tenant send
-# the LAN's and the tenant's traffic to 198.18.1.0/24 through it, which the main table routes out
-# of wan0; unprobed, after them, sends any link's traffic there through the main table.
+# The router of the dataplane check. Its links are:
+#
+# - lan0, the LAN, and wan0, the WAN, which CAKE shapes in both directions
+# - ten0, the VRF tenant
+# - v6c0, an IPv6-only LAN. The NAT64 edge translates the well-known prefix out of the WAN.
+# - wg0, a WireGuard whose peer, a site, reaches it over site0
+# - sync0, where conntrackd synchronises the connections with a peer
+# - lldp1, which learns an LLDP neighbour from its veth peer lldp0
+# - wanb0, the link of the NextHop wanb4, which probes 198.18.0.53
+#
+# The firewall forwards from the LAN, the tenant, the IPv6-only LAN and the tunnel to the WAN, but
+# nothing back. The reverse-path filter is strict. The virtual routers lan on lan0 and tenant on
+# ten0 give their links a second gateway.
+#
+# The PolicyRoutes probed and probed-tenant send the LAN's and the tenant's traffic to 198.18.1.0/24
+# through wanb4. The main table routes it out of wan0. The PolicyRoute unprobed comes after them and
+# sends such traffic from any link through the main table.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}
@@ -202,7 +209,7 @@ spec:
     - match: {destination: {cidrs: [198.18.1.0/24]}}
       to: {table: 254}
 ---
-# The router's key, for this check alone; default.nix gives it to networkd as chalkd would.
+# The router's key, only used in this check. default.nix gives it to networkd like chalkd would.
 apiVersion: chalkos.dev/v1alpha1
 kind: Secret
 metadata: {name: wireguard}

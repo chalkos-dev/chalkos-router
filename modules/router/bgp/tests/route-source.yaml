@@ -1,5 +1,5 @@
-# Route sources on dummy links: both families in the default VRF, IPv4 in a VRF that imports
-# IPv4 routes.
+# Route sources on dummy links: both address families in the default VRF, and IPv4 in a VRF that
+# imports IPv4 routes.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

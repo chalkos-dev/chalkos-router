@@ -1,5 +1,5 @@
-# Every node's system disk. A container has no disk of its own: the container ignores the
-# document, which names /dev/null and encrypts nothing, as chalkctl node state requires.
+# Every node's system disk. A container has no disk of its own and ignores this document, but
+# chalkctl node state requires it, with the disk /dev/null and no encryption.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}

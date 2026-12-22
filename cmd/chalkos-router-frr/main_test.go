@@ -12,8 +12,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// fill fills the rendered config in, and the fallback while there is no rendered one, as on a node
-// in maintenance mode.
+// fill uses the rendered config, and the fallback if there is none, as in maintenance mode.
 func TestFill(t *testing.T) {
 	dir := t.TempDir()
 	creds := filepath.Join(dir, "credentials")
@@ -54,7 +53,7 @@ func TestFill(t *testing.T) {
 	if err := fill(rendered, fallback, out, creds, marker, "", "", nil, nil, 0); err != nil || read() != "router bgp 65001\n bgp graceful-shutdown\n neighbor peer-fabric password example-password\nexit\n" {
 		t.Errorf("fill with the marker: %v, %q", err, read())
 	}
-	// A route source its VRF does not hold leaves out the protocol line that applies it.
+	// The protocol line of a route-map is left out if its source address is missing from the VRF.
 	const maps = "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\n"
 	write(rendered, maps+"ip protocol bgp route-map src-default-ipv4\n")
 	if err := fill(rendered, fallback, out, creds, "", "", "", nil, func() (map[string][]netip.Addr, error) { return nil, nil }, 0); err != nil || read() != maps {
@@ -65,9 +64,8 @@ func TestFill(t *testing.T) {
 	}
 }
 
-// The marker's hold announces each OSPFv2 instance, of any VRF, at the highest metric and gives
-// each OSPFv3 interface the highest cost in place of its own, and leaves the commands that merely
-// start alike alone.
+// The graceful shutdown sets the highest metric in the OSPFv2 instances of all VRFs and the highest
+// cost on each OSPFv3 interface. Commands that only start with the same words stay unchanged.
 func TestGracefulShutdownOSPF(t *testing.T) {
 	text := "interface eth1\n ip ospf area 0.0.0.0\n ip ospf cost 10\n ipv6 ospf6 area 0.0.0.0\n ipv6 ospf6 cost 10\nexit\n" +
 		"interface lan0\n ipv6 ospf6 area 0.0.0.1\n ipv6 ospf6 passive\nexit\n" +
@@ -79,11 +77,11 @@ func TestGracefulShutdownOSPF(t *testing.T) {
 	if got := gracefulShutdown(text, true); got != want {
 		t.Errorf("gracefulShutdown =\n%s\nwant\n%s", got, want)
 	}
-	// A fallback's commands indented otherwise, as FRR's parser takes them.
+	// A fallback config may be indented differently.
 	if got, want := gracefulShutdown("interface eth1\n\tipv6  ospf6 area 0.0.0.0\n  ipv6 ospf6 cost 10\nexit\n", true), "interface eth1\n\tipv6  ospf6 area 0.0.0.0\n ipv6 ospf6 cost 65535\nexit\n"; got != want {
 		t.Errorf("gracefulShutdown of other indentation = %q, want %q", got, want)
 	}
-	// A fallback whose last line lacks its newline.
+	// A fallback config may lack the final newline.
 	for text, want := range map[string]string{
 		"router ospf": "router ospf\n max-metric router-lsa administrative\n",
 		"interface eth1\n ipv6 ospf6 area 0.0.0.0": "interface eth1\n ipv6 ospf6 area 0.0.0.0\n ipv6 ospf6 cost 65535\n",
@@ -94,7 +92,7 @@ func TestGracefulShutdownOSPF(t *testing.T) {
 	}
 }
 
-// Each subcommand takes its arguments, and anything else is a usage error.
+// Wrong arguments to a subcommand are a usage error.
 func TestUsage(t *testing.T) {
 	for _, args := range [][]string{nil, {"fill"}, {"fill", "a"}, {"fill", "-x", "a", "b"}, {"reload"}, {"reload", "-x", "f"}, {"reload", "a", "b"}, {"restart"}} {
 		if err := run(args, io.Discard); !errors.Is(err, errUsage) {
@@ -111,7 +109,7 @@ func TestGracefulShutdownVRRP(t *testing.T) {
 	}
 }
 
-// The VRRP hold alone shuts the virtual routers down and leaves BGP and OSPF as they are.
+// The VRRP hold shuts down the virtual routers without changing BGP or OSPF.
 func TestVRRPHold(t *testing.T) {
 	text := "router bgp 65001\nexit\ninterface lan0\n ipv6 ospf6 area 0.0.0.0\n ipv6 ospf6 cost 10\n vrrp 1 version 3\nexit\n"
 	want := "router bgp 65001\nexit\ninterface lan0\n ipv6 ospf6 area 0.0.0.0\n ipv6 ospf6 cost 10\n vrrp 1 version 3\n vrrp 1 shutdown\nexit\n"
@@ -133,16 +131,15 @@ func TestVRRPHold(t *testing.T) {
 	}
 }
 
-// upLinks is a kernel whose named links are up and whose tables hold no route.
+// upLinks is a kernel in which the named links are up and no table has a route.
 type upLinks map[string]bool
 
 func (u upLinks) LinkUp(name string) (bool, error) { return u[name], nil }
 
 func (upLinks) HasRoute(uint32, netip.Prefix) (bool, error) { return false, nil }
 
-// fill runs each virtual router of the VRRP track file one of whose links is down at its track
-// priority, in place of its own or of vrrpd's default, and leaves the others alone. A track file it
-// cannot read lowers nothing.
+// A virtual router whose tracked link is down gets its track priority, whether or not it sets a
+// priority of its own. The others are unchanged. An unreadable track file lowers nothing.
 func TestFillLowersPriorities(t *testing.T) {
 	dir := t.TempDir()
 	rendered, out, tracked := filepath.Join(dir, "frr.conf"), filepath.Join(dir, "out"), filepath.Join(dir, "vrrp-track.json")
@@ -173,10 +170,10 @@ func TestFillLowersPriorities(t *testing.T) {
 	}
 }
 
-// withSources keeps the config whole once the VRFs hold its sources, also when they come during
-// the wait, and leaves out the protocol line of a source still missing when the wait ends; a
-// kernel it cannot ask until then leaves the config whole, as it would without the check.
-// Without sources it asks nothing.
+// withSources keeps the config unchanged if the VRFs have its sources, also when they appear during
+// the wait. If a source is still missing after the wait, its protocol line is left out. If the
+// kernel cannot be asked, the config stays unchanged. A config without sources never asks the
+// kernel.
 func TestWithSources(t *testing.T) {
 	const (
 		maps   = "route-map src-default-ipv4 permit 10\n set src 192.0.2.10\nexit\n"

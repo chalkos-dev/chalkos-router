@@ -7,23 +7,23 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/keaconf"
 )
 
-// The DHCPv6 part of the output kea. Kea selects an IPv6 subnet by the link it names, so an IPv6
-// subnet takes one link; clients ask the server when the link's router advertisements say so.
+// The DHCPv6 part of the output kea. Kea selects an IPv6 subnet by its link, so an IPv6 subnet has
+// one link. Clients ask the server if the link's router advertisements tell them to.
 
-// subnetID6 is Kea's number for the IPv6 subnet p: FNV-1a of its address and length, which
-// renderKea refuses should two subnets of a server share it.
+// subnetID6 returns Kea's number for the IPv6 subnet p, the FNV-1a hash of its address and length.
+// The renderer refuses two subnets of a server with the same number.
 func subnetID6(p netip.Prefix) uint32 {
 	h := fnv.New32a()
 	a := p.Addr().As16()
 	h.Write(a[:])
 	h.Write([]byte{byte(p.Bits())})
-	// Kea numbers subnets from 1 to 4294967294.
+	// Kea accepts subnet numbers from 1 to 4294967294.
 	return min(max(h.Sum32(), 1), 4294967294)
 }
 
-// kea6Config is the config of the DHCPv6 server srv: UDP sockets on the subnets' links, its
-// control socket with the lease commands, its leases in a file, the hook that records the
-// delegated prefixes for the router to route, when a subnet delegates any, and the subnets.
+// kea6Config returns the config of the DHCPv6 server srv. It has UDP sockets on the subnets' links,
+// the control socket with the lease commands, the leases in a file and the subnets. If a subnet
+// delegates prefixes, it also has the hook that records them, so that the router can route them.
 func kea6Config(srv keaServer, subnets []servedSubnet, pdHook string) keaconf.Config {
 	var links []string
 	var subnet6 []keaconf.Subnet6
@@ -35,18 +35,19 @@ func kea6Config(srv keaServer, subnets []servedSubnet, pdHook string) keaconf.Co
 	}
 	var hooks []keaconf.Hook
 	if delegates {
-		// Kea routes no prefix it delegates. The hook runs pdHook, which records each delegated
-		// prefix and the link-local address that asked for it, for chalkos-router to route. Kea runs it
-		// without waiting, so a release may overtake its commit and leave a record, whose route
-		// lasts until the lease would have ended, the subnet's lease time at most.
+		// Kea does not route the prefixes it delegates. The hook runs pdHook, which records each
+		// delegated prefix and the link-local address that asked for it, and chalkos-router routes
+		// them. Kea does not wait for the hook, so a release may run before its commit and leave a
+		// record. Its route then lasts until the lease would have ended, at most the subnet's lease
+		// time.
 		hooks = append(hooks, keaconf.Hook{Library: "libdhcp_run_script.so", Parameters: &keaconf.HookParameters{Name: pdHook}})
 	}
 	return keaconf.Config{Dhcp6: &keaconf.Dhcp6{Server: keaServerConfig(srv, links, hooks), Subnet6: subnet6}}
 }
 
-// kea6Subnet is the subnet s as Kea's subnet6 takes it: its link, pools, delegated prefixes,
-// options and reservations. Clients prefer their addresses for the lease's whole time, and renew
-// at half of it.
+// kea6Subnet returns the subnet s as an entry of Kea's subnet6, with its link, pools, delegated
+// prefixes, options and reservations. Clients prefer their addresses for the whole lease time and
+// renew after half of it.
 func kea6Subnet(s servedSubnet) keaconf.Subnet6 {
 	options := dnsOptions("dns-servers", s)
 	if s.Spec.Domain != nil {

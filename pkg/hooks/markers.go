@@ -19,7 +19,7 @@ func (h *Hooks) shutdown() (bool, error) {
 }
 
 // holding reports whether the marker of a graceful shutdown exists, or the file of a Restore whose
-// reload has not succeeded yet, after which FRR may still hold the sessions.
+// reload has not succeeded. In the second case, FRR may still have the shutdown in its config.
 func (h *Hooks) holding() (bool, error) {
 	if shutdown, err := h.shutdown(); shutdown || err != nil {
 		return shutdown, err
@@ -27,8 +27,8 @@ func (h *Hooks) holding() (bool, error) {
 	return exists(h.restoring())
 }
 
-// held reports whether a hold of the virtual routers is under way: the marker of a graceful
-// shutdown or the VRRP hold exists.
+// held reports whether a hold of the virtual routers is under way. That is the case if the marker
+// of a graceful shutdown or the VRRP hold exists.
 func (h *Hooks) held() (bool, error) {
 	if shutdown, err := h.shutdown(); shutdown || err != nil {
 		return shutdown, err
@@ -39,8 +39,8 @@ func (h *Hooks) held() (bool, error) {
 	return exists(h.o.VRRPHold)
 }
 
-// restoring is the file Restore renames the marker to until the reload that ends the shutdown
-// succeeds, so that a Restore after a failed reload reloads again.
+// restoring returns the file to which Restore renames the marker until the reload that ends the
+// shutdown succeeds. After a failed reload, the next Restore therefore reloads again.
 func (h *Hooks) restoring() string {
 	return h.o.Marker + ".restoring"
 }
@@ -63,8 +63,8 @@ func (h *Hooks) reload(ctx context.Context) error {
 	return err
 }
 
-// pending reports whether there is a graceful shutdown, a VRRP hold or a failed end of either to
-// end.
+// pending reports whether there is a graceful shutdown or a VRRP hold to end, or a failed attempt
+// to end one.
 func (h *Hooks) pending() (bool, error) {
 	if held, err := h.held(); held || err != nil {
 		return held, err
@@ -94,7 +94,7 @@ func (h *Hooks) restoreState() (restoreState, error) {
 	return restoreState{shutdown: shutdown, held: held, restoring: restoring}, nil
 }
 
-// writeWithDir writes data to the file at path, and its directory first.
+// writeWithDir writes data to the file at path and creates its directory if needed.
 func writeWithDir(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -102,19 +102,19 @@ func writeWithDir(path string, data []byte) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// hold is what the VRRP hold records: the boot that Shutdown wrote it in, and when.
+// hold is the content of the VRRP hold: the boot in which Shutdown wrote it, and the time.
 type hold struct {
 	BootID string    `json:"bootID"`
 	Since  time.Time `json:"since"`
 }
 
-// bootID is the ID of the running boot.
+// bootID returns the ID of the running boot.
 func (h *Hooks) bootID() (string, error) {
 	data, err := os.ReadFile(h.o.BootID)
 	return strings.TrimSpace(string(data)), err
 }
 
-// writeHold writes the VRRP hold, with the running boot and the time.
+// writeHold writes the VRRP hold with the ID of the running boot and the time.
 func (h *Hooks) writeHold() error {
 	id, err := h.bootID()
 	if err != nil {
@@ -127,8 +127,8 @@ func (h *Hooks) writeHold() error {
 	return writeWithDir(h.o.VRRPHold, data)
 }
 
-// readHold reads the VRRP hold; nil without one. A hold it cannot parse, as one an older image
-// wrote empty, has no boot and no time.
+// readHold reads the VRRP hold, or returns nil if there is none. A hold that it cannot parse, such
+// as an empty one from an older image, has no boot and no time.
 func (h *Hooks) readHold() (*hold, error) {
 	if h.o.VRRPHold == "" {
 		return nil, nil

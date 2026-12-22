@@ -1,7 +1,7 @@
-# The end-to-end checks, which boot the router image in chalklab VMs with chalkos.lib.e2eCheck: a
-# check per test, built from test/e2e with chalkos-router's source and vendored modules. They need
-# KVM, so they are no flake checks: CI builds them nightly and on labelled pull requests.
-# nix build .#e2e.router-pair runs one by hand.
+# The end-to-end checks boot the router image in chalklab VMs with chalkos.lib.e2eCheck. Each check
+# runs one test of test/e2e, built with chalkos-router's source and vendored modules. They need KVM,
+# so they are not flake checks. CI runs them nightly and on labelled pull requests. To run one by
+# hand: nix build .#e2e.router-pair
 {
   pkgs,
   chalkos,

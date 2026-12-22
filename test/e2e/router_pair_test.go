@@ -15,33 +15,34 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 )
 
-// pairLab is the metadata.name of pair-lab.yaml, by which chalklab keys the lab's state directory.
+// pairLab is the metadata.name of pair-lab.yaml. chalklab uses it for the lab's state directory.
 const pairLab = "router-pair"
 
-// r1Fabric is r1's address on the fabric, enp0s3, of nodes/r1.yaml.
+// r1Fabric is r1's address on the fabric, enp0s3, from nodes/r1.yaml.
 const r1Fabric = "192.168.200.1"
 
-// hostAddress is the address of QEMU's user-mode network that chalklab forwards to the test's
-// listener on the host. It is not the host's own address there, 10.0.2.2, which chalkctl's
-// connections come from: r2 routes hostAddress through r1, and its answers to chalkctl go out of
-// its own uplink.
+// hostAddress is the address on QEMU's user-mode network from which chalklab forwards to the test's
+// listener on the host. It must differ from the host's own address there, 10.0.2.2, from which
+// chalkctl connects. r2 routes hostAddress through r1, but its answers to chalkctl must leave
+// through its own uplink.
 const hostAddress = "10.0.2.100"
 
-// hostPort is the port of hostAddress.
+// hostPort is the forwarded port of hostAddress.
 const hostPort = 8080
 
 // routerPair is the lab of TestRouterPair.
 type routerPair struct {
 	*labtest.Lab
-	// file is the lab's cluster file, which names r1 and r2 at their forwarded ports.
+	// file is the lab's cluster file with r1 and r2 at their forwarded ports.
 	file string
 }
 
-// TestRouterPair boots r1 and r2 through chalklab, two routers of 768 MiB on the lab's switch,
-// which carries their fabric, enp0s3, and runs the phases below in order; a failed phase stops the
-// rest. r2 routes hostAddress, which chalklab forwards to a listener of the test, through r1, whose
-// firewall forwards it masqueraded out of its own uplink, enp0s2, where chalkctl reaches both
-// routers.
+// TestRouterPair boots two routers, r1 and r2, with 768 MiB each through chalklab and runs the
+// phases below in order. If a phase fails, the rest is skipped. The lab's switch is their fabric,
+// enp0s3. chalkctl reaches both routers on their own uplinks, enp0s2.
+//
+// r2 routes hostAddress, which chalklab forwards to a listener of the test, through r1. r1's
+// firewall forwards this traffic masqueraded through r1's uplink.
 func TestRouterPair(t *testing.T) {
 	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALKOS_ROUTER_ROUTER_IMAGE_DIR")
 	dir := labtest.VMDir(t)
@@ -87,19 +88,19 @@ func (p *routerPair) ctl(t *testing.T, args ...string) (string, error) {
 	return labtest.ChalkctlAt(t, nil, p.file, args...)
 }
 
-// apply delivers r1's config of the fixtures' cluster file name, such as closed.yaml, to r1 at
-// its forwarded port, with chalkctl's further arguments.
+// apply delivers r1's config from the fixtures' cluster file name, such as closed.yaml, to r1 at
+// its forwarded port. args are further arguments for chalkctl.
 func (p *routerPair) apply(t *testing.T, name string, args ...string) (string, error) {
 	t.Helper()
 	args = append([]string{"config", "apply", "r1"}, args...)
 	return labtest.ChalkctlAt(t, p.Nodes["r1"], filepath.Join(fixtures, name+".yaml"), args...)
 }
 
-// failedUnit matches a failed unit among the problems of chalkctl status.
+// failedUnit matches a failed unit in the problems that chalkctl status shows.
 var failedUnit = regexp.MustCompile(`unit \S+ failed`)
 
-// ready waits until both routers answer chalkctl status without a failed unit, their clocks
-// synchronised to the test's NTP server.
+// ready waits until chalkctl status shows no failed unit on both routers and their clocks are
+// synchronised with the test's NTP server.
 func (p *routerPair) ready(t *testing.T) {
 	for _, name := range []string{"r1", "r2"} {
 		labtest.WaitFor(t, 3*time.Minute, name+" without a failed unit", func() error {
@@ -115,8 +116,8 @@ func (p *routerPair) ready(t *testing.T) {
 	}
 }
 
-// status checks the router's hooks on r1: chalkctl status runs the status hook, whose section
-// holds no error, and chalkctl router routes lists the kernel's route of the fabric's prefix.
+// status checks the router's hooks on r1. chalkctl status runs the status hook, whose section must
+// have no error, and chalkctl router routes must list the kernel's route for the fabric's prefix.
 func (p *routerPair) status(t *testing.T) {
 	out, err := p.ctl(t, "status", "r1")
 	if err != nil || strings.Contains(out, "router unknown") {
@@ -128,14 +129,18 @@ func (p *routerPair) status(t *testing.T) {
 	}
 }
 
-// vrrp delivers vrrp.yaml to r1, whose virtual router on the fabric becomes master alone in both
-// families, then to r2, whose higher priority takes the virtual addresses over: r1 becomes backup.
-// vrrp-track.yaml has r2 track the link track0, which it lacks, so it runs at a priority below r1's
-// and hands the addresses back; vrrp-tracked.yaml creates the link, and r2 takes them over again.
-// Each router's section of chalkctl status shows the state and the priority, which the status hook
+// vrrp checks how the virtual addresses move between the routers:
+//
+//   - vrrp.yaml is delivered to r1, whose virtual router becomes master in both families. It is then
+//     delivered to r2, which has a higher priority and takes over. r1 becomes backup.
+//   - With vrrp-track.yaml, r2 tracks the link track0, which does not exist. Its priority drops below
+//     r1's, and r1 takes over.
+//   - vrrp-tracked.yaml creates the link, and r2 takes over again.
+//
+// The router's section in chalkctl status must show each state and priority, which the status hook
 // reads from vrrpd.
 func (p *routerPair) vrrp(t *testing.T) {
-	// A failure logs each router's status and the journals of the tracker and FRR.
+	// On failure, log each router's status and the journals of the tracker and FRR.
 	defer func() {
 		if !t.Failed() {
 			return
@@ -149,7 +154,7 @@ func (p *routerPair) vrrp(t *testing.T) {
 	}()
 	for _, step := range []struct {
 		node, file string
-		// want is each router's state and priority.
+		// want has each router's state and priority.
 		want map[string]string
 	}{
 		{"r1", "vrrp.yaml", map[string]string{"r1": "Master 100"}},
@@ -184,10 +189,10 @@ func (p *routerPair) vrrp(t *testing.T) {
 	}
 }
 
-// bgp delivers bgp.yaml to both routers, whose BGP documents peer them unnumbered on the
-// fabric, and waits until each one's section of chalkctl status shows its session established,
-// which the status hook reads from FRR. It runs last: from then on the cluster is healthy only
-// while both routers' sessions are up, and a delivery that drops one would find it degraded.
+// bgp delivers bgp.yaml to both routers, which then have an unnumbered BGP session on the fabric.
+// It waits until the router's section in chalkctl status, which the status hook reads from FRR,
+// shows the session as established on both. bgp must run last. After it, the cluster is only
+// healthy while both sessions are up, so a delivery that interrupts one would find it degraded.
 func (p *routerPair) bgp(t *testing.T) {
 	out, err := labtest.Chalkctl(t, "config", "apply", "r1", "r2", "--file", filepath.Join(fixtures, "bgp.yaml"),
 		"--secrets", os.Getenv("CHALKLAB_SECRETS"), "--address", "r1="+p.Nodes["r1"].Addr, "--address", "r2="+p.Nodes["r2"].Addr)
@@ -208,11 +213,11 @@ func (p *routerPair) bgp(t *testing.T) {
 	}
 }
 
-// establishedFabric matches the row of the session of the BGPPeer fabric on enp0s3, established,
-// in the BGP block of chalkctl status.
+// establishedFabric matches the row of an established session of the BGPPeer fabric on enp0s3 in
+// the BGP block of chalkctl status.
 var establishedFabric = regexp.MustCompile(`(?m)^\s*default\s+fabric\s+enp0s3\s+Established\s`)
 
-// connects reports whether r2 opens a TCP connection to the address and port, with the
+// connects reports whether r2 can open a TCP connection to the address and port. It uses the
 // diagnostic tcp-connect, which gives up after 5 seconds.
 func (p *routerPair) connects(t *testing.T, address string, port int) bool {
 	t.Helper()
@@ -220,8 +225,8 @@ func (p *routerPair) connects(t *testing.T, address string, port int) bool {
 	return err == nil && strings.Contains(out, "connected to "+address+" port "+strconv.Itoa(port))
 }
 
-// reaches waits until r2 connects, or fails to connect, as want says, to the host through r1 and
-// to r1's chalkd on the fabric.
+// reaches waits until r2 can connect to the host through r1 and to r1's chalkd on the fabric, or,
+// if want is false, until it cannot.
 func (p *routerPair) reaches(t *testing.T, want bool) {
 	t.Helper()
 	for _, c := range []struct {
@@ -246,8 +251,8 @@ func (p *routerPair) reaches(t *testing.T, want bool) {
 }
 
 // forward checks that r1 forwards r2's connections to the host, masqueraded, and accepts chalkd's
-// port from the fabric, as its policies accept them, and that it does neither once closed.yaml's
-// firewall leaves them out.
+// port from the fabric, as its policies allow. With closed.yaml, whose firewall does not allow
+// either, it must do neither.
 func (p *routerPair) forward(t *testing.T) {
 	p.reaches(t, true)
 	if out, err := p.apply(t, "closed"); err != nil {
@@ -256,11 +261,12 @@ func (p *routerPair) forward(t *testing.T) {
 	p.reaches(t, false)
 }
 
-// configVersion matches the config a node runs in the output of chalkctl status.
+// configVersion matches the version of the config that a node runs, in the output of chalkctl
+// status.
 var configVersion = regexp.MustCompile(`(?m)^config ([0-9a-f]+)`)
 
-// trial checks a confirmed trial, which brings pair.yaml's firewall back, and a trial that cuts
-// chalkctl off, which r1 rolls back at its deadline.
+// trial checks two trials. The first restores pair.yaml's firewall and is confirmed. The second
+// cuts off chalkctl, and r1 rolls it back at the deadline.
 func (p *routerPair) trial(t *testing.T) {
 	out, err := p.apply(t, "pair", "--try", "1m")
 	if err != nil || !regexp.MustCompile(`(?m)^r1 keeps config \S+: the trial is confirmed$`).MatchString(out) {
@@ -274,9 +280,9 @@ func (p *routerPair) trial(t *testing.T) {
 	}
 	confirmed := m[1]
 
-	// lockout.yaml accepts chalkd's port on the fabric alone: chalkctl's new connection through
-	// the uplink fails, so the trial is not confirmed, and r1 rolls the config back at the
-	// deadline. The run ends rolled back, with nothing to resume.
+	// lockout.yaml only accepts chalkd's port on the fabric. chalkctl's new connection through the
+	// uplink fails, so the trial is not confirmed, and r1 rolls the config back at the deadline.
+	// The run ends as rolled back and cannot be resumed.
 	start := time.Now()
 	out, err = p.apply(t, "lockout", "--try", "30s")
 	switch {

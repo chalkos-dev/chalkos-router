@@ -1,4 +1,4 @@
-# A VRF of an interface that no Network document names, which the renderers refuse.
+# A VRF with an interface that no Network document names, which the renderers refuse.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

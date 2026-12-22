@@ -1,8 +1,9 @@
-# The cluster files of the lab: the cluster with its image and secrets file, and its two nodes,
-# each with its config file. A lab runs one cluster, and every image of a cluster carries the
-# cluster's flavor, so the client runs the router image too; its config gives it no router of its
-# own. chalklab reaches the nodes at ports it forwards from 127.0.0.1, through the cluster files it
-# writes into the lab's state directory, so the nodes need no address here.
+# The lab's cluster files: the cluster with its image and secrets file, and its two nodes with their
+# config files. A lab runs one cluster, and every image of a cluster has the cluster's flavor. The
+# client therefore runs the router image too, but its config does not make it a router.
+#
+# The nodes need no address here. chalklab forwards ports from 127.0.0.1 to them and writes these
+# into the cluster files in the lab's state directory.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: router-lab}

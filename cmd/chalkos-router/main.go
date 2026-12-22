@@ -34,47 +34,62 @@
 //	chalkos-router render router-probe
 //	chalkos-router probe watch DIR
 //
-// render renders an output from the documents on standard input into the directory $OUT; PORT is
-// chalkd's TCP port, which the firewall accepts on the management interfaces. firewall load loads
-// the rendered ruleset, or the fallback when there is none or nft refuses it. render networkd
-// renders the networkd units with the VRFs', the WireGuards', the virtual routers' and the policy
-// routes' own, with the networkd schemas of the directory SCHEMAS. vrf prune removes the VRFs,
-// WireGuard devices and virtual routers' devices that no .netdev of the NETDEVDIRs, in networkd's
-// order, declares. vrf record-device keeps the index of the VRF's device in the unit's
-// $RUNTIME_DIRECTORY, as a per-VRF service's ExecStartPre=. services
-// runs the instances of the per-VRF service NAME, one per VRF of the configs its output rendered
-// into DIR, and stops them all with stop. vrrp watch reloads the reconcilers UNIT... at start and
-// whenever vrrpd holds a virtual router's devices down or lets them up, while their output
-// directory DIR holds a gate, so that the instances whose gate names them follow the virtual
-// router's master. vrrp track reloads frr.service, whose fill lowers the priority of each virtual
-// router of CONFIG while a link or route it tracks is down, whenever a link or a tracked route
-// changes. links watch, on the container platform, which runs no udev, holds each virtual router's
-// device the kernel adds down and applies each new device's keys of sysctl.d with SYSTEMDSYSCTL,
-// as udev does elsewhere; it tells systemd it is ready once it watches. resolver vrfs-ready exits
-// with 75 while a VRF of a resolver of RESOLVERDIR lacks the table its .netdev of NETWORKDDIR
-// gives. frr sources-ready exits with 75 while a VRF does not hold, or holds tentatively, an
-// address that FRRDIR's frr.conf sets as the source of its routes. nat64 apply brings Jool's or TAYGA's
-// instances, their namespaces and links and the routes to them to the files of the output jool or
-// tayga in DIR, and removes them all with stop.
-// diag nat64-sessions prints a NAT64 instance's sessions.
+// render reads the documents from standard input and writes an output to the directory $OUT. PORT
+// is chalkd's TCP port, which the firewall accepts on the management interfaces. SCHEMAS is the
+// directory of the networkd schemas. PDHOOK is the hook that Kea's DHCPv6 servers run for each
+// delegated prefix.
 //
-// render kea renders Kea's configs, whose DHCPv6 servers run PDHOOK for each delegated prefix, and
-// check kea checks them in $OUT with the programs KEA4 and KEA6. dhcp6 routes routes the prefixes
-// the hook recorded that the configs in KEADIR delegate. diag dhcp-leases prints the DHCP servers'
-// leases, of one subnet or MAC address when given. Run as chalkos-router-dhcp6-pd, chalkos-router
-// is Kea's run_script hook, which records the delegated prefixes: chalkos-router-dhcp6-pd
-// HOOKPOINT.
+// Checks:
 //
-// check chrony-server checks the output chrony-server rendered into DIR with chronyd of path
-// CHRONYD. diag ntp-clients prints the time server's clients and its counts of requests.
+//   - check kea checks the rendered Kea configs in $OUT with the programs KEA4 and KEA6.
+//   - check chrony-server checks the rendered output in DIR with the chronyd at CHRONYD.
 //
-// shaper watch redirects what arrives on each link of FILE, the output router-shaper's, to its IFB
-// device, at start and whenever one of them changes, and removes the redirects of links no longer
-// shaped. diag shaper prints the queueing disciplines of the links and devices of FILE.
+// Firewall, VRFs and services:
 //
-// probe watch sends echo requests to the probe addresses of each next hop that the output
-// router-probe lists in DIR, and sends the new connections the firewall gives the table of a next
-// hop none of whose addresses answers to the main table, until one does again.
+//   - firewall load loads the rendered ruleset. If there is none or nft refuses it, it loads the
+//     fallback.
+//   - vrf prune removes the VRFs, WireGuard devices and virtual routers' devices that no .netdev in
+//     the NETDEVDIRs declares. The directories are given in networkd's order.
+//   - vrf record-device writes the index of the VRF's device to the unit's $RUNTIME_DIRECTORY. The
+//     per-VRF services run it as ExecStartPre=.
+//   - services runs the per-VRF service NAME, with one instance per VRF that has a config in DIR.
+//     With stop, it stops them all.
+//   - resolver vrfs-ready exits with 75 while a VRF of a resolver in RESOLVERDIR lacks the table
+//     set in its .netdev in NETWORKDDIR.
+//   - frr sources-ready exits with 75 while a source address in FRRDIR's frr.conf is missing from
+//     its VRF or still tentative.
+//
+// Watchers, which run until they are stopped:
+//
+//   - vrrp watch reloads the reconcilers UNIT... at start and when vrrpd changes a virtual router's
+//     devices, while their output directory DIR has a gate. Instances with a gate then follow the
+//     virtual router's master.
+//   - vrrp track reloads frr.service when a link or a tracked route changes. The reload lowers the
+//     priority of each virtual router in CONFIG that tracks a link or route that is down.
+//   - links watch replaces udev on the container platform. It holds down each new device of a
+//     virtual router and applies the sysctl.d keys of each new device with SYSTEMDSYSCTL. It tells
+//     systemd that it is ready once it watches.
+//   - shaper watch redirects the incoming traffic of each link in FILE, the output router-shaper, to
+//     the link's IFB device. It does so at start and when a link or device changes, and it removes
+//     the redirects of links that are no longer shaped.
+//   - probe watch sends echo requests to the probe addresses in DIR, the output router-probe. While
+//     none of a next hop's addresses answers, new connections for its table use the main table.
+//
+// NAT64 and DHCPv6:
+//
+//   - nat64 apply sets up the instances, namespaces, links and routes of Jool or TAYGA from the
+//     files in DIR. With stop, it removes them all.
+//   - dhcp6 routes routes the delegated prefixes that the hook recorded and the configs in KEADIR
+//     allow.
+//   - If the program is started as chalkos-router-dhcp6-pd HOOKPOINT, it is Kea's run_script hook,
+//     which records the delegated prefixes.
+//
+// Diagnostics:
+//
+//   - diag nat64-sessions prints the sessions of a NAT64 instance.
+//   - diag dhcp-leases prints the DHCP servers' leases, optionally of one subnet or MAC address.
+//   - diag ntp-clients prints the time server's clients and request counts.
+//   - diag shaper prints the queueing disciplines of the links and devices in FILE.
 package main
 
 import (
@@ -147,7 +162,7 @@ const usage = `usage:
   chalkos-router render router-probe
   chalkos-router probe watch DIR`
 
-// renderers are the outputs chalkos-router render writes, by name, with their arguments.
+// renderers maps the name of each output that chalkos-router render writes to its renderer.
 var renderers = map[string]func(args []string, in derive.Input, out string) error{
 	"router-sysctl": func(args []string, in derive.Input, out string) error {
 		if len(args) != 0 {
@@ -225,10 +240,10 @@ var renderers = map[string]func(args []string, in derive.Input, out string) erro
 	},
 }
 
-// pdHookName is the name chalkos-router runs as when Kea's run_script hook runs it.
+// pdHookName is the program name under which Kea starts chalkos-router as its run_script hook.
 const pdHookName = "chalkos-router-dhcp6-pd"
 
-// nftables renders the ruleset, closed for the fallback, which forwards nothing.
+// nftables renders the ruleset. closed selects the fallback, which forwards nothing.
 func nftables(closed bool) func([]string, derive.Input, string) error {
 	return func(args []string, in derive.Input, out string) error {
 		if len(args) != 1 {
@@ -238,11 +253,11 @@ func nftables(closed bool) func([]string, derive.Input, string) error {
 	}
 }
 
-// netDir holds the node's network devices, by name, each with its ifindex.
+// netDir lists the node's network devices by name, each with its ifindex.
 const netDir = "/sys/class/net"
 
 // vrrpSettle is how long vrrp watch waits for more announcements after a virtual router's device
-// changed: vrrpd changes both families' devices of a transition within milliseconds.
+// changed. vrrpd changes the devices of both address families within milliseconds of each other.
 const vrrpSettle = 500 * time.Millisecond
 
 // watchVRRP reloads the reconcilers units, whose output directory is dir, whenever the kernel
@@ -257,9 +272,9 @@ func watchVRRP(ctx context.Context, dir string, units []string) error {
 	return vrrp.Watch(ctx, changes, derive.IsVRRPDevice, vrrpSettle, vrrp.Reloader(tool.ExecRunner{}, dir, units))
 }
 
-// watchLinks prepares each network device the kernel adds, as links.Prepare does with the
-// systemd-sysctl of path sysctl, and once each device it listed at start when the kernel announces
-// it, once it told systemd it is ready.
+// watchLinks prepares each network device with links.Prepare, using the systemd-sysctl at the path
+// sysctl. It does so for each device the kernel adds, and once for each device that already
+// existed, when the kernel next announces it. It tells systemd that it is ready before it starts.
 func watchLinks(ctx context.Context, sysctl string) error {
 	events, listed, err := kernel.LinkEvents(ctx, func(err error) {
 		fmt.Fprintf(os.Stderr, "chalkos-router: the kernel's announcements of network devices: %v\n", err)
@@ -277,12 +292,13 @@ func watchLinks(ctx context.Context, sysctl string) error {
 	})
 }
 
-// main prints the refusals of a refused config as a report on standard output, which chalkd reads,
-// and every error on standard error, which only the journal sees, since it can echo the documents.
-// Either fails the command, and so the output. Run as chalkos-router-dhcp6-pd, it is Kea's hook.
+// main prints a refused config's refusals to standard output as a report, which chalkd reads. All
+// errors go to standard error, which only ends up in the journal, because they can echo the
+// documents. If started as chalkos-router-dhcp6-pd, main runs Kea's hook instead.
 func main() {
 	if filepath.Base(os.Args[0]) == pdHookName {
-		// Kea runs the hook with the hook point's name and the leases' variables alone.
+		// Kea passes the hook point's name as the only argument. The leases come in environment
+		// variables.
 		if len(os.Args) != 2 {
 			fmt.Fprintln(os.Stderr, usage)
 			os.Exit(2)
@@ -304,9 +320,9 @@ func main() {
 	}
 }
 
-// printRefusals prints the refusals of err to w as a report, with the runes
-// refusals.Unprintable reports, line breaks among them, as spaces; nothing when err holds none.
-// A refusal outside the report's format is printed nowhere: main prints it on standard error.
+// printRefusals prints the refusals in err to w as a report. It prints nothing if there are none.
+// Line breaks and other runes that refusals.Unprintable reports become spaces. A refusal that does
+// not fit the report's format is left out; main still prints it on standard error.
 func printRefusals(w io.Writer, err error) {
 	var report []refusals.Refusal
 	rs, _ := refusals.Split(err)
@@ -411,7 +427,7 @@ func renderOutput(name string, args []string) error {
 	return renderer(args, in, out)
 }
 
-// leases prints the DHCP servers' leases, of the subnet and MAC address the flags give, or all.
+// leases prints the DHCP servers' leases, filtered by the subnet and MAC address flags.
 func leases(args []string) error {
 	flags := flag.NewFlagSet("diag dhcp-leases", flag.ContinueOnError)
 	subnet := flags.String("subnet", "", "name of the DHCPSubnet document whose leases to print")
@@ -425,16 +441,18 @@ func leases(args []string) error {
 	return dhcp.Leases("/run/kea", *subnet, *mac, dhcp.AskTimeout, time.Now().Add(dhcp.Budget), os.Stdout, os.Stderr)
 }
 
-// passRetry is how long vrrp track and shaper watch wait before they try a failed pass again.
+// passRetry is how long vrrp track and shaper watch wait before they retry a failed pass.
 const passRetry = 5 * time.Second
 
-// retryAnnouncement is what retrying announces to have a pass tried again.
+// retryAnnouncement is the name that retrying announces to trigger a retry.
 const retryAnnouncement = "retry"
 
-// retrying is pass, which after a failure has the returned announcements, those of links and of
-// routes merged, announce retryAnnouncement once passRetry went by, so that Watch tries again without
-// another announcement of the kernel; a pass that succeeds cancels the retry. routes may be nil.
-// The announcements end with those of links or routes.
+// retrying makes Watch retry a failed pass even if the kernel announces nothing. It returns pass
+// wrapped with a timer, and the announcements of links and routes merged into one channel. After a
+// failure, retryAnnouncement is sent on that channel once passRetry has passed. A successful pass
+// cancels the retry.
+//
+// routes may be nil. The returned channel is closed when links or routes is closed.
 func retrying(ctx context.Context, pass func(context.Context) error, links, routes <-chan string) (func(context.Context) error, <-chan string) {
 	retries := make(chan string)
 	retry := time.AfterFunc(passRetry, func() {
@@ -477,18 +495,17 @@ func retrying(ctx context.Context, pass func(context.Context) error, links, rout
 	return retried, changes
 }
 
-// trackVRRP reloads frr.service, whose fill asks the kernel which virtual routers of the file config
-// have a tracked link or route down and lowers their priorities: at start, once the kernel
-// announced a link or a tracked route, and again after a failed reload. It judges nothing itself,
-// so FRR always runs the fill's latest view. Without a tracked virtual router it ends, as FRR's
-// reload with the config left nothing to lower.
+// trackVRRP reloads frr.service at start, when a link or a tracked route changes, and again after a
+// failed reload. The fill in that reload decides which virtual routers of the file config get a
+// lower priority. If the config has no tracked virtual router, trackVRRP returns at once, because
+// the reload that came with the config has already restored all priorities.
 func trackVRRP(ctx context.Context, config string) error {
 	routers, err := track.Read(config)
 	if err != nil || len(routers) == 0 {
 		return err
 	}
-	// The fill lowers nothing where it cannot ask the kernel, so a query that fails here counts as a
-	// failed reload, which the tracker tries again.
+	// If the fill cannot ask the kernel, it lowers nothing and still succeeds. Asking here first
+	// turns that into a failed reload, which is retried.
 	reload := func(ctx context.Context) error {
 		if _, _, err := track.Lowered(kernel.View{}, routers); err != nil {
 			return err
@@ -513,22 +530,23 @@ func trackVRRP(ctx context.Context, config string) error {
 	if err != nil {
 		return err
 	}
-	// A failed reload of FRR leaves vrrpd at the priority it had, so the tracker tries again on its own.
+	// After a failed reload, vrrpd keeps its old priority, so the reload has to be retried.
 	retried, changes := retrying(ctx, reload, links, routes)
-	// Any link's carrier may decide a tracked route, whose next hop the kernel marks linkdown without
-	// announcing the route; the virtual routers' own devices, which vrrpd holds down and lets up on
-	// each transition, decide none, but a tracked link may take a name of theirs.
+	// Any link can affect a tracked route: when its carrier goes, the kernel marks the next hop
+	// linkdown without announcing the route. The virtual routers' own devices never do, although
+	// they change on each transition. A tracked link may still have a name like theirs.
 	tracked := func(name string) bool {
 		return slices.ContainsFunc(routers, func(r track.Router) bool { return slices.Contains(r.Links, name) })
 	}
 	return vrrp.Watch(ctx, changes, func(name string) bool { return tracked(name) || !derive.IsVRRPDevice(name) }, vrrpSettle, retried)
 }
 
-// watchShaper keeps the redirects of the links of the file, the output router-shaper's, to their
-// IFB devices: at start, and whenever the kernel announces one of the links or devices. It tells
-// systemd it started once the first pass removed the redirects of links no longer shaped, so
-// router-vrf, which removes their devices after it, never leaves a redirect to a deleted one.
-// Without a shaped link it ends after that pass.
+// watchShaper keeps the redirects from the links in file, the output router-shaper, to their IFB
+// devices. It runs a pass at start and whenever the kernel announces one of the links or devices.
+//
+// It tells systemd that it is ready after the first pass, which removes the redirects of links that
+// are no longer shaped. router-vrf then deletes their devices, so no redirect points to a deleted
+// device. If no link is shaped, watchShaper returns after that pass.
 func watchShaper(ctx context.Context, file string) error {
 	links, err := shaper.Read(file)
 	if err != nil {
@@ -539,7 +557,7 @@ func watchShaper(ctx context.Context, file string) error {
 		err := keep(ctx)
 		return errors.Join(err, ready())
 	}
-	// The announcements start before the first pass, which misses none of a device created meanwhile.
+	// Subscribe before the first pass, so that a device created during it is not missed.
 	changes, err := kernel.LinkChanges(ctx, func(err error) {
 		fmt.Fprintf(os.Stderr, "chalkos-router: the kernel's announcements of network devices: %v\n", err)
 	})
@@ -552,7 +570,7 @@ func watchShaper(ctx context.Context, file string) error {
 	if err := ready(); err != nil {
 		return err
 	}
-	// A pass that fails, as on an error of netlink, tries again on its own.
+	// A failed pass, such as one with a netlink error, is retried.
 	retried, changes := retrying(ctx, keep, changes, nil)
 	shaped := func(name string) bool {
 		return name == retryAnnouncement || slices.ContainsFunc(links, func(l shaper.Link) bool { return l.Interface == name || l.Device == name })
@@ -560,12 +578,12 @@ func watchShaper(ctx context.Context, file string) error {
 	return vrrp.Watch(ctx, changes, shaped, vrrpSettle, retried)
 }
 
-// watchProbe removes the table of the set, then probes the next hops that the output router-probe
-// lists in dir until the process ends and keeps the set of those that do not answer; without a
-// next hop it ends.
+// watchProbe probes the next hops listed in dir, the output router-probe, and keeps the nftables
+// set of those that do not answer. It first removes the table with that set. Without next hops it
+// returns.
 func watchProbe(ctx context.Context, dir string) error {
 	fw := probe.Firewall{Ctx: ctx, Run: tool.ExecRunner{}, Ruleset: filepath.Join(dir, probe.Ruleset)}
-	// Removed first, so a file or socket that fails leaves no next hop diverted.
+	// Remove the table first, so that no next hop stays diverted if a later step fails.
 	if err := fw.Remove(); err != nil {
 		return err
 	}
@@ -585,8 +603,8 @@ func watchProbe(ctx context.Context, dir string) error {
 	return probe.Watch(ctx, hops, p, fw, log.New(os.Stderr, "chalkos-router: ", 0))
 }
 
-// ready tells systemd that the unit started, which a unit of Type=notify waits for, and does
-// nothing outside such a unit.
+// ready tells systemd that the unit has started, as units of Type=notify must. It does nothing
+// outside such a unit.
 func ready() error {
 	addr := os.Getenv("NOTIFY_SOCKET")
 	if addr == "" {

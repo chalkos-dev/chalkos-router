@@ -9,11 +9,11 @@ import (
 	"testing"
 )
 
-// Kea 3.2.0's statistic-get-all gives each subnet's newest counts by its number, leaving out the
-// counts of the server and of the pools: of a DHCPv4 server that leased a printer's reservation
-// and an address of its pool of 100, and of a DHCPv6 server that leased an address of its pool of
-// 256 and delegated a prefix of its 256. A count past 64 bits, as of the addresses of a pool of a
-// /64, is the largest of 64.
+// Reads the newest counts of each subnet from recordings of Kea 3.2.0's statistic-get-all and
+// ignores the counts of the server and of the pools. The DHCPv4 server leased a printer's
+// reservation and an address of its pool of 100. The DHCPv6 server leased an address of its pool of
+// 256 and delegated one of 256 prefixes. A count that does not fit in 64 bits, such as the
+// addresses of a /64, becomes the largest 64-bit number.
 func TestParseKeaStatistics(t *testing.T) {
 	for file, want := range map[string]map[uint32]KeaLeases{
 		"kea-statistic-get-all.json":  {3221225984: {Assigned: 2, Total: 100}},
@@ -38,8 +38,8 @@ func TestParseKeaStatistics(t *testing.T) {
 	}
 }
 
-// The subnets of a config of the output kea are its subnet4's numbers, ranges and documents'
-// names, in its order.
+// ParseKeaSubnets returns the number, range and document name of each subnet4, in the config's
+// order.
 func TestParseKeaSubnets(t *testing.T) {
 	got, err := ParseKeaSubnets([]byte(`{"Dhcp4": {"subnet4": [
 		{"id": 3221225984, "subnet": "192.0.2.0/24", "user-context": {"name": "office"}, "pools": []},
@@ -56,7 +56,7 @@ func TestParseKeaSubnets(t *testing.T) {
 	}
 }
 
-// readTestdata reads the file of testdata.
+// readTestdata reads a file from testdata.
 func readTestdata(t *testing.T, file string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", file))

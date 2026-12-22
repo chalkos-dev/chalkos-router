@@ -10,15 +10,15 @@ import (
 // ShaperDevicePrefix starts the name of a Shaper's IFB device, ifb-<name>.
 const ShaperDevicePrefix = "ifb-"
 
-// Overhead is the framing of a Shaper's line, which CAKE adds to each packet before it counts the
-// rate: Bytes per packet, packets of MPU bytes at least, and Compensation, none, ATM's cells or
-// PTM's 64/65 encoding.
+// Overhead is the framing of a Shaper's line. CAKE adds Bytes to each packet and counts at least
+// MPU bytes per packet. Compensation is none, ATM's cells or PTM's 64/65 encoding.
 type Overhead struct {
 	Bytes, MPU   int
 	Compensation string
 }
 
-// overheads are the framings a Shaper names, as tc-cake's keywords of the same names set them.
+// overheads are the framings a Shaper can use, with the values of tc-cake's keywords of the same
+// names.
 var overheads = map[string]Overhead{
 	"ethernet":     {Bytes: 38, MPU: 84, Compensation: "none"},
 	"docsis":       {Bytes: 18, MPU: 64, Compensation: "none"},
@@ -27,7 +27,8 @@ var overheads = map[string]Overhead{
 	"conservative": {Bytes: 48, Compensation: "atm"},
 }
 
-// ShapedLink is a Shaper document with its IFB device and its line's overhead, nil for none.
+// ShapedLink is a Shaper document with its IFB device and its line's overhead, which is nil if none
+// is set.
 type ShapedLink struct {
 	Name     string
 	Spec     ShaperSpec
@@ -35,10 +36,13 @@ type ShapedLink struct {
 	Overhead *Overhead
 }
 
-// ShapedLinks returns the Shaper documents with their devices. It refuses a link whose Network,
-// the one networkd picks for it, sets a cake or a qDisc of its own, as the Shaper sets the link's
-// queueing disciplines, or leaves the link unmanaged, so networkd sets none, a link that is a
-// Shaper's IFB device, and a device that takes the name of a VRF or a WireGuard.
+// ShapedLinks returns the Shaper documents with their devices. It refuses:
+//
+//   - a link whose Network sets a cake or qDisc, because the Shaper sets the link's queueing
+//     disciplines,
+//   - a link whose Network leaves it unmanaged, because networkd would then set none,
+//   - a link that is a Shaper's IFB device,
+//   - a device with the name of a VRF or a WireGuard.
 func (d Model) ShapedLinks() ([]ShapedLink, error) {
 	if len(d.Shapers) == 0 {
 		return nil, nil

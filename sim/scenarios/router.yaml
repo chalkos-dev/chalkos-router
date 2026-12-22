@@ -1,4 +1,4 @@
-# A router's documents in the simulations, which the descriptor reads none of.
+# A router's documents in the simulations. The descriptor does not read them.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

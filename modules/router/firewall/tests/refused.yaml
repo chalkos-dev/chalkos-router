@@ -1,4 +1,5 @@
-# A policy from local, the router itself, and a masquerade that names where connections arrive.
+# Two refused documents: a policy from local, the router itself, and a masquerade that sets where
+# connections come in.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: FirewallZone
 metadata: {name: wan}

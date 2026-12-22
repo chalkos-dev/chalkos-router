@@ -1,6 +1,7 @@
-// Package vrrp follows the roles of the router's virtual routers: chalkos-router vrrp watch reloads
-// the reconcilers of the per-VRF services whose instances run on a virtual router's master alone,
-// as their gates say, whenever vrrpd holds a virtual router's devices down or lets them up.
+// Package vrrp follows the roles of the router's virtual routers. Some per-VRF services have
+// instances that only run on a virtual router's master, as defined by their gates. chalkos-router
+// vrrp watch reloads the reconcilers of these services whenever vrrpd holds a virtual router's
+// devices down or releases them.
 package vrrp
 
 import (
@@ -15,12 +16,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Watch calls reload once, and again settle after changes, the names the kernel announces, names
-// that wanted takes, such as a virtual router's devices, so that the two devices of a transition
-// cost one reload; announcements within settle add none. A reload reads the devices itself, and
-// announcements during a reload wait for it, so the last reload sees the last change. It logs
-// reload's errors and goes on watching, as the next change may need the reload that failed. It
-// returns errClosed once changes closes, and nil once ctx ends.
+// Watch calls reload once at the start and again after changes. changes has the names of the
+// devices that the kernel announces, and wanted selects those that matter, such as a virtual
+// router's devices.
+//
+// Before each further reload, Watch waits for settle, so that the two devices of a transition only
+// cause one reload. A reload reads the devices itself. Announcements during a reload cause another
+// one afterwards, so the last reload always sees the last change. If a reload fails, Watch logs the
+// error and continues. It returns errClosed when changes closes, and nil when ctx ends.
 func Watch(ctx context.Context, changes <-chan string, wanted func(string) bool, settle time.Duration, reload func(context.Context) error) error {
 	logged := func() {
 		if err := reload(ctx); err != nil && ctx.Err() == nil {
@@ -54,11 +57,11 @@ func Watch(ctx context.Context, changes <-chan string, wanted func(string) bool,
 	}
 }
 
-// errClosed is Watch's error once the kernel's announcements end.
+// errClosed is returned by Watch when the kernel's announcements end.
 var errClosed = errors.New("the announcements of the network devices ended")
 
-// await returns nil once changes names a name wanted takes, ctx's error once it ends, and
-// errClosed once changes closes.
+// await returns nil when a name for which wanted returns true arrives, ctx's error when ctx ends,
+// and errClosed when changes closes.
 func await(ctx context.Context, changes <-chan string, wanted func(string) bool) error {
 	for {
 		select {
@@ -75,11 +78,13 @@ func await(ctx context.Context, changes <-chan string, wanted func(string) bool)
 	}
 }
 
-// Reloader is Watch's reload of the reconcilers units: systemctl try-reload-or-restart, which
-// leaves a reconciler that does not run alone, and restart for one that failed, as a run that failed
-// for one instance may have started another, whose gate the next announcement closes. It goes on
-// after a failure and returns them all. While dir, the reconcilers' output directory, holds no
-// gate, *.vrrp, no instance follows a virtual router, and it reloads nothing.
+// Reloader returns the reload function for Watch. It runs systemctl try-reload-or-restart for each
+// reconciler in units, which does nothing for one that does not run. A reconciler that failed is
+// restarted, because a run that failed for one instance may have started another one whose gate has
+// closed since. If one fails, the others still run, and all errors are returned.
+//
+// dir is the reconcilers' output directory. Without a gate, *.vrrp, in it, no instance depends on a
+// virtual router, and nothing is reloaded.
 func Reloader(run tool.Runner, dir string, units []string) func(context.Context) error {
 	return func(ctx context.Context) error {
 		if gates, err := filepath.Glob(filepath.Join(dir, "*"+services.GateExt)); err != nil || len(gates) == 0 {

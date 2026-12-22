@@ -14,24 +14,28 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ErrTooManyPDRecords is the error of ReadPDRecords past MaxPDRecords live records.
+// ErrTooManyPDRecords is returned by ReadPDRecords if there are more than MaxPDRecords live
+// records.
 var ErrTooManyPDRecords = fmt.Errorf("more than %d records of delegated prefixes", MaxPDRecords)
 
-// ErrUnreadPDRecords is the error of ReadPDRecords when it cannot read a record, as on an I/O
-// error: the routes it returns are those of the records it read.
+// ErrUnreadPDRecords is returned by ReadPDRecords if it cannot read a record, for example after an
+// I/O error. The routes of the other records are still returned.
 var ErrUnreadPDRecords = errors.New("unread records of delegated prefixes")
 
-// ReadPDRecords returns the routes of the live records in dir that a pool delegates on the
-// record's link. The user kea writes dir, so it opens no links, reads regular files alone without
-// blocking, and refuses a dir others may write. Past MaxPDRecords live records it stops and
-// returns ErrTooManyPDRecords with the routes so far; ended records count toward no limit. A
-// record it cannot read it skips, and returns the other routes with ErrUnreadPDRecords. A missing
-// dir holds no records.
+// ReadPDRecords returns the routes of the live records in dir for prefixes that a pool delegates on
+// the record's link.
+//
+// dir is writable by the user kea and therefore not trusted. ReadPDRecords does not follow links,
+// only reads regular files, never blocks, and refuses a dir that others can write to.
+//
+// After MaxPDRecords live records it stops and returns the routes so far with ErrTooManyPDRecords.
+// Ended records do not count. If it cannot read a record, it skips it and returns the other routes
+// with ErrUnreadPDRecords. A missing dir has no records.
 func ReadPDRecords(ctx context.Context, dir string, pools []PDPool, now time.Time) ([]PDRoute, error) {
 	return readPDRecords(ctx, dir, pools, now, MaxPDRecords)
 }
 
-// readPDRecords is ReadPDRecords with the limit as a parameter, for tests.
+// readPDRecords is ReadPDRecords with a configurable limit, for tests.
 func readPDRecords(ctx context.Context, dir string, pools []PDPool, now time.Time, limit int) ([]PDRoute, error) {
 	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if errors.Is(err, unix.ENOENT) {
@@ -97,7 +101,7 @@ func readPDRecords(ctx context.Context, dir string, pools []PDPool, now time.Tim
 	}
 }
 
-// sortPDRoutes sorts routes by their prefixes, as the directory lists records in no order.
+// sortPDRoutes sorts routes by prefix, because directories are listed in no particular order.
 func sortPDRoutes(routes []PDRoute) []PDRoute {
 	slices.SortFunc(routes, func(a, b PDRoute) int {
 		return cmp.Or(a.Prefix.Addr().Compare(b.Prefix.Addr()), cmp.Compare(a.Prefix.Bits(), b.Prefix.Bits()), strings.Compare(a.Link, b.Link))
@@ -105,10 +109,10 @@ func sortPDRoutes(routes []PDRoute) []PDRoute {
 	return routes
 }
 
-// readPDRecord reads the record name in dir: a regular file of maxPDRecordSize bytes at most,
-// opened without following a link or waiting for a writer, as another file may have replaced the
-// one dir listed. Another file, or one gone since dir listed it, is no record; it returns an
-// error alone for a record it cannot read.
+// readPDRecord reads the record name in dir, which must be a regular file of at most
+// maxPDRecordSize bytes. It opens the file without following links and without blocking, because
+// kea may have replaced it since dir was listed. If the file is gone or is not a regular file,
+// there is no record. An error means that a record could not be read.
 func readPDRecord(dir int, name string) ([]byte, bool, error) {
 	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ELOOP) || errors.Is(err, unix.ENXIO) {

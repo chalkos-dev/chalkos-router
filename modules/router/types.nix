@@ -1,22 +1,22 @@
-# The option types and CEL the router kinds share: interfaces, address ranges, addresses and
-# families, the names the Network documents match, what the rules of FirewallPolicy and
-# PolicyRoute documents match, and NAT64 prefixes.
+# Option types and CEL expressions that the router kinds share: interfaces, addresses and address
+# ranges, references to other documents, the matches of FirewallPolicy and PolicyRoute rules, and
+# NAT64 prefixes.
 { chalkosLib, lib }:
 let
   inherit (lib) mkOption types;
   inherit (chalkosLib.types) portRange prefix ref;
   inherit (chalkosLib) cel;
-  # The documents of a router kind in the delivered config, by name.
+  # The delivered documents of a router kind, by name.
   delivered = kind: cel.documents "config" "router.chalkos.dev/v1alpha1" kind;
-  # An IPv4 address in decimal without leading zeros, as router IDs and OSPF areas are written.
+  # Matches an IPv4 address in decimal without leading zeros, for router IDs and OSPF areas.
   octet = "25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9]";
   dottedQuad = types.strMatching "(${octet})([.](${octet})){3}";
   family = types.enum [
     "ipv4"
     "ipv6"
   ];
-  # A firewall rule's source or destination: an AddressSet or address ranges, one of them, which a
-  # rule of its own checks; null matches every address.
+  # A rule's source or destination: either an AddressSet or address ranges, which oneOfSetAndCIDRs
+  # checks. null matches every address.
   addresses = types.nullOr (
     types.submodule {
       options = {
@@ -35,26 +35,25 @@ let
       };
     }
   );
-  # Whether the source or destination m leaves the family f: it is null, its AddressSet is of f,
-  # or it holds a range of f. One that names neither a set nor ranges has a rule of its own. The
-  # reference check has found the set, so document() returns it.
+  # Whether the source or destination m can match the family f. This is the case if it is null, its
+  # AddressSet is of f, or one of its ranges is of f. If it has neither a set nor ranges, another
+  # rule refuses it. The reference check has already found the set, so document() cannot fail.
   leaves =
     m: f:
     ''(${m} == null || (${m}.set != null ? document("AddressSet", ${m}.set).spec.family == "${f}" : ${m}.cidrs == null || ${m}.cidrs.exists(a, cidr(a).ip(0).family() == "${f}")))'';
-  # Whether the firewall rule r matches connections of the family f: its family, its protocol and
-  # both its source and its destination leave f.
+  # Whether the firewall rule r can match connections of the family f, considering its family,
+  # protocol, source and destination.
   matchesFamily =
     f:
     let
       otherICMP = if f == "ipv4" then "icmpv6" else "icmp";
     in
     ''((r.family == null || r.family == "${f}") && r.protocol != "${otherICMP}" && ${leaves "r.source" f} && ${leaves "r.destination" f})'';
-  # Whether the source or destination m is of the rule's family alone.
+  # Whether the source or destination m only has addresses of the rule's family.
   ofFamily =
     m:
     ''(${m} == null || (${m}.set != null ? document("AddressSet", ${m}.set).spec.family == r.family : ${m}.cidrs == null || ${m}.cidrs.all(a, cidr(a).ip(0).family() == r.family)))'';
-  # The rule that a firewall or policy routing rule's source and destination each name an
-  # AddressSet or ranges, one of them.
+  # A rule's source and destination must each have either an AddressSet or ranges, not both.
   oneOfSetAndCIDRs = {
     description = "A rule's source and destination each name an AddressSet or address ranges, one of them.";
     ok = "[r.source, r.destination].all(m, m == null || (m.set == null) != (m.cidrs == null))";
@@ -62,22 +61,21 @@ let
   };
 in
 {
-  # The API group and version of the router flavor's kinds, which the chalkos project keeps for
-  # chalkos-router.
+  # The API group and version of the router flavor's kinds. The chalkos project reserves the group
+  # for chalkos-router.
   group = {
     group = "router.chalkos.dev";
     version = "v1alpha1";
   };
   inherit delivered dottedQuad family;
   inherit (cel) matchNames;
-  # Whether the RoutingPolicy p matches PrefixLists of the family f: the first it names is of f, as
-  # the policy's other lists are by a rule of its own. The reference check has found the policy
-  # and its lists, so document() returns them.
+  # Whether the RoutingPolicy p only matches PrefixLists of the family f. Checking the first list is
+  # enough, because another rule requires all lists of a policy to have the same family. The
+  # reference check has already found the policy and its lists, so document() cannot fail.
   policyOfFamily =
     p: f:
     ''cel.bind(named, document("RoutingPolicy", ${p}).spec.terms.filter(t, t.match.prefixList != null), size(named) == 0 || document("PrefixList", named[0].match.prefixList).spec.family == ${f})'';
-  # The router ID of a BGP or an OSPF instance, an IPv4 unicast address, with the rules given
-  # besides.
+  # The router ID of a BGP or OSPF instance, an IPv4 unicast address. rules adds further rules.
   routerID =
     {
       description,
@@ -96,31 +94,32 @@ in
       ]
       ++ rules;
     };
-  # An interface's name, or a glob of names: a prefix and `*`, the one wildcard nftables matches.
+  # An interface's name or a glob. A glob is a prefix followed by `*`, the only wildcard nftables
+  # supports.
   interface = types.strMatching "[A-Za-z0-9_.:@-]{1,15}|[A-Za-z0-9_.:@-]{0,14}[*]";
   interfaceText = "by name or glob, a glob being a prefix followed by `*`";
-  # An interface's name alone.
+  # An interface's name; no globs.
   interfaceName = types.strMatching "[A-Za-z0-9_.:@-]{1,15}";
-  # An address range, which the rules read with cidr(), and an address, which they read with ip().
+  # An address range, for cidr() in rules, and an address, for ip().
   inherit prefix;
   inherit (chalkosLib.types) address;
-  # A reference to a VRF document by its name, or default for the default VRF, which holds every
-  # link no VRF holds and has no document.
+  # The name of a VRF document, or default for the default VRF. The default VRF has no document and
+  # contains every link that is in no other VRF.
   vrfRef = ref {
     kind = "VRF";
     reserved = [ "default" ];
   };
-  # A reference to a FirewallZone document by its name.
+  # The name of a FirewallZone document.
   zoneRef = ref "FirewallZone";
-  # A VRF document's name. The default VRF has no device and no table of a VRF document, so a zone
-  # and a policy route name VRF documents alone.
+  # The name of a VRF document. Zones and policy routes cannot use the default VRF, because it has
+  # no device and no table of its own.
   vrfDocRef = ref "VRF";
   inherit
     matchesFamily
     ofFamily
     oneOfSetAndCIDRs
     ;
-  # What a FirewallPolicy's rules and a PolicyRoute's rules match.
+  # The matches of a FirewallPolicy's or PolicyRoute's rule.
   matchOptions = {
     family = mkOption {
       type = types.nullOr family;
@@ -172,19 +171,19 @@ in
     };
   };
 
-  # Whether the address a is one a service listens on or sends to: no unspecified, link-local,
-  # loopback, multicast or IPv4-mapped address.
+  # Whether a service can listen on or send to the address a. Unspecified, link-local, loopback,
+  # multicast and IPv4-mapped addresses are refused.
   unicast =
     a:
     ''cel.bind(x, ip(${a}), x != ip("0.0.0.0") && x != ip("::") && !cidr("127.0.0.0/8").contains(x) && x != ip("::1") && !cidr("169.254.0.0/16").contains(x) && !cidr("fe80::/10").contains(x) && !cidr("224.0.0.0/4").contains(x) && !cidr("ff00::/8").contains(x) && !cidr("::ffff:0:0/96").contains(x))'';
-  # The declaration that the addresses, or with cidr the ranges, of one list appear once each, in
-  # whatever spelling.
+  # Requires that each address in a list appears only once, however it is written. With cidr, it
+  # compares ranges.
   once = as: hint: {
     across = "list";
     inherit as hint;
   };
-  # The rule of a service's kind whose documents answer clients of the ranges `allow` on the
-  # addresses `listen`: each document listens on an address of a family its clients are of.
+  # A rule for services that answer clients in `allow` on the addresses in `listen`. Each document
+  # must have at least one address family that appears in both.
   listenFamily =
     kind:
     let
@@ -196,10 +195,12 @@ in
       messageExpression = ''documents.filter(n, !${shared}).map(n, "${kind} " + n).join(", ") + " listens on no address of a family its clients' ranges are of, so it would answer no one; give listen and allow a family in common"'';
     };
 
-  # The rule that the field p holds a NAT64 prefix, as RFC 6052 gives them and Jool and Unbound
-  # take them: an IPv6 range of one of its lengths, no IPv4-mapped one, of no link-local,
-  # multicast or unspecified addresses, whose bits 64 to 71 are zero. Those bits are zero when
-  # masking the first address to 72 bits gives what masking it to 64 bits gives.
+  # A rule that the field p is a NAT64 prefix as defined by RFC 6052 and accepted by Jool and
+  # Unbound. It is an IPv6 range with one of the allowed lengths and with bits 64 to 71 set to zero.
+  # IPv4-mapped, link-local, multicast and unspecified addresses are refused.
+  #
+  # The rule tests the zero bits by masking the first address to 72 and to 64 bits: both must give
+  # the same address.
   nat64Prefix =
     p:
     let

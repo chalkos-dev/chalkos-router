@@ -8,8 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/outputs/render"
 )
 
-// A policyChain retains its zone bindings and source rule numbers. A rule
-// expanded into both families keeps the same number for logging.
+// A policyChain has its zones and the numbers of the source rules. A rule that is expanded into
+// both families keeps the same number in the log.
 type policyChain struct {
 	name, from, to string
 	rules          []policyRule
@@ -36,9 +36,9 @@ func expandPolicy(p derive.Named[derive.PolicySpec], sets map[string]derive.Addr
 	return chain, nil
 }
 
-// expandMatches resolves address sets and intersects the families allowed by
-// both endpoints, the protocol and the explicit family. A family-neutral
-// match stays single unless the caller needs separate headers for DSCP.
+// expandMatches resolves address sets and determines the families that both endpoints, the protocol
+// and the explicit family allow. A match for both families stays one match, unless the caller needs
+// separate headers for DSCP.
 func expandMatches(m derive.TrafficMatch, sets map[string]derive.AddressSetSpec, separateFamilies bool) ([]derive.TrafficMatch, error) {
 	family := m.Family
 	if m.Protocol != nil && (*m.Protocol == "icmp" || *m.Protocol == "icmpv6") {
@@ -80,8 +80,8 @@ func expandMatches(m derive.TrafficMatch, sets map[string]derive.AddressSetSpec,
 	return matches, nil
 }
 
-// A nil endpoint matches every address. An explicit endpoint with no
-// addresses in this family excludes the family entirely.
+// addressesFor returns the addresses of a in the family fam. A nil endpoint matches every address.
+// An endpoint that has no addresses in this family excludes the family.
 func addressesFor(fam derive.Family, a *derive.Addresses, sets map[string]derive.AddressSetSpec) (*derive.Addresses, bool, error) {
 	if a == nil {
 		return nil, true, nil

@@ -16,8 +16,7 @@ import (
 
 const taygaConf = "tun-device tayga\nipv4-addr 198.18.0.1\nprefix 64:ff9b::/96\nwkpf-strict no\ndynamic-pool 198.18.0.0/16\n"
 
-// taygaNode is nat64Node with TAYGA, whose instance edge the output renders, and returns its
-// config.
+// taygaNode returns a nat64Node with TAYGA and the config of the instance edge in its output.
 func taygaNode(t *testing.T, k *fakeKernel) (*Host, *tooltest.Runner, string) {
 	t.Helper()
 	p, r := nat64Node(t, k)
@@ -30,8 +29,9 @@ func taygaNode(t *testing.T, k *fakeKernel) (*Host, *tooltest.Runner, string) {
 	return p, r, file
 }
 
-// A first run with TAYGA makes the namespace, forwarding, and link as Jool's, then TAYGA's device
-// with its routes and the namespace's source NAT, keeps the config the unit runs and starts it.
+// A first run with TAYGA creates the namespace and link like Jool's, but with forwarding. It then
+// creates TAYGA's device with its routes and the namespace's source NAT, keeps the config that the
+// unit runs, and starts the unit.
 func TestTayga(t *testing.T) {
 	p, r, _ := taygaNode(t, &fakeKernel{})
 	ns := "nsenter --net=" + p.NetnsDir + "/nat64-edge "
@@ -66,8 +66,8 @@ func TestTayga(t *testing.T) {
 	}
 }
 
-// A run over an instance that runs its config keeps the unit and the device; a changed config
-// stops the unit and makes the device anew before the unit starts with it.
+// A run with an unchanged config keeps the unit and the device. With a changed config, it stops the
+// unit, creates the device again and starts the unit with the new config.
 func TestTaygaAgain(t *testing.T) {
 	for name, c := range map[string]struct {
 		running string
@@ -98,7 +98,8 @@ func TestTaygaAgain(t *testing.T) {
 	}
 }
 
-// stop stops every TAYGA instance's unit and forgets its config, before the namespaces go.
+// stop stops the unit of every TAYGA instance and removes its config before the namespaces are
+// removed.
 func TestTaygaStop(t *testing.T) {
 	p, r, _ := taygaNode(t, &fakeKernel{})
 	touch(t, filepath.Join(p.NetnsDir, "nat64-edge"), "")

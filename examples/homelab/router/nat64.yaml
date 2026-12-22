@@ -1,6 +1,6 @@
-# The NAT64, the fabric's one way to the internet: the machines' connections to 64:ff9b::/96 leave
-# wan from the router's IPv4 address on the home network. It has a file of its own, so a lab
-# without internet access leaves it out of the cluster's files.
+# The NAT64 is the fabric's only way to the internet. Connections to 64:ff9b::/96 leave wan from the
+# router's IPv4 address on the home network. The document has its own file, so that a lab without
+# internet access can leave it out of the cluster's files.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: NAT64
 metadata: {name: nat64}

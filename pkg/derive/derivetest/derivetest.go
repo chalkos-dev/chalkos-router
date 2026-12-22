@@ -1,5 +1,5 @@
-// Package derivetest holds the fixtures of the DHCP tests of derive and render: a router's
-// documents by kind, as the renderers take them, with the subnets or relays given.
+// Package derivetest has the fixtures for the DHCP tests of derive and render: a router's documents
+// by kind, with the given subnets or relays.
 package derivetest
 
 import (
@@ -8,17 +8,17 @@ import (
 	"testing"
 )
 
-// routerAPI is the API version of the router kinds, of derive.Group, which derivetest does not
-// import so that derive's own tests use it.
+// routerAPI is the API version of the router kinds. It repeats derive.Group, because derive's own
+// tests use this package and an import would be a cycle.
 const routerAPI = "router.chalkos.dev/v1alpha1"
 
-// Doc is a networkd document of kind called name, with spec in JSON, its numbers exact.
+// Doc returns a networkd document with its spec given in JSON. Numbers stay exact.
 func Doc(t testing.TB, kind, name, spec string) any {
 	t.Helper()
 	return withSpec(t, "networkd.chalkos.dev/v1alpha1", kind, name, spec)
 }
 
-// RouterDoc is a document of a router kind called name, with spec in JSON, its numbers exact.
+// RouterDoc returns a document of a router kind with its spec given in JSON. Numbers stay exact.
 func RouterDoc(t testing.TB, kind, name, spec string) any {
 	t.Helper()
 	return withSpec(t, routerAPI, kind, name, spec)
@@ -35,7 +35,7 @@ func withSpec(t testing.TB, apiVersion, kind, name, spec string) any {
 	return map[string]any{"apiVersion": apiVersion, "kind": kind, "metadata": map[string]any{"name": name}, "spec": s}
 }
 
-// SubnetDoc is a DHCPSubnet document of the spec given, which the schema's defaults complete.
+// SubnetDoc returns a DHCPSubnet document with the given spec and the schema's defaults.
 func SubnetDoc(t testing.TB, name, spec string) any {
 	t.Helper()
 	var s map[string]any
@@ -53,10 +53,13 @@ func SubnetDoc(t testing.TB, name, spec string) any {
 	return RouterDoc(t, "DHCPSubnet", name, string(data))
 }
 
-// KeaDocs are a LAN router's documents with the DHCPSubnet documents given: lan0 holds
-// 192.0.2.1/24 and 192.0.2.30/24, lan1 198.51.100.1/24 and 192.0.2.65/26, vlan20 in the VRF guest
-// 192.0.2.1/24 as well and lan2, in the VRF ghost of no VRF document, 203.0.113.1/24; the NAT64
-// edge has the link n64-edge.
+// KeaDocs returns the documents of a LAN router with the given DHCPSubnet documents. Its links are:
+//
+//   - lan0: 192.0.2.1/24 and 192.0.2.30/24
+//   - lan1: 198.51.100.1/24 and 192.0.2.65/26
+//   - vlan20, in the VRF guest: 192.0.2.1/24 as well
+//   - lan2, in the VRF ghost, which has no VRF document: 203.0.113.1/24
+//   - n64-edge, the link of the NAT64 edge
 func KeaDocs(t testing.TB, subnets ...any) map[string][]any {
 	t.Helper()
 	return map[string][]any{
@@ -72,11 +75,14 @@ func KeaDocs(t testing.TB, subnets ...any) map[string][]any {
 	}
 }
 
-// Kea6Docs are a LAN router's documents with the DHCPSubnet documents given: lan0 holds
-// 2001:db8:1::1/64 and 2001:db8:5::1/64 and sends router advertisements with the Managed flag,
-// lan1 2001:db8:2::1/64 with the OtherInformation flag, lan2 2001:db8:3::1/64 without router
-// advertisements, lan3 2001:db8:4::1/64 with them but without either flag, and vlan30 in the VRF
-// guest 2001:db8:1::1/64 with the Managed flag as well.
+// Kea6Docs returns the documents of a LAN router with the given DHCPSubnet documents. Its links
+// are:
+//
+//   - lan0: 2001:db8:1::1/64 and 2001:db8:5::1/64, router advertisements with the Managed flag
+//   - lan1: 2001:db8:2::1/64, router advertisements with the OtherInformation flag
+//   - lan2: 2001:db8:3::1/64, no router advertisements
+//   - lan3: 2001:db8:4::1/64, router advertisements without either flag
+//   - vlan30, in the VRF guest: 2001:db8:1::1/64 as well, router advertisements with the Managed flag
 func Kea6Docs(t testing.TB, subnets ...any) map[string][]any {
 	t.Helper()
 	ra := func(name, link, addresses, flags string) any {
@@ -95,10 +101,14 @@ func Kea6Docs(t testing.TB, subnets ...any) map[string][]any {
 	}
 }
 
-// RelayDocs are a router's documents with the DHCPRelay and DHCPSubnet documents given: lan0
-// holds 192.0.2.1/24, fe80::1/64 and 2001:db8:1::1/64, lan1 198.51.100.1/24 alone, lan2
-// 2001:db8:2::1/64 and 203.0.113.1/24 in the VRF guest, lan3 203.0.113.65/26 in the VRF dmz,
-// and lan4 2001:db8:4::1/64 in the VRF dmz with router advertisements of the Managed flag.
+// RelayDocs returns a router's documents with the given DHCPRelay and DHCPSubnet documents. Its
+// links are:
+//
+//   - lan0: 192.0.2.1/24, fe80::1/64 and 2001:db8:1::1/64
+//   - lan1: only 198.51.100.1/24
+//   - lan2, in the VRF guest: 2001:db8:2::1/64 and 203.0.113.1/24
+//   - lan3, in the VRF dmz: 203.0.113.65/26
+//   - lan4, in the VRF dmz: 2001:db8:4::1/64, router advertisements with the Managed flag
 func RelayDocs(t testing.TB, relays []any, subnets ...any) map[string][]any {
 	t.Helper()
 	return map[string][]any{

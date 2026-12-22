@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Writes the test-only secrets of this directory anew: routers.json, a version 5 secrets file as
-# `chalkctl gen secrets --cluster routers --plaintext` and `chalkctl secrets sync` write it for the
-# fixtures' cluster files, and bootstrap-ca.pem, its cluster CA's certificate, which the test
-# images carry as their Bootstrap CA. Run it with openssl and jq on the PATH to rotate them; the
-# test images and the VMs then change with them. Every certificate is valid from 2026-01-01 to
-# 2126-01-01, so no VM clock sees it outside its validity.
+# Generates the test-only secrets in this directory again. Run it with openssl and jq on the PATH to
+# rotate them; this also changes the test images and VMs.
+#
+# routers.json is a version 5 secrets file for the fixtures' cluster files, as written by `chalkctl
+# gen secrets --cluster routers --plaintext` and `chalkctl secrets sync`. bootstrap-ca.pem is the
+# certificate of its cluster CA, which the test images use as their Bootstrap CA. Every certificate
+# is valid from 2026-01-01 to 2126-01-01, so that it is valid whatever a VM's clock says.
 set -euo pipefail
 cd "$(dirname "$0")"
 work=$(mktemp -d)
@@ -33,9 +34,9 @@ lists() {
   mv "$work/routers.json" routers.json
 }
 
-# The cluster CA of the fixtures' cluster routers issues its node issuer, which issues the
-# certificates of the cluster's nodes for TLS servers and clients only. Subjects name the cluster
-# and the month, as chalkctl's do.
+# The cluster CA of the fixtures' cluster routers issues its node issuer. The node issuer issues the
+# certificates of the cluster's nodes, which are only for TLS servers and clients. As with chalkctl,
+# subjects contain the cluster and the month.
 ca ca "chalkos cluster CA routers 2026-01" 2
 printf '%s\n' "basicConstraints=critical,CA:TRUE,pathlen:0" "keyUsage=critical,keyCertSign,cRLSign" \
   "extendedKeyUsage=serverAuth,clientAuth" "subjectKeyIdentifier=hash" "authorityKeyIdentifier=keyid" \
@@ -45,8 +46,8 @@ openssl req -new -key "$work/node-issuer.key" -subj "/CN=chalkos node issuer rou
 openssl x509 -req -in "$work/node-issuer.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -set_serial 2 \
   -sha256 "${validity[@]}" -extfile "$work/node-issuer.ext" -out "$work/node-issuer.crt"
 
-# Version 5: the cluster routers, of the flavor router, with its cluster CA and its node issuer;
-# the router flavor declares no materials.
+# Version 5: the cluster routers with the flavor router, its cluster CA and its node issuer. The
+# router flavor declares no materials.
 jq -n \
   --rawfile caCert "$work/ca.crt" --rawfile caKey "$work/ca.key" \
   --rawfile niCert "$work/node-issuer.crt" --rawfile niKey "$work/node-issuer.key" \
@@ -57,10 +58,10 @@ jq -n \
     recoverySecret: $recovery}' \
   >routers.json
 
-# Trust generation 1 and the two lists, empty at version 1, each signed with the cluster CA key
-# over the list's exact bytes (ECDSA with SHA-256, DER), as chalkctl gen secrets writes them.
+# Trust generation 1 and the two lists, empty and at version 1. Like chalkctl gen secrets does, each
+# is signed with the cluster CA's key over the list's exact bytes (ECDSA with SHA-256, DER).
 lists "$work/ca.key"
 
-# The cluster CA's certificate, which the flake's images carry as their Bootstrap CA, so the
-# admin certificate of routers.json installs them, as `jq -r '.ca[0]' routers.pub.json` gives it.
+# The cluster CA's certificate, the same as `jq -r '.ca[0]' routers.pub.json` prints. The flake's
+# images use it as their Bootstrap CA, so the admin certificate in routers.json can install them.
 cp "$work/ca.crt" bootstrap-ca.pem

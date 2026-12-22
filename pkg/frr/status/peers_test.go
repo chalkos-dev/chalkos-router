@@ -17,11 +17,12 @@ func readTestdata(t *testing.T, name string) []byte {
 	return data
 }
 
-// The peers of show bgp vrf all neighbors json: the default VRF's sessions, recorded from FRR
-// 10.7 on a fabric edge whose session on eth2 BFD then ended, and a tenant VRF's session on swp1,
-// written by hand in the shape FRR 10.7.1 gave a VRF's session in the lab. One entry per
-// session, the default VRF's first, by BGPPeer and neighbour, with its VRF, state, the uptime of
-// an established one, how often it was established, its routes of every family and its BFD state.
+// Reads the peers of show bgp vrf all neighbors json. The default VRF's sessions were recorded from
+// FRR 10.7 on a fabric edge, where BFD then ended the session on eth2. The session of a tenant VRF
+// on swp1 was written by hand, in the format of FRR 10.7.1 in the lab. There is one entry per
+// session, sorted by VRF (default first), BGPPeer and neighbour. It has the VRF, the state, the
+// uptime if established, how often the session was established, its routes of all families and its
+// BFD state.
 func TestParsePeers(t *testing.T) {
 	peers, err := ParsePeers(readTestdata(t, "neighbors.json"))
 	if err != nil {
@@ -42,9 +43,9 @@ func TestParsePeers(t *testing.T) {
 	}
 }
 
-// A session the config shuts down, written by hand in the shape of FRR 10.7.1's bgp_show_peer:
-// FRR reports it as Idle, as a failed one, and marks it with adminShutDown, which it prints only
-// while the session or its instance is shut down.
+// A session that the config shuts down, written by hand in the format of FRR 10.7.1's
+// bgp_show_peer. FRR reports it as Idle, like a failed one. It only prints adminShutDown while the
+// session or its instance is shut down.
 func TestParsePeersShutDown(t *testing.T) {
 	peers, err := ParsePeers(readTestdata(t, "neighbors-shutdown.json"))
 	if err != nil {
@@ -56,8 +57,8 @@ func TestParsePeersShutDown(t *testing.T) {
 	}
 }
 
-// A session a host opened from a listen range, written by hand: FRR keys it by the host's address
-// and gives it the peer group of the range, so it is a session of the range's BGPPeer.
+// A session that a host opened from a listen range, written by hand. FRR identifies it by the
+// host's address and puts it in the range's peer group, so it belongs to the range's BGPPeer.
 func TestParsePeersOfAListenRange(t *testing.T) {
 	peers, err := ParsePeers(readTestdata(t, "neighbors-listen.json"))
 	if err != nil {
@@ -68,9 +69,10 @@ func TestParsePeersOfAListenRange(t *testing.T) {
 	}
 }
 
-// FRR prints an object per VRF without sessions, or {} without any instance; a VRF's vrfId and
-// vrfName are no sessions, also the vrfId -1 of an instance whose VRF the kernel lacks, and a
-// session of no BGPPeer's peer group is left out. What is no JSON is an error.
+// FRR prints an object for a VRF without sessions, and {} without any instance. A VRF's vrfId and
+// vrfName are not sessions, and neither is the vrfId -1 of an instance whose VRF is missing in the
+// kernel. A session that is not in a BGPPeer's peer group is left out. Output that is not JSON is
+// an error.
 func TestParsePeersWithout(t *testing.T) {
 	for _, data := range []string{"{\n}\n", `{}`, `{"default": {"vrfId": 0, "vrfName": "default"}}`, `{"tenant": {"vrfId": -1, "vrfName": "tenant"}}`, `{"default": {"vrfId": 0, "vrfName": "default", "eth9": {"bgpState": "Idle"}}}`} {
 		if peers, err := ParsePeers([]byte(data)); err != nil || len(peers) != 0 {
@@ -87,7 +89,7 @@ func TestParsePeersWithout(t *testing.T) {
 
 }
 
-// FRR 10.7 names a session's BFD status Up, Down, Admin Down or Unknown; TestParsePeers reads
+// FRR 10.7 shows a session's BFD status as Up, Down, Admin Down or Unknown. TestParsePeers reads
 // the others.
 func TestBFDState(t *testing.T) {
 	for in, want := range map[string]string{"Admin Down": "admin-down", "Unknown": "unknown", "": "unknown"} {

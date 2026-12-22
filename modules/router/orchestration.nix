@@ -1,19 +1,24 @@
-# How chalkctl upgrade or the chalkos controller changes the routers of a cluster: one at a time,
-# each held around its reboot so that another router carries the routes and the virtual addresses.
-# Before a router reboots, another one confirms that its own sessions are up and its virtual
-# routers run, and the facts show another router as backup of each virtual router the router is
-# master of, a gate that is disruptive with fewer than two routers. The router then announces a
-# graceful shutdown of its sessions, so its peers move to other paths while the sessions stay up,
-# and shuts its virtual routers down, so another router takes their addresses. Once it boots, it is
-# ready when its sessions are up again; the shutdown it announced, which the reboot cleared, and the
-# virtual routers' hold, which the reboot kept, are ended in any case, also after a run stopped
-# before the reboot. The cluster is healthy while every
-# router's sessions that were established since its bgpd created them are up: a session a delivery
-# just added, whose peer router gets its config later in the same run, degrades nothing until it
-# first comes up. A router's boot is healthy whatever its sessions: one whose sessions stay down for
-# the ready phase's 5m keeps its new image and stays held, and the run pauses at its ready gate,
-# with the routing hook's answer, until the sessions come up and the cluster's health settles; a
-# pause longer than --max-pause stops the run there, for --resume.
+# How chalkctl upgrade and the chalkos controller update the routers of a cluster. Routers are
+# updated one at a time, and each is held around its reboot, so that another router carries its
+# routes and virtual addresses.
+#
+# 1. Before the reboot, a gate waits until another router has its sessions up and its virtual routers
+#    running, and until each virtual router that the target is master of has a backup. With fewer
+#    than two routers, the gate asks to accept the disruption.
+# 2. The router announces a graceful shutdown, so its peers move to other paths while the sessions
+#    stay up. It also shuts down its virtual routers, so another router takes over their addresses.
+# 3. After the reboot, the router is ready when its sessions are up again.
+# 4. bgp-restore ends the graceful shutdown and the hold of the virtual routers. The reboot clears the
+#    shutdown but keeps the hold. bgp-restore also runs if the run stopped before the reboot.
+#
+# Sessions that stay down never roll a router back. If they are still down after the ready phase's 5
+# minutes, the router keeps its new image and its hold, and the run pauses at the ready gate. It
+# continues when the sessions are up and the cluster's health has settled. After --max-pause the run
+# stops and can be continued with --resume.
+#
+# The cluster is healthy while all sessions are up that have been established since bgpd created
+# them. A session that a delivery has just added does not count until it first comes up, because its
+# peer router may get its config later in the same run.
 {
   chalkosLib,
   config,
@@ -27,8 +32,9 @@ in
 {
   config = lib.mkIf config.chalkos.router.bgp.enable {
     chalkos.orchestration = {
-      # node.status.router: {bgp, shutdown, peers: [{node, vrf, name, neighbor, state,
-      # established, shutdown, everEstablished}], vrrp: [{interface, vrid, family, state}]}.
+      # The facts are node.status.router:
+      #   {bgp, shutdown, peers: [{node, vrf, name, neighbor, state, established, shutdown,
+      #   everEstablished}], vrrp: [{interface, vrid, family, state}]}
       facts = hooks.facts;
       roles.member = cel "true";
       order = [
@@ -37,15 +43,17 @@ in
           maxParallel = 1;
         }
       ];
-      # A router's sessions are no part of its boot's health: a peer that stays down, as a dead
-      # upstream, pauses the run at the ready gate and never rolls the router back.
+      # There is no boot health check for sessions. A peer that stays down, such as a dead upstream,
+      # must pause the run at the ready gate and not roll the router back.
       health = {
-        # Every router's sessions, joined into one list. A session never established since bgpd
-        # created it is left out: the routers of a run get their config one at a time, so a
-        # session between two of them is down from the first one's delivery to the second's, and
-        # the run would pause between them for good. A new session that stays down shows in the
-        # router's status, and the ready gate waits for every session after a reboot. A session the
-        # config shuts down is down on purpose and left out too.
+        # All routers' sessions in one list.
+        #
+        # Sessions that have never been established since bgpd created them do not count. Routers
+        # get their config one at a time, so a new session between two of them is down until both
+        # have it, and the run would pause forever. A new session that stays down still shows in the
+        # router's status, and the ready gate waits for every session after a reboot.
+        #
+        # Sessions that the config shuts down do not count either.
         cluster = [ (hooks.facts.on (on.each (cel "role.member")) { }) ];
         expect = cel "facts.peers.all(p, p.established || p.shutdown || !p.everEstablished)";
         settle = "30s";
@@ -55,9 +63,10 @@ in
           gates = [
             (hooks.peer-carries.on (on.anyOf (cel "role.member && node.name != target.name")) {
               args.away = cel "target.name";
-              # The virtual routers the target is master of, and those each other router runs as
-              # backup, by the routers' facts, as "<vrid> (<family>)": a router's virtual router IDs
-              # are its own, whatever the link.
+              # masters lists the virtual routers that the target is master of. backups lists, for
+              # each other router, those it runs as backup. Both come from the routers' facts, as
+              # "<vrid> (<family>)". A router uses each virtual router ID only once, so the link is
+              # not needed.
               args.masters = cel ''
                 has(target.status.router) ? target.status.router.vrrp.filter(v, v.state == "Master")
                   .map(v, string(v.vrid) + " (" + v.family + ")") : []
@@ -75,15 +84,15 @@ in
           actions = [ (hooks.bgp-shutdown.on on.target { }) ];
           timeout = "5m";
           onTimeout = "pause";
-          # The other routers' sessions with the router are down from its shutdown until its
+          # The other routers' sessions with this router are down from its shutdown until its
           # sessions are up again.
           expectDegraded = {
             when = cel "true";
             for = "15m";
           };
         };
-        # Sessions that stay down past the timeout, as with a dead upstream, pause the run at the
-        # ready gate, holding the router on its new image, rather than failing it.
+        # If sessions stay down past the timeout, for example because of a dead upstream, the run
+        # pauses here and does not fail. The router keeps its new image and stays held.
         ready = {
           gates = [ (hooks.routing.on on.target { }) ];
           timeout = "5m";
@@ -92,7 +101,8 @@ in
         afterReboot.actions = [ (hooks.bgp-restore.on on.target { completion = true; }) ];
       };
     };
-    # The holds in virtual time: the scenarios of sim/scenarios against the model of sim/model.yaml.
+    # Simulates the holds in virtual time with the scenarios of sim/scenarios and the model
+    # sim/model.yaml.
     chalkos.tests.router-holds = chalkosLib.simulation {
       scenarios = ../../sim/scenarios;
       model = ../../sim/model.yaml;

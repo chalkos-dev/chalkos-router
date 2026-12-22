@@ -1,9 +1,9 @@
-# The diagnostics router images add to every image's: the routers on the path to an address. The
-# router's features add their own as they come.
+# Diagnostics that every router image adds: the path to an address. The router's features add their
+# own.
 { pkgs, ... }:
 {
-  # traceroute's default UDP probes need no privileges; one probe a hop with a wait of two
-  # seconds keeps a path of 30 hops within the timeout.
+  # traceroute's default UDP probes need no privileges. One probe per hop with a wait of two seconds
+  # keeps a path of 30 hops within the timeout.
   chalkos.diagnostics.traceroute = {
     description = "The routers on the path to an address, as traceroute -n prints them: one probe a hop, 30 hops at most.";
     command = [

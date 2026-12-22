@@ -1,4 +1,5 @@
-# No Router document: the router forwards both families with the Router kind's defaults.
+# Without a Router document, the router forwards both address families with the Router kind's
+# defaults.
 apiVersion: chalkos.dev/v1alpha1
 kind: Host
 metadata: {name: host}

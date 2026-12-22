@@ -1,14 +1,14 @@
-# The router: its WAN, enp0s2, is the VM's card on QEMU's user-mode network, which reaches the
-# internet through this machine and carries the port chalklab forwards to chalkd. Its LAN, enp0s3,
-# is the card on the lab network, where it leases addresses to the client, answers its DNS queries
-# and masquerades its IPv4 traffic out of the WAN.
+# The router. Its WAN, enp0s2, is the VM's card on QEMU's user-mode network, which reaches the
+# internet through this machine. chalklab also forwards the port for chalkd to this card. Its LAN,
+# enp0s3, is the card on the lab network. There the router leases an address to the client and
+# answers its DNS queries, and it masquerades the LAN's IPv4 traffic on the WAN.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}
 spec:
   disk: {path: /dev/vda}
 ---
-# The WAN takes its address and default route from QEMU's DHCP server.
+# The WAN gets its address and default route from QEMU's DHCP server.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 10-wan}
@@ -23,7 +23,7 @@ spec:
   match: {name: enp0s3}
   network: {address: [192.168.50.1/24]}
 ---
-# The firewall accepts the node API on the WAN alone, where chalklab forwards its port.
+# The firewall only accepts the node API on the WAN, to which chalklab forwards its port.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}
@@ -40,7 +40,8 @@ kind: FirewallZone
 metadata: {name: lan}
 spec: {interfaces: [enp0s3]}
 ---
-# The LAN reaches the WAN, and the replies come back; nothing from the WAN reaches the LAN.
+# The LAN can open connections to the WAN and receives the replies. The WAN cannot open connections
+# to the LAN.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: FirewallPolicy
 metadata: {name: lan-wan}
@@ -54,7 +55,7 @@ spec:
   out: {zone: wan}
   match: {source: [192.168.50.0/24]}
 ---
-# The LAN's clients get an address of the pool, the router as their gateway and DNS server.
+# The LAN's clients get an address from the pool, with the router as their gateway and DNS server.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: DHCPSubnet
 metadata: {name: lan}

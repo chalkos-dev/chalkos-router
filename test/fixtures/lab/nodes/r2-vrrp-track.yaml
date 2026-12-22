@@ -1,5 +1,5 @@
-# r2's virtual router on the fabric, enp0s3, at a higher priority than r1's while the link track0
-# is up, and below it while track0 is down or missing.
+# r2's virtual router on the fabric, enp0s3. Its priority is higher than r1's while the link track0
+# is up, and lower while track0 is down or missing.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: VRRP
 metadata: {name: fabric}

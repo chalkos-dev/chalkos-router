@@ -1,8 +1,10 @@
-# The router flavor's hooks as a hypothesis: a router's BGP sessions are up but for a while after
-# it boots, bgp-shutdown and bgp-restore set and clear its graceful shutdown, which a reboot clears
-# too, and a router carries the routes for another while its own sessions are up and it shuts down
-# nothing of its own. A router's one session stands for both of its ends, so it was established
-# before: a reboot takes it down on the router's peers, which were up all along.
+# Model of the router flavor's hooks for the simulations. A router's BGP sessions are up, except for
+# a while after it boots. bgp-shutdown and bgp-restore set and clear its graceful shutdown, and a
+# reboot clears it too. A router carries the routes for another one while its own sessions are up
+# and it does not announce a graceful shutdown.
+#
+# Each router has one session, which stands for both of its ends. It counts as established before,
+# because a reboot also takes it down on the router's peers, which were up all along.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Model
 flavor: router

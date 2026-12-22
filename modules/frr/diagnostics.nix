@@ -1,13 +1,12 @@
-# FRR's diagnostics on images that run it: its BGP sessions, neighbours and paths, its OSPF
-# neighbours and its BFD peers of a VRF, and its virtual routers, which vtysh asks FRR for as a
-# member of frrvty, the group of FRR's sockets.
+# FRR's diagnostics on images that run it: BGP sessions, neighbours and paths, OSPF neighbours, BFD
+# peers and virtual routers. vtysh asks FRR as a member of frrvty, the group of FRR's sockets.
 {
   config,
   lib,
   ...
 }:
 let
-  # vtysh runs one show command, which the diagnostic's arguments complete.
+  # vtysh runs one show command, completed by the diagnostic's arguments.
   vtysh = description: show: parameters: {
     inherit description parameters;
     command = [
@@ -19,8 +18,8 @@ let
     timeout = "10s";
     groups = [ "frrvty" ];
   };
-  # The VRF a vtysh diagnostic asks about; FRR names the default VRF default. The regex is that of
-  # a VRF's name, as the router flavor's VRF documents are named.
+  # The VRF to ask about. FRR calls the default VRF "default". The regex matches the names that the
+  # router flavor's VRF documents may have.
   vrf = {
     type = "pattern";
     regex = "^[a-z0-9]([-a-z0-9.]{0,13}[a-z0-9])?$";

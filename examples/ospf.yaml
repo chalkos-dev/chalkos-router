@@ -1,9 +1,13 @@
-# A site router on OSPF: point-to-point links into the backbone on each core link, with BFD and a
-# key, a link into area 0.0.0.1, which makes the router an area border router, and the LAN, whose
-# prefixes OSPF announces without forming adjacencies on it. It announces the statics of its
-# Network documents that a policy lets through, at a metric of its own, and a default route while
-# its table holds one. A second instance runs OSPFv2 alone in the VRF tenant, where it announces a
-# default route always. The firewall accepts OSPF and BFD on the links that form adjacencies.
+# A site router with OSPF. Its links are:
+#
+# - the core links, point-to-point into the backbone, with BFD and a key,
+# - a link into area 0.0.0.1, which makes the router an area border router,
+# - the LAN, whose prefixes OSPF announces without forming adjacencies there.
+#
+# OSPF also announces the static routes of the Network documents that a policy accepts, at their own
+# metric, and a default route while the router's table has one. A second instance runs only OSPFv2
+# in the VRF tenant and always announces a default route. The firewall accepts OSPF and BFD on the
+# links that form adjacencies.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

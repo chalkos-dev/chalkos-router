@@ -19,15 +19,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// keaAskTimeout bounds the question to each DHCP server, so that the status comes in time.
+// keaAskTimeout limits the question to each DHCP server, so that the status is ready in time.
 const keaAskTimeout = 2 * time.Second
 
-// dhcpBlock is the status of the DHCP servers whose configs the output kea rendered, DHCPv4's
-// before DHCPv6's, each family's by VRF: a row per subnet with the addresses it leased of its
-// pools and the prefixes it delegated of those it may, as Kea counts them. A server that does not
-// answer is a problem, and its subnets' counts are unknown. A server whose gate is closed, as on a
-// virtual router's backup, does not run and is on standby, which is no problem. An image without
-// DHCP, or a router without subnets, shows none.
+// dhcpBlock returns the status of the DHCP servers whose configs are in the output kea: first
+// DHCPv4, then DHCPv6, each sorted by VRF. It has a row per subnet with Kea's counts of the leased
+// addresses in its pools and of the delegated prefixes.
+//
+// A server that does not answer is a problem, and the counts of its subnets are unknown. A server
+// whose gate is closed, for example on the backup of a virtual router, does not run. It is shown as
+// standby, which is not a problem. There is no block on an image without DHCP or a router without
+// subnets.
 func (h *Hooks) dhcpBlock(ctx context.Context) (display.Block, bool) {
 	if h.o.KeaDir == "" {
 		return display.Block{}, false
@@ -89,7 +91,7 @@ func (h *Hooks) dhcpBlock(ctx context.Context) (display.Block, bool) {
 	return display.Block{Line: "dhcp:", Table: t, Problem: problem}, true
 }
 
-// keaLeases asks the server of svc and vrf for its subnets' counts.
+// keaLeases asks the server of svc in vrf for the counts of its subnets.
 func (h *Hooks) keaLeases(ctx context.Context, svc services.Service, vrf string) (map[uint32]dhcp.KeaLeases, error) {
 	ctx, cancel := context.WithTimeout(ctx, keaAskTimeout)
 	defer cancel()
@@ -100,15 +102,14 @@ func (h *Hooks) keaLeases(ctx context.Context, svc services.Service, vrf string)
 	return dhcp.ParseKeaStatistics(args)
 }
 
-// count is n of total, as n/total.
+// count formats n of total as n/total.
 func count(n, total uint64) string {
 	return strconv.FormatUint(n, 10) + "/" + strconv.FormatUint(total, 10)
 }
 
-// relayBlock is the state of the DHCP relay of each VRF whose config the output dhcp-relay
-// rendered, the default VRF's first, then by VRF: its unit's state, which systemd gives. A relay
-// whose unit is not active is a problem. An image without relays, or a router without relays,
-// shows none.
+// relayBlock returns the state of the DHCP relays whose configs are in the output dhcp-relay, the
+// default VRF's first and then by VRF. The state is that of the relay's systemd unit. A relay whose
+// unit is not active is a problem. There is no block on an image or router without relays.
 func (h *Hooks) relayBlock(ctx context.Context) (display.Block, bool) {
 	if h.o.RelayDir == "" {
 		return display.Block{}, false

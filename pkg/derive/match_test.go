@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// The links the Network documents name are the plain names of their [Match] sections' Name=; a
-// value whose first name starts with ! inverts all of its names, as systemd reads it, and names
-// none.
+// The links of the Network documents are the plain names in their [Match] sections' Name=. If a
+// value's first name starts with !, systemd negates all its names, so it adds no links.
 func TestNetworkLinks(t *testing.T) {
 	network := func(match any) Named[map[string]any] {
 		return Named[map[string]any]{Name: "n", Spec: map[string]any{"match": match}}
@@ -23,11 +22,11 @@ func TestNetworkLinks(t *testing.T) {
 	}
 }
 
-// Name= matches as systemd's does: globs per word, split at spaces, tabs and line breaks, a
-// first word with ! negating every word, a later word with ! negating itself, a value of only
-// whitespace resetting the values before it, and words systemd takes for no interface name, an
-// interface index among them, left out. A backslash and a [ in a bracket expression, which
-// fnmatch and path.Match read differently, are refused.
+// Name= matches like in systemd: words are split at spaces, tabs and line breaks, and each is a
+// glob. A ! before the first word negates every word, before a later word only that one. A value of
+// only whitespace discards the values before it. Words that are not interface names, such as an
+// interface index, are ignored. A backslash and a [ in a bracket expression are refused, because
+// fnmatch and path.Match read them differently.
 func TestNameMatch(t *testing.T) {
 	for _, c := range []struct {
 		names   any

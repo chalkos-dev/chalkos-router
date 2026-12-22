@@ -1,7 +1,10 @@
-# A LAN router with two uplinks and a VRF. The main table routes the LAN, on lan0 and lan1, out
-# of wana0; the VRF transit holds vt0. Guests' HTTPS and every packet of DSCP 46 take transit, a
-# part of the LAN leaves through the router on wanb0 in each family, each next hop by a table of
-# its own, and traffic between the LAN's two links stays in the main table.
+# A LAN router with two uplinks and a VRF. The LAN is on lan0 and lan1. The main table routes it out
+# of wana0, and the VRF transit contains vt0.
+#
+# - Guests' HTTPS and every packet with DSCP 46 use transit.
+# - Part of the LAN leaves through the routers on wanb0, one per address family. Each next hop has its
+#   own table.
+# - Traffic between lan0 and lan1 stays in the main table.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}
@@ -14,8 +17,8 @@ metadata: {name: 10-lan}
 spec:
   match: {name: lan0}
   network: {address: [192.0.2.1/25, "2001:db8:1::1/64"], ipv6AcceptRA: false}
-  # The replies of the traffic a policy sends into transit come back in transit, whose table
-  # routes the LAN out of lan0 too.
+  # Replies to traffic that a policy sends into transit come back in transit, so its table also
+  # needs routes to the LAN through lan0.
   route:
     - {destination: 192.0.2.0/25, table: 100}
     - {destination: "2001:db8:1::/64", table: 100}
@@ -75,8 +78,8 @@ metadata: {name: lan}
 spec:
   in: {zone: lan}
   rules:
-    # Traffic between lan0 and lan1 stays in the main table. The servers' next hops would
-    # otherwise take it, and their tables route nothing but the default.
+    # Traffic between lan0 and lan1 stays in the main table. Without this rule it would match the
+    # servers' next hops, whose tables only have a default route.
     - match: {destination: {cidrs: [192.0.2.0/24, "2001:db8:1::/64", "2001:db8:2::/64"]}}
       to: {table: 254}
     - match: {source: {set: guests}, protocol: tcp, destinationPorts: [443]}
@@ -114,8 +117,8 @@ spec:
   interface: wanb0
   table: 200
   routeReplies: true
-  # While 198.18.0.53 answers no echo request, new connections that a rule sends through wanb4
-  # take the main table, out of wana0.
+  # While 198.18.0.53 does not answer echo requests, new connections that a rule sends through wanb4
+  # use the main table and leave through wana0.
   probe: {addresses: [198.18.0.53]}
 ---
 apiVersion: router.chalkos.dev/v1alpha1

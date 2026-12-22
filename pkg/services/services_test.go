@@ -4,10 +4,9 @@ import (
 	"testing"
 )
 
-// Each service names its instance of a VRF, and of the default VRF, by its config file, its unit
-// and its device's index record, a Kea server also by its control socket, and reads the VRF back
-// from the config file's name. A VRF's dashes reach the unit escaped, as systemd-escape escapes
-// them.
+// Checks the names of each service's config file, unit and device index record, for the default and
+// for another VRF, and of a Kea server's control socket. The VRF can be read back from the config
+// file's name. A VRF's hyphens are escaped in the unit's name, like systemd-escape does.
 func TestService(t *testing.T) {
 	for _, tc := range []struct {
 		s                         Service
@@ -45,8 +44,8 @@ func TestService(t *testing.T) {
 	}
 }
 
-// A file of another service, of another extension, of no VRF's name or of the default VRF's name
-// is no config of the service.
+// A file is not a config of the service if it belongs to another service, has another extension or
+// an invalid VRF name, or has the default VRF's name.
 func TestVRFOfFileRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		s    Service

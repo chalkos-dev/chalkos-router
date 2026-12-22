@@ -1,5 +1,5 @@
-// Package track lowers the priority of a virtual router while a link or route it tracks is down:
-// frr.service's fill asks the kernel and writes the lowered priorities into FRR's config, and
+// Package track lowers the priority of a virtual router while a link or route that it tracks is
+// down. frr.service's fill checks the kernel and writes the lowered priorities into FRR's config.
 // chalkos-router vrrp track reloads frr.service whenever they change.
 package track
 
@@ -12,11 +12,12 @@ import (
 	"os"
 )
 
-// File is the name of the tracked virtual routers' file beside frr.conf in the frr output.
+// File is the name of the file with the tracked virtual routers in the output frr, next to
+// frr.conf.
 const File = "vrrp-track.json"
 
-// Router is a virtual router that tracks links and routes: while a link is down or the table holds
-// no route of a prefix, the router runs it at Priority.
+// Router is a virtual router that tracks links and routes. It runs at Priority while one of the
+// links is down or the table has no route for one of the prefixes.
 type Router struct {
 	VRID     int            `json:"vrid"`
 	Table    uint32         `json:"table"`
@@ -25,7 +26,8 @@ type Router struct {
 	Priority int            `json:"priority"`
 }
 
-// Read reads the tracked virtual routers of the file at path; none without the file.
+// Read reads the tracked virtual routers from the file at path. If there is no file, there are
+// none.
 func Read(path string) ([]Router, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -41,15 +43,16 @@ func Read(path string) ([]Router, error) {
 	return routers, nil
 }
 
-// Kernel answers whether a link is up and whether a table holds a route of a prefix that can
-// carry traffic.
+// Kernel reports whether a link is up and whether a table has a route for a prefix that can carry
+// traffic.
 type Kernel interface {
 	LinkUp(name string) (bool, error)
 	HasRoute(table uint32, p netip.Prefix) (bool, error)
 }
 
-// Lowered are the priorities of the routers one of whose links or routes is down, by VRID, and
-// why, as "virtual router <vrid> at priority <priority>: <what is down>" in the routers' order.
+// Lowered returns the priorities, by VRID, of the routers with a link or route that is down. It
+// also returns the reasons in the routers' order, as "virtual router <vrid> at priority <priority>:
+// <what is down>".
 func Lowered(k Kernel, routers []Router) (map[int]int, []string, error) {
 	out := map[int]int{}
 	var why []string
@@ -66,7 +69,7 @@ func Lowered(k Kernel, routers []Router) (map[int]int, []string, error) {
 	return out, why, nil
 }
 
-// downOf names the first link or route of the router that is down; empty while all are up.
+// downOf returns the first link or route of the router that is down, or "" if all are up.
 func downOf(k Kernel, r Router) (string, error) {
 	for _, l := range r.Links {
 		up, err := k.LinkUp(l)

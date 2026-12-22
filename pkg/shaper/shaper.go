@@ -1,6 +1,7 @@
-// Package shaper redirects what arrives on a shaped link to its IFB device, whose CAKE shapes the
-// download: chalkos-router shaper watch keeps each link's ingress queueing discipline and its
-// redirect, which networkd does not set, and removes the redirects of links no longer shaped.
+// Package shaper redirects the packets that arrive on a shaped link to its IFB device, whose CAKE
+// shapes the download. chalkos-router shaper watch manages each link's ingress queueing discipline
+// and redirect, which networkd does not set, and removes the redirects of links that are no longer
+// shaped.
 package shaper
 
 import (
@@ -11,24 +12,26 @@ import (
 	"os"
 )
 
-// File is the file of the output router-shaper: the shaped links and their IFB devices.
+// File is the name of the file in the output router-shaper with the shaped links and their IFB
+// devices.
 const File = "shaper.json"
 
 // UploadHandle and DownloadHandle are the handles of a Shaper's CAKE on its link and on its IFB
-// device, cafe: and caff:, which mark them as the Shaper's: router-shaper unshapes a link of its
-// upload CAKE, and router-vrf deletes an IFB device of its download CAKE alone.
+// device, cafe: and caff:. They mark the CAKE as the Shaper's. router-shaper only unshapes a link
+// that has the upload CAKE, or its redirect, and router-vrf only deletes an IFB device with the
+// download CAKE.
 const (
 	UploadHandle   = 0xcafe
 	DownloadHandle = 0xcaff
 )
 
-// Link is a shaped link and its IFB device, by name, in File.
+// Link is a shaped link and its IFB device in File. Both are given by name.
 type Link struct {
 	Interface string `json:"interface"`
 	Device    string `json:"device"`
 }
 
-// Read reads the shaped links of the file at path; none without the file.
+// Read reads the shaped links from the file at path. If there is no file, there are none.
 func Read(path string) ([]Link, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -44,23 +47,22 @@ func Read(path string) ([]Link, error) {
 	return links, nil
 }
 
-// Kernel sets and reads the links' redirects, by the links' and devices' names.
+// Kernel sets and reads the links' redirects. Links and devices are given by name.
 type Kernel interface {
-	// Redirect gives the link an ingress queueing discipline and a filter on it that redirects
-	// every packet to the device. It does nothing while the link is missing, and removes the
-	// redirect while the device is.
+	// Redirect adds an ingress queueing discipline to the link, with a filter that redirects every
+	// packet to the device. If the link is missing, it does nothing. If the device is missing, it
+	// removes the redirect.
 	Redirect(link, device string) error
-	// Shaped are the links of an owned redirect or of an owned upload CAKE, by link, with the
-	// device each redirects to, empty for none or one that is gone.
+	// Shaped returns the links that have a redirect or an upload CAKE of the Shaper, each with the
+	// device it redirects to. The device is empty if there is no redirect or the device is gone.
 	Shaped() (map[string]string, error)
-	// Unshape removes the link's owned redirect and its CAKE.
+	// Unshape removes the Shaper's redirect and CAKE from the link.
 	Unshape(link string) error
 }
 
-// Keep sets each link's redirect to its device, and unshapes every other link of an owned redirect
-// or upload CAKE, also one whose device is gone or whose unshaping failed halfway: it removes the
-// link's CAKE and the redirect. A link or device that is missing is left for a later
-// call.
+// Keep sets each link's redirect to its device. It removes the CAKE and the redirect from every
+// other link that has the Shaper's redirect or upload CAKE, even if its device is gone or an
+// earlier attempt failed halfway. Missing links and devices are left for a later call.
 func Keep(k Kernel, links []Link) error {
 	var errs []error
 	wanted := map[string]string{}

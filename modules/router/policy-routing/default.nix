@@ -1,13 +1,15 @@
-# Policy routing on router images: the PolicyRoute documents' rules mark the packets they match in
-# the firewall's chain policy-routing, which the output router-nftables renders, and networkd
-# keeps a kernel rule per mark and the NextHop documents' tables, which the output networkd renders
-# with chalkos-router render networkd into the Network of lo and those of the next hops' links. Both
-# outputs read the NextHop documents: the firewall for the family and table of a rule's next hop,
-# networkd for every next hop's routes and its probe addresses' routes. The outputs' effects reload
-# the firewall and networkd; networkd adds a next hop's route again each time its link comes up.
-# router-probe probes the next hops that the output router-probe lists and, by the table inet
-# router-probe that output renders, sends the new connections of one that stops answering to the
-# main table.
+# Policy routing on router images. It has three parts:
+#
+# - The firewall's chain policy-routing marks the packets that match a PolicyRoute's rules. The
+#   output router-nftables renders it.
+# - networkd has a kernel rule per mark and the tables of the NextHop documents. The output networkd
+#   renders them into the Networks of lo and of the next hops' links. networkd adds a next hop's
+#   route again each time its link comes up.
+# - router-probe probes the next hops listed in the output router-probe. While one does not answer,
+#   its new connections use the main table, through the nftables table inet router-probe.
+#
+# Both the firewall and networkd need the NextHop documents: the firewall for the address family and
+# table of a rule's next hop, networkd for the routes to the next hops and their probe addresses.
 {
   chalkos-router,
   chalkosLib,
@@ -29,8 +31,7 @@ in
     inputs = [ "NextHop" ];
     render = "${lib.getExe chalkos-router} render router-probe";
   };
-  # A node without a probed next hop ends router-probe once it removed its table, so a delivery
-  # that brings one starts it.
+  # router-probe exits if no next hop has a probe, so a delivery that adds one has to start it.
   chalkos.effects.router-probe = {
     outputs = [ "router-probe" ];
     restart = [ "router-probe.service" ];
@@ -43,7 +44,8 @@ in
     path = [ pkgs.nftables ];
     serviceConfig = chalkosLib.sandbox.hardened // {
       ExecStart = "${lib.getExe chalkos-router} probe watch ${config.chalkos.outputs.router-probe.dir}";
-      # A stopped or failed unit leaves no next hop diverted; a start takes every next hop as up.
+      # When the unit stops or fails, no next hop may stay diverted. After a start, every next hop
+      # counts as up.
       ExecStopPost = "${lib.getExe pkgs.nftables} destroy table inet router-probe";
       CapabilityBoundingSet = [
         "CAP_NET_ADMIN"
@@ -59,6 +61,6 @@ in
     };
   };
 
-  # A case of the NextHop and PolicyRoute rules per document of tests/refusals.json.
+  # Each document in tests/refusals.json is one case.
   chalkos.tests = refusalTests "policy-routing" ./tests/refusals.json;
 }

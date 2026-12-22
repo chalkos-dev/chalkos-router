@@ -1,7 +1,7 @@
-# A LAN router: the LAN reaches the WAN, masqueraded in IPv4, the WAN reaches a server on the LAN
-# through a destination NAT, and the router itself answers the node API on the LAN alone and
-# port 8080 to a trusted WAN host. Its resolver answers the LAN, forwards to resolvers on the WAN
-# and answers lan.example.org itself.
+# A LAN router. The LAN reaches the WAN, with masquerading for IPv4, and a destination NAT publishes
+# a server on the LAN. The router accepts the node API only from the LAN, and port 8080 from a
+# trusted host on the WAN. Its resolver serves the LAN, forwards to resolvers on the WAN and answers
+# lan.example.org itself.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

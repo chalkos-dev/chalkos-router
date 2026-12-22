@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// A refused config's refusals, also joined or wrapped, go to standard output as one report, with
-// line breaks as spaces; another error prints nothing there.
+// All refusals, also joined or wrapped ones, go to standard output as one report, with line breaks
+// as spaces. Other errors print nothing there.
 func TestPrintRefusals(t *testing.T) {
 	var b strings.Builder
 	printRefusals(&b, errors.New("broken"))

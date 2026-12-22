@@ -1,4 +1,4 @@
-# A time server that listens on a link-local IPv6 address alone for IPv4 clients.
+# A time server for IPv4 clients that only listens on a link-local IPv6 address.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: TimeServer
 metadata: {name: ntp}

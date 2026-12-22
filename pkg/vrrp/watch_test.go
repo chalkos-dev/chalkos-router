@@ -15,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// Watch reloads at start and once after the announcements of a virtual router's devices settle,
-// not for another device's, and ends when the announcements do.
+// Watch reloads at the start and once after the announcements of a virtual router's devices have
+// settled. Other devices cause no reload. It ends when the announcements do.
 func TestWatch(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		changes := make(chan string)
@@ -51,7 +51,7 @@ func TestWatch(t *testing.T) {
 	})
 }
 
-// Watch goes on after a failing reload, until the announcements end, and returns nil once its
+// Watch continues after a failed reload until the announcements end, and returns nil when its
 // context ends.
 func TestWatchEnds(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
@@ -65,7 +65,7 @@ func TestWatchEnds(t *testing.T) {
 			})
 		}()
 		changes <- "vrrp4-1"
-		// The settle passes, in the bubble's virtual time, and the second reload fails too.
+		// The settle time passes in the bubble's virtual time, and the second reload fails too.
 		time.Sleep(10 * time.Millisecond)
 		close(changes)
 		if err := <-done; !errors.Is(err, errClosed) || reloads != 2 {
@@ -79,8 +79,9 @@ func TestWatchEnds(t *testing.T) {
 	}
 }
 
-// The reload reloads a reconciler that runs, restarts one that failed, and goes on after a failure,
-// which it returns; without a gate in the output's directory it reloads nothing.
+// The reload function reloads a reconciler that runs and restarts one that failed. After a failure,
+// it continues with the others and returns the error. Without a gate in the output's directory, it
+// reloads nothing.
 func TestReloader(t *testing.T) {
 	dir := t.TempDir()
 	units := []string{"router-dhcp.service", "router-dhcp-relays.service"}

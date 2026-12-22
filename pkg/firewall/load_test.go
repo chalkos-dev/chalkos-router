@@ -13,8 +13,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// Load loads the rendered ruleset, the fallback without one, and the fallback and fails when nft
-// refuses the rendered one.
+// Load loads the rendered ruleset, or the fallback if there is none. If nft refuses the rendered
+// ruleset, it loads the fallback and fails.
 func TestLoad(t *testing.T) {
 	const fallback = "/nix/store/x-fallback.nft"
 	for name, c := range map[string]struct {

@@ -9,8 +9,9 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/frr/status"
 )
 
-// A failed read and an empty protocol have different meanings. Status can
-// show the other observations, but a disruption gate must retry on errors.
+// routingSnapshot has what was read from each protocol, with the errors. An error differs from an
+// empty result: the status can still show the other protocols, but a hook that decides about a
+// disruption must retry.
 type routingSnapshot struct {
 	peers         []*status.Peer
 	neighbours    []*status.OSPFNeighbor
@@ -29,7 +30,8 @@ const (
 	collectAll
 )
 
-// Status needs all protocol blocks. Gates stop at the first failed read.
+// observeRouting reads the state of all protocols. The status needs all of them. The hooks that
+// decide about a disruption stop at the first failed read.
 func (h *Hooks) observeRouting(ctx context.Context, mode observationMode) routingSnapshot {
 	var s routingSnapshot
 	s.peers, s.peersErr = h.peers(ctx)
@@ -47,7 +49,7 @@ func (h *Hooks) observeRouting(ctx context.Context, mode observationMode) routin
 	return s
 }
 
-// peers are the router's BGP sessions; nil without FRR.
+// peers returns the router's BGP sessions, or nil without FRR.
 func (h *Hooks) peers(ctx context.Context) ([]*status.Peer, error) {
 	if h.o.Vtysh == "" {
 		return nil, nil
@@ -55,8 +57,8 @@ func (h *Hooks) peers(ctx context.Context) ([]*status.Peer, error) {
 	return status.ReadPeers(ctx, h.o.Run, h.o.Vtysh)
 }
 
-// ospfNeighbors are the neighbours of the router's OSPF instances, of every VRF: the default one
-// and those of the node's VRF devices; nil without FRR or its OSPF daemons.
+// ospfNeighbors returns the neighbours of the router's OSPF instances in the default VRF and in the
+// VRFs of the node's VRF devices. It returns nil without FRR or its OSPF daemons.
 func (h *Hooks) ospfNeighbors(ctx context.Context) ([]*status.OSPFNeighbor, error) {
 	if h.o.Vtysh == "" || !h.o.OSPF {
 		return nil, nil
@@ -75,8 +77,8 @@ func (h *Hooks) ospfNeighbors(ctx context.Context) ([]*status.OSPFNeighbor, erro
 	}
 	vrfs := []string{derive.DefaultVRF}
 	for _, l := range links {
-		// vtysh takes the name within its command, which a name of other characters could end. FRR
-		// reads the VRF all as every VRF, which the OSPF kind refuses.
+		// The name is part of a vtysh command, and other characters could end that command. FRR
+		// reads the VRF name all as every VRF, and the OSPF kind refuses it.
 		if l.Kind == "vrf" && l.Name != "all" && derive.PlainInterface.MatchString(l.Name) {
 			vrfs = append(vrfs, l.Name)
 		}
@@ -96,7 +98,7 @@ func (h *Hooks) ospfNeighbors(ctx context.Context) ([]*status.OSPFNeighbor, erro
 	return neighbours, nil
 }
 
-// virtualRouters are the router's virtual routers of each family; nil without FRR or vrrpd.
+// virtualRouters returns the router's virtual routers of each family, or nil without FRR or vrrpd.
 func (h *Hooks) virtualRouters(ctx context.Context) ([]*status.VRRPRouter, error) {
 	if h.o.Vtysh == "" || !h.o.VRRP {
 		return nil, nil
@@ -108,9 +110,10 @@ func (h *Hooks) virtualRouters(ctx context.Context) ([]*status.VRRPRouter, error
 	return status.ParseVRRP(out)
 }
 
-// gateways are routers by the VRF of their links, as "vrid on interface (family)", for bgpDown. A
-// link the node lacks, as one removed after FRR answered, leaves the router's VRF unknown, which
-// is an error. Nil while the router has no sessions, which no VRF's gateways need then.
+// gateways returns the routers by the VRF of their links, as "vrid on interface (family)", for
+// bgpDown. If a link is missing, for example because it was removed after FRR answered, the VRF is
+// unknown and gateways returns an error. It returns nil if the router has no sessions, because no
+// VRF needs an upstream then.
 func (h *Hooks) gateways(peers []*status.Peer, routers []*status.VRRPRouter) (map[string][]string, error) {
 	if len(peers) == 0 || len(routers) == 0 {
 		return nil, nil

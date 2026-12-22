@@ -14,7 +14,7 @@ import (
 )
 
 // A TimeServer renders an allow line per masked client range, a rate limit per client and, with
-// localStratum, the local reference in orphan mode; a node without one gets no file.
+// localStratum, the local reference in orphan mode. A node without a TimeServer gets no file.
 func TestChronyServer(t *testing.T) {
 	timeServer := func(spec string) map[string][]any {
 		return map[string][]any{"TimeServer": {routerDoc(t, "TimeServer", "ntp", spec)}}
@@ -46,9 +46,9 @@ func TestChronyServer(t *testing.T) {
 	refused(t, []string{"chrony-server"}, two, "internal error: the input holds 2 TimeServer documents; a node has one")
 }
 
-// A time server's listen address that Network documents give only to links of a VRF is refused:
-// chrony runs in the default VRF. One the default VRF's links hold too passes, and so does one
-// that no Network gives.
+// A listen address that Network documents only give to links of a VRF is refused, because chrony
+// runs in the default VRF. An address that a link of the default VRF has too is accepted, and so is
+// one that no Network gives a link.
 func TestChronyServerListen(t *testing.T) {
 	docs := func(listen string) map[string][]any {
 		return map[string][]any{
@@ -70,7 +70,7 @@ func TestChronyServerListen(t *testing.T) {
 }
 
 // A TimeServer opens NTP over UDP from its clients' ranges to the addresses it listens on, in the
-// default VRF. It guards an empty listen or allow, which would open the port wider.
+// default VRF. An empty listen or allow, which would open the port further, is an internal error.
 func TestTimeServerOpenings(t *testing.T) {
 	got, err := timeServerOpenings([]derive.Named[derive.TimeServerSpec]{
 		{Name: "ntp", Spec: derive.TimeServerSpec{Listen: addrs("2001:db8:1::1", "192.0.2.1"), Allow: ranges("2001:db8:1::1/64", "192.0.2.0/24")}},
@@ -94,8 +94,8 @@ func TestTimeServerOpenings(t *testing.T) {
 	}
 }
 
-// The check hands chronyd a config of the output's directory as its confdir, then refuses a line
-// the renderer never writes; a directory without server.conf passes.
+// The check gives chronyd a config with the output's directory as its confdir. It then refuses
+// lines that the renderer never writes. A directory without server.conf passes.
 func TestCheckChronyServer(t *testing.T) {
 	out := t.TempDir()
 	r := &tooltest.Runner{}

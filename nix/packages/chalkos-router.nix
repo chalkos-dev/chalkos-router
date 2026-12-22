@@ -1,6 +1,5 @@
-# chalkos-router's programs, built with the Go toolchain of the pinned chalkos, which names the Go
-# release of chalkos's go.mod: `chalkos-router`, which renders the outputs. Its Go tests run in the
-# check go-test, which builds the same source.
+# The program `chalkos-router`, which renders the outputs. It uses the Go toolchain of the pinned
+# chalkos. The check go-test runs the Go tests with the same source.
 {
   lib,
   buildGoModule,
@@ -16,10 +15,10 @@
       ../../go.sum
       ../../cmd
       ../../pkg
-      # The golden files of the image tests, which the renderers' tests compare with.
+      # The golden files of the image tests. The renderers' tests compare with them.
       ../../modules/router/tests
-      # The end-to-end tests, which nix/e2e.nix builds from the same source and vendored modules,
-      # and the container test, which chalkos-router-container-e2e.nix builds.
+      # The end-to-end tests, built by nix/e2e.nix, and the container test, built by
+      # chalkos-router-container-e2e.nix. Both use this source and its vendored modules.
       ../../test/e2e
       ../../test/container
     ];

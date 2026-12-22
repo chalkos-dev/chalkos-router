@@ -8,10 +8,10 @@ import (
 	"github.com/chalkos-dev/chalkos-router/pkg/derive"
 )
 
-// router-networkd renders a WireGuard's .netdev, whose keys name networkd's credentials, with a
-// [WireGuardPeer] section per peer, and its .network with its addresses; a WireGuard of a VRF
-// gets VRF= and one with an MTU gets MTUBytes=. The peers' allowed IPs are routed in the table of
-// the WireGuard's VRF.
+// router-networkd renders a WireGuard's .netdev, with a [WireGuardPeer] section per peer and
+// networkd's credentials as keys, and its .network with its addresses. A WireGuard in a VRF gets
+// VRF=, and one with an MTU gets MTUBytes=. The peers' allowed IPs are routed in the table of the
+// WireGuard's VRF.
 func TestRouterNetworkdWireGuard(t *testing.T) {
 	const key = "YCfBku3dYhut+x0pFQMw7WbWU5qVks5ndJDuewg4J2I="
 	got, err := unitFiles(t, []string{"router-networkd", networkFixture}, map[string][]any{
@@ -45,8 +45,8 @@ func TestRouterNetworkdWireGuard(t *testing.T) {
 	}
 }
 
-// router-networkd refuses a NetDev of a WireGuard unit's name and one that creates the
-// WireGuard's device, and the model's refusals of the WireGuards.
+// router-networkd refuses a NetDev with the name of a WireGuard's unit and one that creates the
+// WireGuard's device. It also returns the model's refusals for the WireGuards.
 func TestRouterNetworkdWireGuardRefusals(t *testing.T) {
 	wg := routerDoc(t, "WireGuard", "wg0", `{"listenPort": 51820, "addresses": ["fd00:f0::1/64"], "privateKey": {"secretRef": {"name": "wg", "key": "private"}}, "vrf": "default"}`)
 	for _, tc := range []struct {
@@ -69,8 +69,8 @@ func TestRouterNetworkdWireGuardRefusals(t *testing.T) {
 	}
 }
 
-// A WireGuard opens its UDP port from anywhere, which renders as one line of the input chain: the
-// tunnel's packets travel in the default VRF whatever VRF holds the interface.
+// A WireGuard opens its UDP port from anywhere, with one line in the input chain. The tunnel's
+// packets are in the default VRF, even if the interface is in another one.
 func TestWireGuardOpenings(t *testing.T) {
 	got := wireGuardOpenings([]derive.Named[derive.WireGuardSpec]{
 		{Name: "wg0", Spec: derive.WireGuardSpec{ListenPort: 51820}},

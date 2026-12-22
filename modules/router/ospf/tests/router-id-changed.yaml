@@ -1,5 +1,5 @@
-# The OSPF document of base.yaml under another name, with another router ID, which FRR would not
-# take while the instance runs.
+# The OSPF document of base.yaml with another name and another router ID. FRR cannot change the
+# router ID while the instance runs.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: OSPF
 metadata: {name: core}

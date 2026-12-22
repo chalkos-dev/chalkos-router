@@ -13,12 +13,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// TaygaUnit is the unit that runs TAYGA for the NAT64 name, in the NAT64's namespace, with the
-// config the host keeps in its RunDir.
+// TaygaUnit returns the unit that runs TAYGA for the NAT64 with the given name. It runs in the
+// NAT64's namespace with the config in the host's RunDir.
 func TaygaUnit(name string) string { return "router-tayga@" + name + ".service" }
 
-// readTayga reads the NAT64's prefix from the prefix line of TAYGA's config, as chalkos-router
-// render tayga writes it.
+// readTayga reads the NAT64's prefix from the prefix line of TAYGA's config, which chalkos-router
+// render tayga writes.
 func (n *nat64Instance) readTayga() error {
 	data, err := os.ReadFile(n.file)
 	if err != nil {
@@ -36,12 +36,15 @@ func (n *nat64Instance) readTayga() error {
 	return nil
 }
 
-// applyTayga brings TAYGA's instance of the NAT64 n, whose namespace and link are up, to its
-// files: TAYGA's persistent device in the namespace, up, with the routes of the dynamic pool and
-// the prefix, the namespace's source NAT of <name>.nft, and the unit that runs TAYGA. TAYGA reads
-// its config when it starts, so a changed config stops the unit and makes the device anew, which
-// also drops the routes of an old prefix, before the unit starts with the new one; an instance whose
-// config stays keeps running, and a failed one starts again. It returns what failed.
+// applyTayga makes the TAYGA instance of the NAT64 n match its files. The namespace and link must
+// be up. It creates TAYGA's persistent device in the namespace, brings it up, adds the routes to
+// the dynamic pool and the prefix, loads the namespace's source NAT from <name>.nft and starts the
+// unit that runs TAYGA.
+//
+// TAYGA only reads its config when it starts. If the config has changed, the unit is stopped and
+// the device is created again before the unit starts with the new config. This also removes the
+// routes of an old prefix. If the config is unchanged, a running instance keeps running and a
+// failed one is started again. applyTayga returns the steps that failed.
 func (h *Host) applyTayga(ctx context.Context, n nat64Instance) []string {
 	in := func(args ...string) error {
 		_, err := h.inside(ctx, n.name, args...)
@@ -90,8 +93,8 @@ func (h *Host) applyTayga(ctx context.Context, n nat64Instance) []string {
 	return nil
 }
 
-// stopStaleTayga stops the units of the TAYGA instances whose configs RunDir keeps and that want
-// does not hold, and removes their configs. It returns what failed.
+// stopStaleTayga stops the units of the TAYGA instances that have a config in RunDir but are not in
+// want, and removes their configs. It returns the steps that failed.
 func (h *Host) stopStaleTayga(ctx context.Context, want map[string]bool) []string {
 	var failed []string
 	configs, _ := filepath.Glob(filepath.Join(h.RunDir, "*.conf"))

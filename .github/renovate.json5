@@ -1,11 +1,11 @@
-// Renovate's configuration, laid out as chalkos's: the Mend Renovate App opens a pull request per
-// group each Monday morning. renovate-fixup.yml sets the vendor hash of nix/packages/chalkos-router.nix
-// after Renovate's commit to a Go module branch.
+// Renovate's configuration, similar to that of chalkos. The Mend Renovate App opens a pull request
+// per group each Monday morning. After Renovate commits to a Go module branch, renovate-fixup.yml
+// updates the vendor hash in nix/packages/chalkos-router.nix.
 {
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
-  // Go modules, the flake's inputs, the actions of the workflows, and the Hestia version beside
-  // its action, which the custom manager below finds.
+  // Go modules, the flake's inputs, the workflows' actions, and the Hestia version next to its
+  // action, which the custom manager below finds.
   enabledManagers: ['gomod', 'nix', 'github-actions', 'custom.regex'],
   timezone: 'Europe/Berlin',
   schedule: ['before 6am on monday'],
@@ -13,34 +13,36 @@
   dependencyDashboard: true,
   labels: ['dependencies'],
   semanticCommits: 'enabled',
-  // deps is release-please's patch-releasing type: an update of what chalkos-router ships releases.
-  // CI's own dependencies stay ci(deps), which do not.
+  // An update of something that chalkos-router ships has the type deps, for which release-please
+  // makes a patch release. Updates that only affect CI have the type ci(deps), which makes no
+  // release.
   semanticCommitType: 'deps',
   semanticCommitScope: null,
-  // Branch protection does not require branches to be up to date with main, so Renovate rebases
-  // a branch only when it conflicts with main, such as on the vendor hash or go.sum after another
-  // update merged, rather than after every merge.
+  // Branch protection does not require branches to be up to date with main. Renovate therefore only
+  // rebases a branch that conflicts with main, for example in the vendor hash or go.sum after
+  // another update was merged.
   rebaseWhen: 'conflicted',
-  // The commits of renovate-fixup.yml, made as the release App's bot, leave a branch Renovate's
-  // own, so Renovate still rebases it.
+  // renovate-fixup.yml commits as the release App's bot. Renovate ignores these commits, so it
+  // still treats the branch as its own and rebases it.
   gitIgnoredAuthors: ['365722850+chalkos-releaser[bot]@users.noreply.github.com'],
   postUpdateOptions: ['gomodTidy'],
-  // An update that fixes a known vulnerability comes at any time in a pull request of its own,
-  // labelled security, without waiting for the release age.
+  // An update that fixes a known vulnerability gets its own pull request at any time, with the
+  // label security and without the minimum release age.
   vulnerabilityAlerts: {
     addLabels: ['security'],
     schedule: ['at any time'],
     minimumReleaseAge: null,
   },
   osvVulnerabilityAlerts: true,
-  // Automerge enables GitHub's auto-merge, which waits for the checks branch protection requires.
+  // Automerge turns on GitHub's auto-merge, which waits for the checks that branch protection
+  // requires.
   automergeType: 'pr',
   platformAutomerge: true,
   automergeStrategy: 'squash',
   ignoreTests: false,
   customManagers: [
     {
-      // Hestia's version input, which names the release of the action's own tag.
+      // The version input of Hestia's action, which is the release with the action's own tag.
       customType: 'regex',
       description: "Hestia's version beside its action",
       managerFilePatterns: ['/^\\.github/actions/nix/action\\.yml$/'],
@@ -53,13 +55,13 @@
   ],
   packageRules: [
     {
-      // deps, over config:recommended's fix and chore.
+      // Use deps for all packages. config:recommended would use fix and chore.
       matchPackageNames: ['*'],
       semanticCommitType: 'deps',
     },
     {
-      // A release waits seven days before Renovate proposes it, time for a compromised one to be
-      // found and pulled.
+      // Renovate proposes a release after seven days, so that a compromised one can be found and
+      // withdrawn first.
       matchManagers: ['gomod', 'github-actions'],
       minimumReleaseAge: '7 days',
     },
@@ -75,7 +77,8 @@
       minimumReleaseAge: '7 days',
     },
     {
-      // Actions' patch and minor releases and digests in one pull request, merged once CI passes.
+      // One pull request for patch and minor releases and digests of actions. It is merged when CI
+      // passes.
       matchManagers: ['github-actions', 'custom.regex'],
       matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
       groupName: 'the GitHub Actions',
@@ -83,12 +86,15 @@
       automerge: true,
     },
     {
-      // The actions of the jobs that hold id-token: write, which can sign as the release workflow,
-      // or the release GitHub App's private key or a token made from it, which can write to
-      // chalkos-router and chalkos-k8s, which follows it: those of the nix composite, cosign's
-      // installer, the attest actions, the App token action, release-please and the first-party
-      // actions beside them. An action added to such a job joins this list. Their updates get a
-      // pull request of their own, which a maintainer merges after reading the diff.
+      // The actions in jobs that have access to signing or release credentials. These jobs have
+      // either id-token: write, which can sign as the release workflow, or the private key of the
+      // release GitHub App or a token made from it. That token can write to chalkos-router and to
+      // chalkos-k8s, which follows it.
+      //
+      // They are the actions of the nix composite, cosign's installer, the attest actions, the App
+      // token action, release-please and the first-party actions used with them. Add any new action
+      // in such a job to this list. Their updates get a separate pull request, which a maintainer
+      // merges after reading the diff.
       matchManagers: ['github-actions', 'custom.regex'],
       matchDepNames: [
         'cachix/install-nix-action',
@@ -108,8 +114,8 @@
       automerge: false,
     },
     {
-      // Every other Go module's patch and minor releases together; the vendor hash moves with
-      // them.
+      // One pull request for patch and minor releases of all other Go modules. It also updates the
+      // vendor hash.
       matchManagers: ['gomod'],
       matchDepTypes: ['require', 'indirect'],
       matchUpdateTypes: ['minor', 'patch', 'digest'],
@@ -117,15 +123,15 @@
       groupSlug: 'go-deps',
     },
     {
-      // The go directive follows the Go release the pinned chalkos builds with, not Renovate.
+      // The go directive must match the Go release with which the pinned chalkos is built, so
+      // Renovate does not update it.
       matchManagers: ['gomod'],
       matchDepTypes: ['golang', 'toolchain'],
       enabled: false,
     },
     {
-      // chalkos is bump-upstream.yml's: chalkos's release dispatches it, and it moves the go.mod
-      // requirement and the flake input together in one pull request. A rule of Renovate's would
-      // open a second one.
+      // bump-upstream.yml updates chalkos. chalkos's release starts it, and it changes the go.mod
+      // requirement and the flake input in one pull request. Renovate would open a second one.
       matchPackageNames: [
         'github.com/chalkos-dev/chalkos',
         'chalkos',

@@ -1,6 +1,6 @@
-# Two routers take an upgrade one at a time: each announces its graceful shutdown once the other
-# confirmed that it carries the routes, reboots, waits for its sessions to come up, and ends the
-# shutdown before the next router's turn.
+# Two routers are upgraded one at a time. Each announces its graceful shutdown after the other has
+# confirmed that it carries the routes. It then reboots, waits for its sessions to come up and ends
+# the shutdown before the next router's turn.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: upgrade-one-at-a-time

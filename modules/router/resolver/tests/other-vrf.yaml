@@ -1,5 +1,5 @@
-# The resolver of VRF guest listens on an address that a Network gives a link of the default VRF
-# alone, so it never receives its queries.
+# The resolver of the VRF guest listens on an address that only a link of the default VRF has, so it
+# would never receive the queries.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 10-lan}

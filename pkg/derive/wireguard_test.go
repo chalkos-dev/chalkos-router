@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// wireGuardDocs are a WireGuard wg0 in the VRF vrf, with the schema's defaults, a WireGuard wg1 of
-// the default VRF, the VRF tenant of eth2 and the Network documents of eth0 and eth2, with the
-// peers given and more documents of each kind.
+// wireGuardDocs returns a WireGuard wg0 in the VRF vrf with the schema's defaults, a WireGuard wg1
+// in the default VRF, the VRF tenant with eth2, and the Network documents of eth0 and eth2. It adds
+// the given peers and the documents in more.
 func wireGuardDocs(t *testing.T, vrf string, peers []any, more map[string][]any) map[string][]any {
 	t.Helper()
 	docs := map[string][]any{
@@ -28,7 +28,7 @@ func wireGuardDocs(t *testing.T, vrf string, peers []any, more map[string][]any)
 	return docs
 }
 
-// wireGuardPeer is a WireGuardPeer of the interface with the public key and allowed IPs given.
+// wireGuardPeer returns a WireGuardPeer of the interface with the given public key and allowed IPs.
 func wireGuardPeer(t *testing.T, name, iface, key, allowed string) any {
 	t.Helper()
 	return routerDoc(t, "WireGuardPeer", name, `{"interface": "`+iface+`", "publicKey": "`+key+`", "allowedIPs": [`+allowed+`]}`)
@@ -40,7 +40,7 @@ const (
 	keyB = "YCfBku3dYhut+x0pFQMw7WbWU5qVks5ndJDuewg4J2I="
 )
 
-// checkWireGuards builds the model of docs and its WireGuard interfaces, as the networkd renderer
+// checkWireGuards builds the model of docs and its WireGuard interfaces, like the networkd renderer
 // does.
 func checkWireGuards(docs map[string][]any) error {
 	d, err := Build(inputOf(docs))
@@ -51,9 +51,9 @@ func checkWireGuards(docs map[string][]any) error {
 	return err
 }
 
-// The model accepts distinct peers on an interface and one key and range on two interfaces,
-// and refuses clashing peers, unreadable endpoints, default routes, and Networks and VRFs that
-// clash with a WireGuard's unit, link or VRF.
+// The model accepts different peers on one interface, and the same key and range on two interfaces.
+// It refuses conflicting peers, invalid endpoints, default routes, and Networks and VRFs that
+// conflict with a WireGuard's unit, link or VRF.
 func TestWireGuardChecks(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -123,8 +123,8 @@ func TestWireGuardChecks(t *testing.T) {
 	}
 }
 
-// A WireGuard's link is a link of the model in the WireGuard's VRF: a peer on it runs there, and
-// a zone of it holds that VRF.
+// A WireGuard's link is a link of its VRF in the model. A BGP peer on it runs in that VRF, and a
+// zone with the link includes that VRF.
 func TestWireGuardLinkVRF(t *testing.T) {
 	d, err := Build(inputOf(wireGuardDocs(t, "tenant", nil, nil)))
 	if err != nil {
@@ -140,8 +140,8 @@ func TestWireGuardLinkVRF(t *testing.T) {
 	}
 }
 
-// An endpoint is an address and a port, of IPv6 in brackets, or a host name of RFC 1123 labels
-// and a port, the port from 1 to 65535.
+// An endpoint is an IPv4 address, an IPv6 address in brackets or a host name with RFC 1123 labels,
+// followed by a port from 1 to 65535.
 func TestValidEndpoint(t *testing.T) {
 	for e, want := range map[string]bool{
 		"[2001:db8::1]:51820": true,

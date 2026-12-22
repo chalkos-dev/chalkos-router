@@ -1,25 +1,28 @@
-# The images a release of chalkos-router publishes, by the name of the repository each is pushed to
-# below ghcr.io/chalkos-dev/chalkos-router: every image of the flake, router-<platform> on metal,
-# KVM and the container platform. Each is mkImage's image, with its repository and tag besides: the
-# tag is v<version> of version.nix, which the images record as their tag, with the commit's
-# revision. The node images carry no Bootstrap CA, so in maintenance mode they accept any client
-# until they are installed, and are unsigned for Secure Boot: whoever enrols Secure Boot keys signs
-# them. Their manifests name chalkos-router's source, its licence Apache-2.0 and, as the time they
-# were created, the commit's. A KVM image also carries its containerDisk, which a release pushes to
-# <name>-disk, such as router-kvm-disk, with the same tag. The container image's layout holds its
-# runnable image and its contract, which the push attaches to the runnable as an OCI referrer.
+# The images a chalkos-router release publishes: router-<platform> for metal, KVM and the container
+# platform. The attribute name is the repository below ghcr.io/chalkos-dev/chalkos-router.
+#
+# Each is mkImage's image with its repository and tag. The tag is v<version> of version.nix. The
+# manifests contain chalkos-router's source and revision, the licence Apache-2.0 and the commit's
+# time as the creation time.
+#
+# The node images have no Bootstrap CA, so they accept any client in maintenance mode until they are
+# installed. They are not signed for Secure Boot; whoever enrols Secure Boot keys has to sign them.
+#
+# A KVM image also has a containerDisk, which a release pushes to <name>-disk with the same tag,
+# such as router-kvm-disk. The container image's layout contains the runnable image and its
+# contract. The push attaches the contract to the runnable image as an OCI referrer.
 {
   self,
   lib,
   chalkos,
-  # The images of the flake, as mkImages takes them.
+  # The flake's images, in the format mkImages expects.
   images,
 }:
 let
   version = import ../version.nix;
   tag = "v${version}";
   registry = "ghcr.io/chalkos-dev/chalkos-router";
-  # The commit's time in RFC 3339, from lastModifiedDate, which is YYYYMMDDHHMMSS in UTC.
+  # The commit's time in RFC 3339. lastModifiedDate is YYYYMMDDHHMMSS in UTC.
   created =
     let
       d = builtins.substring;
@@ -51,14 +54,14 @@ lib.listToAttrs (
       // {
         repository = "${registry}/${name}";
         inherit tag;
-        # Its SPDX SBOM, a release's <name>.spdx.json: the image's own, named by its repository
-        # and created at the commit's time.
+        # The image's SPDX SBOM, which a release publishes as <name>.spdx.json. It is named after
+        # the repository and has the commit's time as its creation time.
         sbom = image.sbom.override (
           { inherit name; } // lib.optionalAttrs (self ? lastModifiedDate) { inherit created; }
         );
       }
-      # A KVM image's containerDisk goes to <name>-disk with the same tag. It holds the same
-      # image, so it shares the image's SBOM.
+      # A KVM image's containerDisk goes to <name>-disk with the same tag. It contains the same
+      # image, so it has the same SBOM.
       // lib.optionalAttrs (image ? containerDisk) {
         containerDisk = image.containerDisk // {
           repository = "${registry}/${name}-disk";

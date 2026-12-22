@@ -13,40 +13,39 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// The DHCPSubnet and DHCPRelay documents as the router serves and relays them. The kinds' rules
-// check each document alone; the model checks what spans documents: links, VRFs, the router's
-// addresses, delegations and router advertisements. Kea reads and answers DHCPv4 on raw sockets
-// ahead of the firewall, so a document names each of its links; the schemas' pattern takes no glob.
+// This file has the DHCPSubnet and DHCPRelay documents. The kinds' rules check each document by
+// itself. The model checks what involves several documents: links, VRFs, the router's addresses,
+// delegations and router advertisements. Kea uses raw sockets for DHCPv4, which bypass the
+// firewall, so a document has to list each of its links; the schemas do not accept globs.
 
-// Subnet is a DHCPSubnet document with the links it is served on, their VRF and the router's
-// addresses it was checked against.
+// Subnet is a DHCPSubnet document with the links it is served on and their VRF.
 type Subnet struct {
 	Name string
 	Spec DHCPSubnetSpec
-	// Prefix is the subnet, masked, and Links the links it is served on, sorted, all in VRF.
+	// Prefix is the masked subnet. Links are the links it is served on, sorted, all in VRF.
 	Prefix netip.Prefix
 	Links  []string
 	VRF    string
-	// Pools are the first and the last address of each pool, in the document's order.
+	// Pools are the first and last address of each pool, in the document's order.
 	Pools [][2]netip.Addr
-	// Delegated is the range an IPv6 subnet delegates prefixes of length Length from, invalid for
-	// one that delegates none.
+	// Delegated is the range from which an IPv6 subnet delegates prefixes of length Length. It is
+	// invalid if the subnet delegates none.
 	Delegated netip.Prefix
 	Length    int
 }
 
-// Is6 tells whether Kea's DHCPv6 server serves the subnet. An IPv4-mapped range, which the rules
-// refuse, is IPv6 to Kea, so the relays and the firewall take it as IPv6 too.
+// Is6 reports whether Kea's DHCPv6 server serves the subnet. Kea treats an IPv4-mapped range, which
+// the rules refuse, as IPv6, so the relays and the firewall do the same.
 func (s Subnet) Is6() bool { return s.Prefix.Addr().Is6() }
 
-// MaxDelegated is the number of delegated prefixes of all servers chalkos-router routes at most,
-// one record each (dhcp6.MaxPDRecords).
+// MaxDelegated is the maximum number of delegated prefixes of all servers that chalkos-router
+// routes. Each has one record (dhcp6.MaxPDRecords).
 const MaxDelegated = 65536
 
-// Subnets are the DHCPSubnet documents as the router serves them, in their order. It refuses each
-// subnet at its first fault, then links and ranges, delegated ones included, that subnets of one
-// server share, and more than MaxDelegated delegated prefixes in all. It guards what the schemas
-// and rules refuse.
+// Subnets returns the DHCPSubnet documents as the router serves them, in their order. It refuses
+// each subnet at its first fault. It then refuses links and ranges, delegated ones included, that
+// two subnets of one server share, and more than MaxDelegated delegated prefixes in total. Values
+// that the schemas and rules should have refused are internal errors.
 func (d Model) Subnets() ([]Subnet, error) {
 	if len(d.DHCPSubnets) == 0 {
 		return nil, nil
@@ -69,9 +68,9 @@ func (d Model) Subnets() ([]Subnet, error) {
 		}
 		subs = append(subs, sub)
 	}
-	// served are the subnets of each link, by family.
+	// served has the subnet of each link, by address family (true is IPv6).
 	served := map[bool]map[string]string{false: {}, true: {}}
-	// byServer are the subnets of each VRF and family.
+	// byServer has the subnets of each VRF and address family.
 	byServer := map[string][]Subnet{}
 	for _, sub := range subs {
 		for _, l := range sub.Links {
@@ -96,8 +95,8 @@ func (d Model) Subnets() ([]Subnet, error) {
 	return subs, nil
 }
 
-// apart refuses b, a subnet of the server of a, whose range overlaps a's, the ranges they
-// delegate prefixes from included.
+// apart refuses b if one of its ranges overlaps one of a's, a subnet of the same server. This
+// includes the ranges from which they delegate prefixes.
 func apart(a, b Subnet) error {
 	ranges := func(s Subnet) []netip.Prefix {
 		if s.Delegated.IsValid() {
@@ -120,8 +119,8 @@ func apart(a, b Subnet) error {
 }
 
 // serveSubnet finds the links of the subnet s, their VRF and the router's addresses in it, which
-// no pool or reservation holds, and checks an IPv6 subnet's delegated prefixes and router
-// advertisements.
+// must not be in a pool or reservation. For an IPv6 subnet, it also checks the delegated prefixes
+// and router advertisements.
 func (d Model) serveSubnet(units []Unit, devices []string, s Named[DHCPSubnetSpec]) (Subnet, error) {
 	sub := Subnet{Name: s.Name, Spec: s.Spec, Prefix: s.Spec.Subnet.Masked()}
 	var err error
@@ -140,14 +139,14 @@ func (d Model) serveSubnet(units []Unit, devices []string, s Named[DHCPSubnetSpe
 		return sub, err
 	}
 	if pd := s.Spec.PrefixDelegation; pd != nil {
-		// delegableWithin shifts by the bits a delegated prefix has beyond the range's, which a
-		// length no longer than the range's makes negative, a shift Go panics on.
+		// delegableWithin shifts by the difference of the two lengths. A negative shift would
+		// panic.
 		if pd.Length <= pd.Prefix.Bits() {
 			return sub, render.InternalErrorf("prefixDelegation's prefix %s is no range shorter than its length %d", pd.Prefix, pd.Length)
 		}
 		sub.Delegated, sub.Length = pd.Prefix.Masked(), pd.Length
-		// A route of a delegated prefix would take the router's own address on a link of the VRF
-		// away from the link.
+		// The route of a delegated prefix would divert traffic to the router's own address on a
+		// link of the VRF.
 		for _, a := range d.Addresses {
 			if vrf := d.vrfOfNetwork(a.Network); vrf == sub.VRF && sub.Delegated.Contains(a.Prefix.Addr()) {
 				return sub, refusals.Errorf("DHCPSubnet", sub.Name, "spec.prefixDelegation.prefix", "prefixDelegation's prefix %s holds %s, the address Network %s gives a link of VRF %s", sub.Delegated, a.Prefix.Addr(), a.Network, vrf)
@@ -160,10 +159,12 @@ func (d Model) serveSubnet(units []Unit, devices []string, s Named[DHCPSubnetSpe
 	return sub, d.advertised(units, sub)
 }
 
-// servedLinks are the sorted links a subnet's or relay's interfaces name, and their VRF; oneVRF
-// ends the refusal of links of two VRFs. It guards no interface, as an IPv6 subnet's config names
-// its first, and a name that is no interface's, which dnsmasq's config and the ruleset would read
-// as syntax.
+// servedLinks returns the sorted links in a subnet's or relay's interfaces, and their VRF. It
+// refuses links of two VRFs; oneVRF is the end of that message.
+//
+// It returns an internal error for an empty list, because an IPv6 subnet's config uses the first
+// link, and for an invalid interface name, which dnsmasq's config and the ruleset could read as
+// syntax.
 func (d Model) servedLinks(devices []string, kind, name string, interfaces []string, oneVRF string) ([]string, string, error) {
 	if len(interfaces) == 0 {
 		return nil, "", render.InternalErrorf("interfaces names no interface")
@@ -204,15 +205,16 @@ func (d Model) servedLinks(devices []string, kind, name string, interfaces []str
 	return links, vrf, nil
 }
 
-// interfacePath is the field of a subnet's or relay's interfaces that names the link, the first
-// that does, as spec.interfaces[i].
+// interfacePath returns the path of the first entry of a subnet's or relay's interfaces that names
+// the link, as spec.interfaces[i].
 func interfacePath(interfaces []string, link string) string {
 	return fmt.Sprintf("spec.interfaces[%d]", max(slices.Index(interfaces, link), 0))
 }
 
-// linkNetwork is the Network networkd picks for the link by Name= alone, which the model reads the
-// link's addresses and router advertisements from. Without one it refuses the field path of the
-// document kind/name; why says what the model reads.
+// linkNetwork returns the Network that networkd uses for the link. Its [Match] must only use Name=,
+// because the model reads the link's addresses and router advertisements from it. Otherwise
+// linkNetwork refuses the field path of the document kind/name; why says what the model needs to
+// read.
 func linkNetwork(units []Unit, kind, name, path, link, why string) (string, error) {
 	cs := Candidates(units, link)
 	if len(cs) == 0 || cs[0].Narrowed {
@@ -221,9 +223,9 @@ func linkNetwork(units []Unit, kind, name, path, link, why string) (string, erro
 	return cs[0].Name, nil
 }
 
-// ownAddresses are the router's static addresses in the subnet on its links. Kea answers a DHCPv4
-// client from the link's address in the subnet, and an IPv6 subnet is routed to the link by it,
-// so a link without one is refused; why ends the refusal.
+// ownAddresses returns the router's static addresses in the subnet on its links. It refuses a link
+// without one: Kea answers DHCPv4 clients from this address, and an IPv6 subnet is routed to the
+// link by it. why is the end of that message.
 func (d Model) ownAddresses(units []Unit, sub Subnet, why string) ([]netip.Addr, error) {
 	var own []netip.Addr
 	for _, l := range sub.Links {
@@ -248,9 +250,10 @@ func (d Model) ownAddresses(units []Unit, sub Subnet, why string) ([]netip.Addr,
 	return own, nil
 }
 
-// ownApart are the pools of s, each its first and last address. It refuses a pool or reservation
-// that holds an address of own, which Kea would lease; what names them. The rules already keep
-// pools and reservations inside the subnet and apart.
+// ownApart returns the first and last address of each pool of s. It refuses a pool or reservation
+// that contains an address in own, because Kea would lease it. what describes these addresses in
+// the message. The rules already check that pools and reservations are inside the subnet and do not
+// overlap.
 func ownApart(s Named[DHCPSubnetSpec], own []netip.Addr, what string) ([][2]netip.Addr, error) {
 	var pools [][2]netip.Addr
 	for i, p := range s.Spec.Pools {
@@ -270,10 +273,10 @@ func ownApart(s Named[DHCPSubnetSpec], own []netip.Addr, what string) ([][2]neti
 	return pools, nil
 }
 
-// delegatesNoRoute refuses a delegated range of sub that holds a route the router makes in the
-// subnet's VRF: a static route of a Network of the VRF's links, or a NAT64's prefix. A route of a
-// delegated prefix would replace such a route of the same prefix and shadow a longer one; a
-// route of a wider range is shadowed by it instead, as it should be.
+// delegatesNoRoute refuses a delegated range of sub that contains a route the router makes in the
+// subnet's VRF: a static route in a Network of the VRF's links, or a NAT64's prefix. The route of a
+// delegated prefix would replace such a route with the same prefix and shadow a longer one. Routes
+// with a wider range are allowed, because the delegated prefix is meant to shadow them.
 func (d Model) delegatesNoRoute(sub Subnet) error {
 	for _, network := range slices.Sorted(maps.Keys(d.Networks)) {
 		vrf := d.vrfOfNetwork(network)
@@ -305,10 +308,10 @@ func (d Model) delegatesNoRoute(sub Subnet) error {
 	return nil
 }
 
-// advertised refuses a subnet whose link's Network sends no router advertisements that tell its
-// clients to ask the DHCPv6 server: Managed=yes for addresses, Managed=yes or
-// OtherInformation=yes for delegated prefixes and options alone. networkd advertises on a link with
-// IPv6SendRA=yes, with the flags of [IPv6SendRA], and reads the former names too.
+// advertised refuses a subnet if its link's router advertisements do not tell clients to ask the
+// DHCPv6 server. Addresses need Managed=yes. If the subnet only has delegated prefixes and options,
+// OtherInformation=yes is enough too. networkd sends advertisements with IPv6SendRA=yes and the
+// flags of [IPv6SendRA], and also accepts the former names of these.
 func (d Model) advertised(units []Unit, sub Subnet) error {
 	link := sub.Links[0]
 	at := interfacePath(sub.Spec.Interfaces, link)
@@ -317,7 +320,7 @@ func (d Model) advertised(units []Unit, sub Subnet) error {
 		return err
 	}
 	spec := d.Networks[network]
-	// The networkd output writes sections and keys in name order, the former names first.
+	// The networkd output sorts sections and keys by name, so the former names come first.
 	send := unitBool(spec, [2]string{"network", "ipv6PrefixDelegation"}, [2]string{"network", "ipv6SendRA"})
 	managed := unitBool(spec, [2]string{"ipv6PrefixDelegation", "managed"}, [2]string{"ipv6SendRA", "managed"})
 	other := unitBool(spec, [2]string{"ipv6PrefixDelegation", "otherInformation"}, [2]string{"ipv6SendRA", "otherInformation"})
@@ -331,8 +334,8 @@ func (d Model) advertised(units []Unit, sub Subnet) error {
 	return nil
 }
 
-// unitBool is the last value of keys, each a section and key of a Network spec, that parses as a
-// boolean, as networkd reads them, and false without one.
+// unitBool returns the last value of keys that parses as a boolean, like networkd does, or false if
+// there is none. Each key is a section and a key of a Network spec.
 func unitBool(spec map[string]any, keys ...[2]string) bool {
 	b := false
 	for _, k := range keys {
@@ -348,9 +351,9 @@ func unitBool(spec map[string]any, keys ...[2]string) bool {
 	return b
 }
 
-// systemdBool is a value of a unit's key as systemd's parse_boolean reads it, and whether it
-// parses: 1, yes, y, true, t and on, or 0, no, n, false, f and off, in any case, once systemd has
-// stripped the spaces around it.
+// systemdBool parses a unit's value like systemd's parse_boolean and reports whether it is valid.
+// True is 1, yes, y, true, t or on. False is 0, no, n, false, f or off. Case and surrounding spaces
+// do not matter.
 func systemdBool(v any) (bool, bool) {
 	var text string
 	switch v := v.(type) {
@@ -372,9 +375,9 @@ func systemdBool(v any) (bool, bool) {
 	return false, false
 }
 
-// delegableWithin refuses subnets that delegate more prefixes altogether than chalkos-router
-// routes. It counts the subnets in the order of their names and refuses the first whose prefixes
-// take the count beyond the most, so that the refusal names the same subnet each time.
+// delegableWithin refuses subnets that together delegate more prefixes than chalkos-router routes.
+// It adds up the subnets in the order of their names and refuses the first that exceeds the limit,
+// so that the refusal always names the same subnet.
 func delegableWithin(subs []Subnet) error {
 	all := slices.Clone(subs)
 	slices.SortFunc(all, func(a, b Subnet) int { return strings.Compare(a.Name, b.Name) })
@@ -396,29 +399,28 @@ func delegableWithin(subs []Subnet) error {
 	return nil
 }
 
-// Relay is a DHCPRelay document as dnsmasq's relay of its VRF runs it: its links, sorted, and on
-// each the router's address of each family the relay has servers of, which it forwards the
-// clients' requests from.
+// Relay is a DHCPRelay document as dnsmasq runs it: its sorted links, and for each the router's
+// addresses from which it forwards requests.
 type Relay struct {
 	Name  string
 	VRF   string
 	Links []RelayLink
-	// Servers are the relay's servers of each family, IPv6 under true.
+	// Servers are the relay's servers by address family; true is IPv6.
 	Servers map[bool][]netip.Addr
 }
 
-// RelayLink is a link of a relay with the router's address of each family (IPv6 under true) that
-// the relay forwards from: the first static one the link's Network gives, a global one for IPv6.
-// The server picks the request's subnet by it.
+// RelayLink is a link of a relay. Local is the router's address per address family (true is IPv6)
+// from which the relay forwards. It is the first static address in the link's Network, and a global
+// one for IPv6. The server uses it to select the subnet of a request.
 type RelayLink struct {
 	Link  string
 	Local map[bool]netip.Addr
 }
 
-// Relays are the DHCPRelay documents as dnsmasq relays them, in their order. It refuses each relay
-// at its first fault, then a family that relays and subnets serve in one VRF, or in two VRFs one
-// of which is the default: dnsmasq's and Kea's sockets of a family bind beside each other only
-// when each is bound to its own VRF's device.
+// Relays returns the DHCPRelay documents as dnsmasq relays them, in their order. It refuses each
+// relay at its first fault. It then refuses a relay and a subnet of the same address family that
+// are in the same VRF, or of which one is in the default VRF. The sockets of dnsmasq and Kea can
+// only coexist if each is bound to a different VRF's device.
 func (d Model) Relays() ([]Relay, error) {
 	if len(d.DHCPRelays) == 0 {
 		return nil, nil
@@ -448,7 +450,7 @@ func (d Model) Relays() ([]Relay, error) {
 	return relays, nil
 }
 
-// relay is the DHCPRelay r as dnsmasq relays it.
+// relay returns the DHCPRelay r as dnsmasq relays it.
 func (d Model) relay(units []Unit, devices []string, r Named[DHCPRelaySpec]) (Relay, error) {
 	relay := Relay{Name: r.Name, Servers: map[bool][]netip.Addr{}}
 	for _, a := range r.Spec.Servers {
@@ -479,15 +481,15 @@ func (d Model) relay(units []Unit, devices []string, r Named[DHCPRelaySpec]) (Re
 	return relay, nil
 }
 
-// notUnicast are the ranges a relay neither forwards to nor from, which DHCPRelay's rule refuses
-// servers of.
+// notUnicast are the ranges that a relay does not forward to or from. DHCPRelay's rule refuses
+// servers in them.
 var notUnicast = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("224.0.0.0/3"),
 	netip.MustParsePrefix("::/8"), netip.MustParsePrefix("fe80::/10"), netip.MustParsePrefix("ff00::/8"),
 }
 
-// relayUnicast reports whether a is an address a relay forwards to or from: no zone, and outside
-// notUnicast, which holds the IPv4-mapped IPv6 addresses too.
+// relayUnicast reports whether a relay can forward to or from a. The address must have no zone and
+// must not be in notUnicast, which also covers IPv4-mapped IPv6 addresses.
 func relayUnicast(a netip.Addr) bool {
 	if !a.IsValid() || a.Zone() != "" {
 		return false
@@ -500,8 +502,8 @@ func relayUnicast(a netip.Addr) bool {
 	return true
 }
 
-// relayAddress is the router's first static address of a family on the link, which the Network
-// network gives it. A link without one refuses the DHCPRelay called relay at path, the field that
+// relayAddress returns the router's first usable static address of a family that the Network
+// network gives the link. If there is none, it refuses the DHCPRelay relay at path, the field that
 // names the link.
 func (d Model) relayAddress(relay, path, network, link string, v6 bool) (netip.Addr, error) {
 	for _, a := range d.Addresses {
@@ -517,10 +519,10 @@ func (d Model) relayAddress(relay, path, network, link string, v6 bool) (netip.A
 	return netip.Addr{}, refusals.Errorf("DHCPRelay", relay, path, "Network %s gives %s no static %s address, which the relay forwards its clients' requests from", network, link, family)
 }
 
-// relaysBesideServers refuses each subnet that a relay of its family would bind beside, as Relays
-// describes; a subnet whose links servedLinks refuses is left to Subnets.
+// relaysBesideServers refuses each subnet whose server cannot coexist with a relay, as described
+// for Relays. It skips subnets that servedLinks refuses, because Subnets reports those.
 func (d Model) relaysBesideServers(devices []string, relays []Relay) error {
-	// families are the last relay that relays each family in each VRF, by VRF and family.
+	// families has the name of the last relay for each VRF and address family.
 	type server struct {
 		vrf string
 		v6  bool
@@ -533,7 +535,7 @@ func (d Model) relaysBesideServers(devices []string, relays []Relay) error {
 			}
 		}
 	}
-	// The default VRF first, then the VRFs by name, IPv4 before IPv6.
+	// Sort the default VRF first, then the others by name, and IPv4 before IPv6.
 	key := func(s server) string {
 		return fmt.Sprintf("%s %t", VRFDevice(s.vrf), s.v6)
 	}

@@ -11,32 +11,31 @@ import (
 )
 
 const (
-	// ospfKeyID is the key ID of an interface's key, in OSPFv2 and OSPFv3 alike.
+	// ospfKeyID is the key ID of an interface's key, both in OSPFv2 and OSPFv3.
 	ospfKeyID = 1
-	// ospfProfile holds the BFD timers of the default VRF's OSPF document; another VRF's profile
-	// is ospfProfile-<vrf>, beside BGP's bfdProfile.
+	// ospfProfile has the BFD timers of the default VRF's OSPF document. The profile of another VRF
+	// is ospfProfile-<vrf>. BGP's profiles are named after bfdProfile.
 	ospfProfile = "ospf"
-	// ospfMaximumPaths is the paths ospfd and ospf6d install at most by default, as FRR's build
-	// does, which they leave out of their config.
+	// ospfMaximumPaths is the default maximum number of paths that ospfd and ospf6d install, as in
+	// FRR's build. They leave the default out of their config.
 	ospfMaximumPaths = 64
 )
 
-// An ospfDaemon is the daemon of one family and the words of its commands.
+// An ospfDaemon is the daemon for one family, with the keywords of its commands.
 type ospfDaemon struct {
 	family derive.Family
-	// iface starts its interface commands, router enters its instance, and id starts its router
-	// ID's command.
+	// iface starts the daemon's interface commands, router enters its instance, and id starts the
+	// command for its router ID.
 	iface, router, id string
 }
 
-// ospfDaemons are ospfd, OSPFv2 for IPv4, and ospf6d, OSPFv3 for IPv6, in the order frr.conf takes
-// them.
+// ospfDaemons are ospfd (OSPFv2, IPv4) and ospf6d (OSPFv3, IPv6), in the order used in frr.conf.
 var ospfDaemons = []ospfDaemon{
 	{derive.IPv4, "ip ospf", "router ospf", "ospf"},
 	{derive.IPv6, "ipv6 ospf6", "router ospf6", "ospf6"},
 }
 
-// family is what the instance carries of the daemon's family, nil for nothing.
+// family returns the instance's settings for the daemon's family, or nil if there are none.
 func (in *ospfInstance) family(d ospfDaemon) *derive.OSPFFamily {
 	if d.family == derive.IPv4 {
 		return in.spec.Families.IPv4
@@ -44,14 +43,14 @@ func (in *ospfInstance) family(d ospfDaemon) *derive.OSPFFamily {
 	return in.spec.Families.IPv6
 }
 
-// An ospfInstance is an OSPF document: the instance of one VRF and the links it runs on.
+// An ospfInstance is an OSPF document, that is, the instance of one VRF and the links it runs on.
 type ospfInstance struct {
 	name, vrf string
 	spec      derive.OSPFSpec
 	links     []derive.OSPFLink
 }
 
-// profile is the BFD profile of the instance's timers.
+// profile returns the name of the BFD profile with the instance's timers.
 func (in *ospfInstance) profile() string {
 	if in.vrf == derive.DefaultVRF {
 		return ospfProfile
@@ -64,11 +63,10 @@ func (in *ospfInstance) usesBFD() bool {
 	return slices.ContainsFunc(in.links, func(l derive.OSPFLink) bool { return l.BFD })
 }
 
-// newOSPF takes the OSPF documents, the default VRF's first and the others by VRF, with the links
-// Model.OSPFLinks expands. It trusts what chalkd checked before it renders, and guards with an
-// internal error what frr.conf writes unquoted, which a value could add a command to: the VRF,
-// the router ID, the areas, the keys' Secrets, and the sources and policies of the
-// redistributions.
+// newOSPF returns the instances of the OSPF documents, sorted by VRF with the default one first,
+// with the links from Model.OSPFLinks. It relies on chalkd's checks before rendering. Values that
+// could add a command to frr.conf, because they are written unquoted, are internal errors: the VRF,
+// the router ID, the areas, the keys' Secrets, and the sources and policies of the redistributions.
 func newOSPF(m derive.Model, c *frr) ([]*ospfInstance, error) {
 	links, err := m.OSPFLinks()
 	if err != nil {
@@ -86,7 +84,7 @@ func newOSPF(m derive.Model, c *frr) ([]*ospfInstance, error) {
 	return out, nil
 }
 
-// redistributable are the sources a redistribution takes.
+// redistributable are the sources from which routes can be redistributed.
 var redistributable = []string{"connected", "kernel", "bgp"}
 
 func (in *ospfInstance) check(m derive.Model, c *frr) error {
@@ -136,15 +134,15 @@ func (in *ospfInstance) check(m derive.Model, c *frr) error {
 	return nil
 }
 
-// write renders the instance: per link its area, cost, network type, passivity, BFD and key in
-// each family the instance carries, then the instance of each family with its router ID, its
-// paths, its redistributions and its default route. A key is a placeholder,
-// @secret_<secret>.<key>@, that frr.service fills in from its credentials.
+// write renders the instance. For each link and family, it writes the area, cost, network type,
+// passivity, BFD and key. It then writes each family's instance with its router ID, paths,
+// redistributions and default route. A key is a placeholder, @secret_<secret>.<key>@, which
+// frr.service replaces with its credential.
 func (in *ospfInstance) write(b *strings.Builder) {
 	for _, l := range in.links {
 		var key string
 		if l.Authentication != nil {
-			// check checked the credential.
+			// check has checked the credential.
 			key, _ = password(*l.Authentication)
 		}
 		fmt.Fprintf(b, "interface %s\n", l.Link)
@@ -206,7 +204,7 @@ func (in *ospfInstance) write(b *strings.Builder) {
 	}
 }
 
-// ospfBFD are the BFD profiles of the instances with a link of bfd, and their timers.
+// ospfBFD returns the BFD profiles, with their timers, of the instances that have a link with bfd.
 func ospfBFD(instances []*ospfInstance) ([]string, []frrrender.BFDTimers) {
 	var names []string
 	var timers []frrrender.BFDTimers

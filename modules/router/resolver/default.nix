@@ -1,8 +1,11 @@
-# The router's DNS resolvers: Unbound, whose whole config the output unbound renders from the
-# Resolver documents: unbound.conf for the default VRF (unbound.service), unbound-<vrf>.conf for a
-# VRF (unbound@<vrf>.service, which router-resolvers runs). A node without a Resolver runs no
-# Unbound; adding or removing a resolver starts or stops it, changing one reloads Unbound, which
-# keeps its cache.
+# The router's DNS resolvers, run by Unbound. The output unbound renders their whole config from the
+# Resolver documents:
+#
+# - unbound.conf for the default VRF, run by unbound.service
+# - unbound-<vrf>.conf for another VRF, run by unbound@<vrf>.service, which router-resolvers controls
+#
+# Unbound does not run without a Resolver. Adding or removing a resolver starts or stops it.
+# Changing one reloads Unbound, which keeps its cache.
 {
   chalkos-router,
   chalkosLib,
@@ -28,14 +31,14 @@ let
   dir = config.chalkos.outputs.unbound.dir;
   rendered = "${dir}/unbound.conf";
   inherit (chalkosLib) cel;
-  # The number of the default VRF's resolvers in the config c.
+  # The number of resolvers for the default VRF in the config c.
   defaultResolvers =
     c:
     "cel.bind(r, ${
       cel.documents c "${routerTypes.group.group}/${routerTypes.group.version}" "Resolver"
     }, size(r.filter(n, r[n].spec.vrf == \"default\")))";
-  # RFC 8880's answer for ipv4only.arpa, which a DNS64 resolver gives itself; the dns64 module
-  # synthesizes its AAAA records from these A records.
+  # A DNS64 resolver answers ipv4only.arpa itself (RFC 8880). The dns64 module makes the AAAA
+  # records from these A records.
   ipv4only = pkgs.writeText "ipv4only.arpa.zone" ''
     ipv4only.arpa. 3600 IN SOA localhost. nobody.invalid. 1 3600 1200 604800 3600
     ipv4only.arpa. 3600 IN NS localhost.
@@ -53,23 +56,23 @@ in
   config = lib.mkIf cfg.enable {
     chalkos.kinds = kinds;
 
-    # Pinned IDs: the images allocate the IDs of users and groups without one from 999 down, so an
-    # unpinned ID would move with the features an image carries. 331 is free in NixOS's ids.nix.
+    # A fixed ID. The images allocate other IDs from 999 down, so those change with the features of
+    # an image. 331 is free in NixOS's ids.nix.
     users.users.unbound.uid = 331;
     users.groups.unbound.gid = 331;
 
     services.unbound = {
       enable = true;
-      # The rendered config holds the trust anchor of the image's root keys, which updates with
-      # the image.
+      # The rendered config uses the trust anchor from the image, which is updated with the image.
       enableRootTrustAnchor = false;
-      # The node resolves its own names as before; the resolver serves the Resolver's clients.
+      # The resolver only serves the Resolver's clients. The node's own name resolution does not
+      # change.
       resolveLocalQueries = false;
-      # The module's own config goes unused.
+      # The config of the NixOS module is not used.
       checkconf = false;
-      # Without unbound-control-setup, a shell script that makes the keys of a remote control
-      # over TLS; unbound-control reaches Unbound through a local socket. It goes after the fixup,
-      # whose preFixup runs the install, and with it the script's wrapping, a second time.
+      # Removes unbound-control-setup, a shell script that creates keys for remote control over TLS.
+      # unbound-control uses a local socket here. The script has to go after the fixup phase,
+      # because preFixup runs the install a second time and wraps the script.
       package = pkgs.unbound-with-systemd.overrideAttrs (old: {
         postFixup = (old.postFixup or "") + ''
           rm -f $out/bin/unbound-control-setup $out/bin/.unbound-control-setup-wrapped*
@@ -79,7 +82,7 @@ in
     environment.etc."unbound/unbound.conf".source = lib.mkForce rendered;
 
     chalkos.outputs.unbound = {
-      # The VRFs and the Networks tell which VRF holds each listen address.
+      # The VRFs and Networks show which VRF each listen address is in.
       inputs = lib.attrNames kinds ++ [
         "VRF"
         "Network"
@@ -97,16 +100,16 @@ in
       reload = [ "unbound.service" ];
       after = [ "router-nftables" ];
     };
-    # The default VRF's resolver added starts Unbound, and one removed stops it: the unit's
-    # condition no longer holds once it restarts.
+    # Starts Unbound when the default VRF gets a resolver and stops it when the resolver is removed.
+    # The restart stops it because the unit's condition is then false.
     chalkos.effects.unbound-start = {
       when = "${defaultResolvers "config"} != ${defaultResolvers "oldConfig"}";
       restart = [ "unbound.service" ];
       after = [ "router-nftables" ];
       start = true;
     };
-    # A VRF's resolver added, changed or removed, and a VRF networkd creates anew, which stopped the
-    # resolver bound to it.
+    # Runs when a VRF's resolver changes. It also runs when networkd creates a VRF anew, because
+    # that stopped the resolver bound to the old device.
     chalkos.effects.resolvers = {
       outputs = [
         "unbound"
@@ -121,8 +124,8 @@ in
       ++ lib.optional config.chalkos.router.nat64.enable "nat64";
       waitFor = {
         description = "VRFs used by the rendered resolvers to exist with their configured routing tables";
-        # chalkos-router exits with 75, to wait, while the VRF of a rendered resolver lacks the
-        # table its rendered .netdev gives.
+        # Exits with 75, which means "wait", while the VRF of a rendered resolver does not have the
+        # table set in its rendered .netdev.
         argv = [
           (lib.getExe chalkos-router)
           "resolver"
@@ -134,30 +137,29 @@ in
     };
 
     systemd.services.unbound = {
-      # A new resolver's port is open before it answers.
+      # A new resolver's port must be open before it answers.
       after = [
         "chalkos-config.service"
         "router-firewall.service"
         "router-nat64.service"
       ];
-      # Without a rendered config, as in maintenance mode, the node runs no resolver.
+      # Without a rendered config, as in maintenance mode, no resolver runs.
       unitConfig.ConditionPathExists = rendered;
-      # nixpkgs's preStart fetches the root trust anchor and makes remote control's keys, which
-      # the image does neither of; what is left is a shell script that runs nothing.
+      # nixpkgs's preStart fetches the root trust anchor and creates keys for remote control. The
+      # image needs neither.
       preStart = lib.mkForce "";
       serviceConfig = chalkosLib.sandbox.noExec // {
-        # unbound-control reaches Unbound through the socket the rendered config names in
-        # /run/unbound, which Unbound makes its user's and group's alone; the directory admits
-        # them and root.
+        # unbound-control uses the socket in /run/unbound that the rendered config sets. Only root
+        # and Unbound's user and group can access the directory and the socket.
         ExecReload = lib.mkForce "${unbound}/bin/unbound-control reload_keep_cache";
         RuntimeDirectoryMode = "0750";
-        # Unbound binds port 53 and needs no raw sockets, which only ip-transparent takes.
+        # Unbound binds port 53. It does not need raw sockets, which only ip-transparent uses.
         AmbientCapabilities = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
         CapabilityBoundingSet = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
       };
     };
-    # A VRF's resolver: Unbound with the default VRF's sandbox. The default VRF's ExecStartPre
-    # prepares nothing a VRF's needs.
+    # A VRF's resolver, with the same sandbox as the default VRF's. It does not need that unit's
+    # ExecStartPre.
     systemd.services."unbound@" = perVRF.vrfService {
       name = "unbound";
       description = "Unbound of the VRF %I";
@@ -170,15 +172,15 @@ in
       serviceConfig = config.systemd.services.unbound.serviceConfig // {
         ExecStart = "${unbound}/bin/unbound -p -d -c ${dir}/unbound-%I.conf";
         ExecReload = "${unbound}/bin/unbound-control -c ${dir}/unbound-%I.conf reload_keep_cache";
-        # unbound-control reaches it through the socket the rendered config names in
-        # /run/unbound-<vrf>, which root and the group unbound (router-resolvers, which reads
-        # the device's index there) may enter.
+        # unbound-control uses the socket in /run/unbound-<vrf> that the rendered config sets. Only
+        # root and the group unbound can enter the directory. router-resolvers is in that group,
+        # because it reads the device's index there.
         RuntimeDirectory = "unbound-%I";
         RuntimeDirectoryMode = "0750";
       };
     };
-    # The Resolver kind's rules, the renderer's refusal of a listen address of another VRF, and a
-    # case of the Resolver's schema or rules per document of tests/refusals.json.
+    # Tests the Resolver kind's rules and the renderer's refusal of a listen address in another VRF.
+    # Each document in tests/refusals.json is one case.
     chalkos.tests = refusalTests "resolver" ./tests/refusals.json // {
       resolver-refused = {
         node = "r1";
@@ -214,7 +216,7 @@ in
       service = "unbound";
       inherit dir;
       description = "Run the resolvers of the router's VRFs";
-      # After the NAT64s too, as unbound.service.
+      # Like unbound.service, it has to start after the NAT64s.
       after = [ "router-nat64.service" ];
       groups = [ "unbound" ];
     };

@@ -10,7 +10,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// Sessions prints the sessions of each protocol and stops at the first jool fails.
+// Sessions prints the sessions of each protocol and stops at the first one for which jool fails.
 func TestSessions(t *testing.T) {
 	r := &tooltest.Runner{Rules: []tooltest.Rule{
 		{Prefix: "jool -i edge session display --numeric --tcp", Out: "tcp\n"},

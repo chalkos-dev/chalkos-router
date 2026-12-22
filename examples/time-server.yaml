@@ -1,6 +1,6 @@
-# A LAN router that serves NTP. Its chrony answers the LAN's clients in both families on lan0's
-# addresses, and the firewall accepts NTP from the LAN's ranges to those addresses alone. It keeps
-# its own clock with the node's TimeSync and, without a source, serves that clock at stratum 10.
+# A LAN router that serves NTP in both address families on lan0's addresses. The firewall accepts
+# NTP only from the LAN's ranges to those addresses. The router's own clock follows the node's
+# TimeSync. Without a source, it serves its own clock at stratum 10.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: Router
 metadata: {name: router}

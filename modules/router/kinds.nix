@@ -1,6 +1,6 @@
-# How a router forwards: the families it forwards, its reverse-path filter, its multipath hash, its
-# connection table and the interfaces of its node API, which the output router-sysctl renders
-# (sysctl.nix) and the firewall reads.
+# The Router kind: how the router forwards, its reverse-path filter, multipath hash and connection
+# table, and the interfaces of its node API. The output router-sysctl renders it (sysctl.nix), and
+# the firewall reads it.
 {
   chalkosLib,
   lib,
@@ -14,15 +14,20 @@ let
     matchNames
     ;
 
-  # Whether the names s, from matchNames, name the management interface i: they hold i, a name
-  # that the glob i's prefix starts, any name for the glob `*`, or a glob whose prefix starts i,
-  # which globs, the alternatives of a regular expression, matches.
+  # Whether the names s, from matchNames, cover the management interface i. This is the case if s
+  # contains:
+  #
+  # - i itself,
+  # - a name that starts with i's prefix, if i is a glob, or any name if i is `*`,
+  # - a glob whose prefix starts i. globs has these prefixes as alternatives of a regular expression.
   names =
     s:
     ''(${s}.contains(" " + i + " ") || i.endsWith("*") && (size(i) > 1 ? ${s}.contains(" " + i.substring(0, size(i) - 1)) : ${s}.trim() != "") || ${s}.matches(" (" + globs + ")[*] "))'';
-  # The running management interfaces, oldSelf, that a running Network document names and no
-  # delivered one does, bound to lost around expr. globs holds the prefixes of i's name, from the
-  # empty one to the whole of a name and to the `*` of a glob, with dots escaped.
+  # Binds lost around expr. lost lists the running management interfaces, oldSelf, that a running
+  # Network document matches but no delivered one does.
+  #
+  # globs has all prefixes of i's name, with dots escaped, from the empty one to the whole name. For
+  # a glob they stop before the `*`.
   bindLost =
     expr:
     ''cel.bind(was, ${matchNames "oldConfig"}, cel.bind(gets, ${matchNames "config"}, cel.bind(lost, oldSelf.filter(i, cel.bind(globs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].filter(k, k < size(i) || k == size(i) && !i.endsWith("*")).map(k, i.substring(0, k).replace(".", "[.]")).join("|"), ${names "was"} && !${names "gets"})), ${expr})))'';
@@ -72,8 +77,8 @@ in
         default = null;
         example = [ "eth0" ];
         description = "Interfaces, ${interfaceText}, on which the firewall accepts the node API, chalkd's TCP port 50000; null accepts it on every interface.";
-        # A delivery that drops the Network of the interface an operator reaches the router
-        # through cuts the operator off, unless it moves the node API too.
+        # Dropping the Network of a management interface would cut the operator off, unless the same
+        # delivery moves the node API to another interface.
         rules = [
           {
             description = "A delivery that keeps the management interfaces keeps a Network naming each management interface that a running Network names, in a [Match] section's Name=; a glob names every interface its prefix starts, so with `*` a delivery keeps one Network at least.";

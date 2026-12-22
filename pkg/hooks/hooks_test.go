@@ -23,7 +23,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// recording is a vtysh answer FRR 10.7 gave, of pkg/frr/status's recordings.
+// recording returns a vtysh answer of FRR 10.7 from the recordings in pkg/frr/status.
 func recording(t *testing.T, name string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "frr", "status", "testdata", name))
@@ -33,7 +33,7 @@ func recording(t *testing.T, name string) string {
 	return string(data)
 }
 
-// call runs the hook of h with args as chalkd does, through the hook protocol, and returns its
+// call runs a hook of h with args through the hook protocol, like chalkd does, and returns its
 // answer.
 func call(t *testing.T, h *Hooks, name string, args map[string]any) *hookv1.RunResponse {
 	t.Helper()
@@ -57,15 +57,15 @@ func call(t *testing.T, h *Hooks, name string, args map[string]any) *hookv1.RunR
 	return resp.GetRun()
 }
 
-// fabric is a router whose vtysh answers with the sessions of an edge: one established on eth1,
-// one idle on eth2 and a transit peer that is active.
+// fabric returns a router whose vtysh answers with the sessions of an edge: an established one on
+// eth1, an idle one on eth2 and an active transit peer.
 func fabric(t *testing.T) *Hooks {
 	run := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "/frr/vtysh -c show bgp vrf all neighbors json", Out: recording(t, "neighbors.json")}}}
 	return New(Options{Run: run, Vtysh: "/frr/vtysh"})
 }
 
-// The status shows the sessions in a table, a problem while one is down; a router without FRR
-// shows nothing, and one whose FRR does not answer says so.
+// The status shows the sessions in a table and is a problem while one is down. A router without FRR
+// shows no block. If FRR does not answer, the status says so.
 func TestStatus(t *testing.T) {
 	r := call(t, fabric(t), "status", nil)
 	s, err := display.Decode(r.GetFacts().AsMap())
@@ -92,9 +92,9 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-// ospfRouter is a router whose vtysh answers with the OSPF neighbours recorded in the frr VM check,
-// in the default VRF and in tenant, the VRF device the router has; down sets the state of the
-// default VRF's OSPFv3 neighbour.
+// ospfRouter returns a router whose vtysh answers with the OSPF neighbours recorded in the frr VM
+// check, in the default VRF and in tenant. The router has a VRF device for tenant. down sets the
+// state of the default VRF's OSPFv3 neighbour.
 func ospfRouter(t *testing.T, down string) *Hooks {
 	v6 := recording(t, "ospf6-neighbors-default.json")
 	if down != "" {
@@ -112,8 +112,8 @@ func ospfRouter(t *testing.T, down string) *Hooks {
 	return New(Options{Run: run, Vtysh: "/frr/vtysh", OSPF: true, Links: links, Systemctl: "/bin/systemctl", Marker: filepath.Join(t.TempDir(), "bgp-shutdown")})
 }
 
-// The status shows the OSPF neighbours of each VRF and family, a problem while one is neither Full
-// nor 2-Way; routing waits for such a neighbour, and peer-carries denies.
+// The status shows the OSPF neighbours of each VRF and family and is a problem while one is neither
+// Full nor 2-Way. While there is such a neighbour, routing waits and peer-carries denies.
 func TestOSPFNeighbours(t *testing.T) {
 	s, err := display.Decode(call(t, ospfRouter(t, ""), "status", nil).GetFacts().AsMap())
 	want := [][]string{
@@ -125,8 +125,8 @@ func TestOSPFNeighbours(t *testing.T) {
 	if err != nil || len(s.Blocks) != 1 || s.Blocks[0].Line != "ospf:" || s.Blocks[0].Problem || !reflect.DeepEqual(s.Blocks[0].Table.Rows, want) {
 		t.Errorf("status = %+v, %v", s, err)
 	}
-	// An image whose FRR runs neither ospfd nor ospf6d, whose vtysh fails to ask them, has no OSPF
-	// neighbours.
+	// If the image's FRR runs neither ospfd nor ospf6d, there are no OSPF neighbours, and vtysh is
+	// not asked for them, which would fail.
 	noOSPF := New(Options{Vtysh: "/frr/vtysh", Run: &tooltest.Runner{Rules: []tooltest.Rule{
 		{Prefix: "/frr/vtysh -c show bgp vrf all neighbors json", Out: "{}"},
 		{Prefix: "/frr/vtysh -c show ip", Err: errors.New("ospfd is not running")},
@@ -156,9 +156,9 @@ func TestOSPFNeighbours(t *testing.T) {
 	}
 }
 
-// The facts list each session of the router, established or not, and whether it was ever
-// established, as eth2's was before BFD ended it and transit's never was; routing asks again while
-// one is down, and while FRR does not answer.
+// The facts list each session of the router, whether established or not, and whether it ever was.
+// The one on eth2 was established before BFD ended it, and transit's never was. routing returns
+// RETRY while a session is down or FRR does not answer.
 func TestFactsAndRouting(t *testing.T) {
 	r := call(t, fabric(t), "facts", nil)
 	facts := r.GetFacts().AsMap()
@@ -188,13 +188,13 @@ func TestFactsAndRouting(t *testing.T) {
 	}
 }
 
-// soleShutDown is the neighbours of a router whose only session the config shuts down.
+// soleShutDown has the neighbours of a router whose only session is shut down by the config.
 const soleShutDown = `{"default": {"vrfId": 0, "vrfName": "default", "203.0.113.254": {"peerGroup": "peer-transit", "adminShutDown": true,
 	"bgpState": "Idle", "connectionsEstablished": 1}}}`
 
-// A session the config shuts down is down on purpose: the router routes and carries the routes for
-// another, its status shows the session as shutdown and no problem, and its facts mark it, so the
-// cluster's health does not wait for it though it was established before.
+// A session that the config shuts down is down on purpose. The router still routes and carries the
+// routes for another one. The status shows the session as shutdown without a problem. The facts
+// mark it, so that the cluster's health does not wait for it although it was established before.
 func TestShutDownPeer(t *testing.T) {
 	run := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "/frr/vtysh -c show bgp vrf all neighbors json", Out: recording(t, "neighbors-shutdown.json")}}}
 	h := New(Options{Run: run, Vtysh: "/frr/vtysh"})
@@ -236,8 +236,8 @@ func TestShutDownPeer(t *testing.T) {
 	}
 }
 
-// routes lists the kernel's routes that the filter keeps, or BGP's selected paths or OSPF's routes
-// within the prefix, a row each; a source or filter it does not take is denied.
+// routes lists the matching routes of the kernel, BGP's selected paths or OSPF's routes, with a row
+// for each. It denies an unknown source or filter.
 func TestRoutes(t *testing.T) {
 	var filter kernel.Filter
 	h := New(Options{
@@ -302,8 +302,8 @@ func TestRoutes(t *testing.T) {
 	}
 }
 
-// upRouter is a router whose vtysh answers with one established session, and whose marker of a
-// graceful shutdown lives in a directory of the test.
+// upRouter returns a router whose vtysh answers with one established session. Its marker of a
+// graceful shutdown is in a directory of the test.
 func upRouter(t *testing.T) (*Hooks, *tooltest.Runner, string) {
 	neighbors := `{"default": {"vrfId": 0, "vrfName": "default", "eth1": {"peerGroup": "peer-fabric", "bgpState": "Established", "bgpTimerUpMsec": 1000,
 		"addressFamilyInfo": {"ipv6Unicast": {"acceptedPrefixCounter": 3, "sentPrefixCounter": 1}}}}}`
@@ -312,8 +312,8 @@ func upRouter(t *testing.T) (*Hooks, *tooltest.Runner, string) {
 	return New(Options{Run: run, Vtysh: "/frr/vtysh", Systemctl: "/bin/systemctl", Marker: marker}), run, marker
 }
 
-// peer-carries passes on a router whose sessions are up and which announces no shutdown of its
-// own, and denies while a session is down or it shuts down itself.
+// peer-carries returns OK on a router whose sessions are up and which does not announce its own
+// shutdown. It denies while a session is down or the router shuts down.
 func TestPeerCarries(t *testing.T) {
 	h, _, marker := upRouter(t)
 	args := map[string]any{"away": "r2"}
@@ -332,7 +332,7 @@ func TestPeerCarries(t *testing.T) {
 	if r := call(t, h, "peer-carries", args); r.GetResult() != hookv1.RunResponse_RESULT_DENIED || r.GetReason().GetReason() != ShutDown {
 		t.Errorf("peer-carries while shut down = %v", r)
 	}
-	// A restore whose reload failed leaves FRR's hold in place.
+	// After a restore whose reload failed, FRR still has the hold.
 	if err := os.Rename(marker, marker+".restoring"); err != nil {
 		t.Fatal(err)
 	}
@@ -347,8 +347,9 @@ func TestPeerCarries(t *testing.T) {
 	}
 }
 
-// bgp-shutdown writes the marker and reloads frr.service, whose fill announces the shutdown; the
-// facts say so. bgp-restore removes it and reloads again, and changes nothing without it.
+// bgp-shutdown writes the marker and reloads frr.service, whose fill announces the shutdown. The
+// facts show it. bgp-restore removes the marker and reloads again. Without the marker it changes
+// nothing.
 func TestShutdownAndRestore(t *testing.T) {
 	h, run, marker := upRouter(t)
 	if r := call(t, h, "bgp-shutdown", nil); r.GetResult() != hookv1.RunResponse_RESULT_OK {
@@ -383,7 +384,8 @@ func TestShutdownAndRestore(t *testing.T) {
 	if r := call(t, failing, "bgp-shutdown", nil); r.GetResult() != hookv1.RunResponse_RESULT_RETRY {
 		t.Errorf("bgp-shutdown with a failing reload = %v", r)
 	}
-	// A bgp-restore whose reload failed reloads again when asked again, the marker gone or not.
+	// After a bgp-restore whose reload failed, the next one reloads again, whether or not the
+	// marker still exists.
 	if r := call(t, failing, "bgp-restore", nil); r.GetResult() != hookv1.RunResponse_RESULT_RETRY {
 		t.Errorf("bgp-restore with a failing reload = %v", r)
 	}
@@ -399,7 +401,7 @@ func TestShutdownAndRestore(t *testing.T) {
 	}
 }
 
-// joolRecording is an answer of Jool 4.1.15, of pkg/nat64's recordings.
+// joolRecording returns an answer of Jool 4.1.15 from the recordings in pkg/nat64.
 func joolRecording(t *testing.T, name string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "nat64", "testdata", name))
@@ -409,9 +411,9 @@ func joolRecording(t *testing.T, name string) string {
 	return string(data)
 }
 
-// The status shows each NAT64 instance whose document the output jool rendered, with its sessions,
-// bindings and pools, asked in the instance's namespace; an instance removed meanwhile is left
-// out, and jool's failure is a problem.
+// The status shows each NAT64 instance with a file in the output jool, with its sessions, bindings
+// and pools. It asks jool in the instance's namespace. An instance that was removed in the meantime
+// is left out. If jool fails, the status is a problem.
 func TestStatusNAT64(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"edge", "gone"} {
@@ -445,9 +447,9 @@ func TestStatusNAT64(t *testing.T) {
 	}
 }
 
-// vrrpRouter is a router whose vtysh answers with the virtual routers recorded in the frr VM check:
-// guest0's, which the VM lacks, in Initialize, and lan0's, master of both families; edit changes
-// vrrpd's answer.
+// vrrpRouter returns a router whose vtysh answers with the virtual routers recorded in the frr VM
+// check. The one on guest0, a link that the VM does not have, is in Initialize. The one on lan0 is
+// master of both families. edit changes vrrpd's answer.
 func vrrpRouter(t *testing.T, edit func(string) string) *Hooks {
 	run := &tooltest.Runner{Rules: []tooltest.Rule{
 		{Prefix: "/frr/vtysh -c show bgp vrf all neighbors json", Out: "{}"},
@@ -458,7 +460,7 @@ func vrrpRouter(t *testing.T, edit func(string) string) *Hooks {
 	if err := os.WriteFile(bootID, []byte("boot-1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Both links are of the default VRF.
+	// Both links are in the default VRF.
 	links := func() ([]kernel.Link, error) {
 		return []kernel.Link{{Name: "lo"}, {Name: "guest0"}, {Name: "lan0"}}, nil
 	}
@@ -466,8 +468,8 @@ func vrrpRouter(t *testing.T, edit func(string) string) *Hooks {
 		VRRPHold: filepath.Join(dir, "vrrp-hold"), BootID: bootID})
 }
 
-// reboot gives h's router the boot ID of a new boot and clears the marker of its graceful
-// shutdown, as a reboot does.
+// reboot simulates a reboot of h's router: it sets a new boot ID and removes the marker of its
+// graceful shutdown.
 func reboot(t *testing.T, h *Hooks) {
 	t.Helper()
 	if err := os.WriteFile(h.o.BootID, []byte("boot-2\n"), 0o644); err != nil {
@@ -478,7 +480,7 @@ func reboot(t *testing.T, h *Hooks) {
 	}
 }
 
-// statusOf is h's status.
+// statusOf returns h's status.
 func statusOf(t *testing.T, h *Hooks) display.Status {
 	t.Helper()
 	s, err := display.Decode(call(t, h, "status", nil).GetFacts().AsMap())
@@ -488,7 +490,7 @@ func statusOf(t *testing.T, h *Hooks) display.Status {
 	return s
 }
 
-// touch writes the empty file path.
+// touch creates the empty file path.
 func touch(t *testing.T, path string) {
 	t.Helper()
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
@@ -496,10 +498,10 @@ func touch(t *testing.T, path string) {
 	}
 }
 
-// The status shows the virtual routers of each family, a problem while one that is not shut down
-// runs neither as master nor as backup; routing waits for such a virtual router, and peer-carries
-// denies. A virtual router shut down for a hold is none, but peer-carries denies it too, and the
-// status flags it once no hold is under way. The facts list the virtual routers.
+// The status shows the virtual routers of each family. It is a problem while one that is not shut
+// down runs neither as master nor as backup. routing then waits and peer-carries denies. A virtual
+// router that is shut down for a hold is not a problem, but peer-carries still denies. The status
+// reports it once there is no hold. The facts list the virtual routers.
 func TestVirtualRouters(t *testing.T) {
 	same := func(s string) string { return s }
 	h := vrrpRouter(t, same)
@@ -552,7 +554,8 @@ func TestVirtualRouters(t *testing.T) {
 		t.Errorf("facts = %v", facts)
 	}
 
-	// The away router is master of a virtual router that the facts show no other router back.
+	// The router away is master of a virtual router that no other router backs up according to the
+	// facts.
 	if r := call(t, backup, "peer-carries", map[string]any{"away": "r2", "masters": []any{"1 (ipv4)", "1 (ipv6)"},
 		"backups": []any{[]any{}, []any{"1 (ipv6)"}}}); r.GetResult() != hookv1.RunResponse_RESULT_DENIED ||
 		r.GetReason().GetReason() != PeerDown || r.GetMessage() != "no other router runs as backup the virtual routers r2 is master of: 1 (ipv4)" {
@@ -563,7 +566,7 @@ func TestVirtualRouters(t *testing.T) {
 		t.Errorf("peer-carries with each of away's virtual routers backed = %v", r)
 	}
 
-	// An image whose FRR runs no vrrpd asks it nothing.
+	// If the image's FRR does not run vrrpd, vtysh is not asked for virtual routers.
 	noVRRP := New(Options{Vtysh: "/frr/vtysh", Run: &tooltest.Runner{Rules: []tooltest.Rule{
 		{Prefix: "/frr/vtysh -c show bgp vrf all neighbors json", Out: "{}"},
 		{Prefix: "/frr/vtysh -c show vrrp", Err: errors.New("vrrpd is not running")},
@@ -573,8 +576,9 @@ func TestVirtualRouters(t *testing.T) {
 	}
 }
 
-// tenantSessions are the sessions of a router with an upstream in the default VRF and one in the
-// VRF tenant; tenant gives the state of tenant's, shutdown shut down by the config.
+// tenantSessions returns the sessions of a router with one upstream in the default VRF and one in
+// the VRF tenant. The argument tenant is the state of the second; shutdown means that the config
+// shuts it down.
 func tenantSessions(tenant string) string {
 	state := `"bgpState": "` + tenant + `"`
 	if tenant == "shutdown" {
@@ -584,12 +588,13 @@ func tenantSessions(tenant string) string {
 	"tenant": {"vrfId": 5, "vrfName": "tenant", "203.0.113.254": {"peerGroup": "peer-transit", ` + state + `, "connectionsEstablished": 1}}}`
 }
 
-// A virtual router's gateway needs an upstream in its own VRF: a router whose sessions of the
-// virtual router's VRF are all shut down does not route, though a session of another VRF is
-// established, so the ready gate waits, which keeps the hold bgp-restore ends, and peer-carries
-// denies taking the virtual router. A VRF without sessions, as one with static routes, needs none.
+// A virtual router needs an upstream in its own VRF. If all sessions in that VRF are shut down, the
+// router does not route, even if a session in another VRF is established. The ready gate then
+// waits, so bgp-restore does not end the hold, and peer-carries denies taking over the virtual
+// router. A VRF without sessions, for example with static routes, needs no upstream.
 func TestUpstreamPerVRF(t *testing.T) {
-	// lan0's virtual router, 1, is of the VRF tenant; guest0's, 2, of the default VRF.
+	// Virtual router 1 on lan0 is in the VRF tenant, and virtual router 2 on guest0 in the default
+	// VRF.
 	inTenant := func(neighbors string) *Hooks {
 		h := vrrpRouter(t, func(s string) string { return strings.Replace(s, `"status":"Initialize"`, `"status":"Backup"`, 1) })
 		h.o.Run.(*tooltest.Runner).Rules[0].Out = neighbors
@@ -608,11 +613,11 @@ func TestUpstreamPerVRF(t *testing.T) {
 		r.GetMessage() != "r1 cannot carry the routes while r2 reboots: no BGP session established in VRF tenant, the VRF of the virtual routers 1 on lan0 (ipv4): transit (203.0.113.254) shutdown" {
 		t.Errorf("peer-carries of a virtual router whose VRF's only session is shut down = %v", r)
 	}
-	// Taking guest0's virtual router needs the default VRF's upstream alone.
+	// Taking over guest0's virtual router only needs the upstream of the default VRF.
 	if r := call(t, h, "peer-carries", map[string]any{"away": "r2", "masters": []any{"2 (ipv4)"}, "backups": []any{[]any{"2 (ipv4)"}}}); r.GetResult() != hookv1.RunResponse_RESULT_OK {
 		t.Errorf("peer-carries of a virtual router of the default VRF = %v", r)
 	}
-	// The hold stays a hold under way while the router does not route.
+	// The hold still counts as under way while the router does not route.
 	if err := os.WriteFile(h.o.VRRPHold, []byte(`{"bootID":"boot-0","since":"2026-12-12T09:30:00Z"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -620,8 +625,8 @@ func TestUpstreamPerVRF(t *testing.T) {
 		t.Errorf("status with a hold of a router without an upstream in a virtual router's VRF = %+v", s)
 	}
 
-	// A virtual router whose VRF is unknown, as when the dump of the links fails or lacks its link,
-	// is no virtual router of the default VRF: both ask again.
+	// The VRF of a virtual router is unknown if the links cannot be listed or its link is missing.
+	// It must not be treated as the default VRF, so both hooks return RETRY.
 	for name, links := range map[string]func() ([]kernel.Link, error){
 		"failed": func() ([]kernel.Link, error) { return nil, errors.New("list the node's network devices: interrupted") },
 		"without lan0": func() ([]kernel.Link, error) {
@@ -649,8 +654,8 @@ func TestUpstreamPerVRF(t *testing.T) {
 	}
 }
 
-// bgp-shutdown writes the VRRP hold besides the marker. The reboot clears the marker and keeps the
-// hold, which bgp-restore removes, reloading frr.service; a failed reload leaves restoring, so the
+// bgp-shutdown also writes the VRRP hold. The reboot removes the marker but not the hold, which
+// bgp-restore removes when it reloads frr.service. If the reload fails, restoring stays, so the
 // next bgp-restore reloads again.
 func TestVRRPHold(t *testing.T) {
 	h := vrrpRouter(t, func(s string) string { return s })
@@ -663,7 +668,7 @@ func TestVRRPHold(t *testing.T) {
 			t.Errorf("%s after bgp-shutdown: %v", f, err)
 		}
 	}
-	// The hold records the boot it began in.
+	// The hold records the boot in which it began.
 	data, err := os.ReadFile(h.o.VRRPHold)
 	if err != nil {
 		t.Fatal(err)
@@ -691,10 +696,10 @@ func TestVRRPHold(t *testing.T) {
 	}
 }
 
-// The status shows the VRRP hold while there is one. It is a problem once the router rebooted
-// since the hold began and routes, which bgp-restore waits for, so no run ends it any more: an
-// abandoned run's hold. A hold of the running boot, or one whose router does not route yet, is
-// under way. An end whose reload failed is a problem.
+// The status shows the VRRP hold while there is one. A hold is under way if it began in the running
+// boot or if the router does not route yet. If the router has rebooted since the hold began and
+// routes, the hold is a problem: bgp-restore only waits for that, so the run was probably
+// abandoned. A failed reload at the end of a hold is a problem too.
 func TestHoldStatus(t *testing.T) {
 	const since = "2026-12-12T09:30:00Z"
 	writeHold := func(h *Hooks, boot string) {
@@ -719,16 +724,17 @@ func TestHoldStatus(t *testing.T) {
 		t.Errorf("status with a hold left behind = %+v", s)
 	}
 
-	// guest0's virtual router in Initialize: the router does not route yet, as at the ready gate.
+	// With guest0's virtual router in Initialize, the router does not route yet, as at the ready
+	// gate.
 	waiting := vrrpRouter(t, func(s string) string { return s })
 	writeHold(waiting, "boot-0")
 	if s := statusOf(t, waiting); len(s.Blocks) != 1 || s.Blocks[0].Line != "vrrp: held for an upgrade since "+since {
 		t.Errorf("status with a hold of a router that does not route = %+v", s)
 	}
 
-	// A shut-down session beside an established one does not keep the router from routing, as at
-	// the ready gate, so a hold left behind is a problem still; release-hold counts the session as
-	// down, so the line says how to release it.
+	// The router routes although one session is shut down, because another is established. The
+	// ready gate decides the same way, so a hold that was left behind is still a problem.
+	// release-hold counts the shut-down session as down, so the line says how to release the hold.
 	mixed := vrrpRouter(t, running)
 	mixed.o.Run.(*tooltest.Runner).Rules[0].Out = recording(t, "neighbors-shutdown.json")
 	writeHold(mixed, "boot-0")
@@ -738,7 +744,7 @@ func TestHoldStatus(t *testing.T) {
 		t.Errorf("status with a hold left behind and a shut-down session = %+v", s)
 	}
 
-	// Without virtual routers to head, the hold has a block of its own.
+	// Without virtual routers, the hold has its own block.
 	none := vrrpRouter(t, func(string) string { return "[]" })
 	writeHold(none, "boot-0")
 	if s := statusOf(t, none); len(s.Blocks) != 1 || s.Blocks[0].Line != left || !s.Blocks[0].Problem || s.Blocks[0].Table != nil {
@@ -753,9 +759,9 @@ func TestHoldStatus(t *testing.T) {
 	}
 }
 
-// release-hold ends the hold of an abandoned run as bgp-restore does once the router routes: it
-// removes the VRRP hold, the marker and what a failed end left, and reloads frr.service. Without a
-// hold it changes nothing and reloads nothing.
+// Once the router routes, release-hold ends the hold of an abandoned run like bgp-restore does. It
+// removes the VRRP hold, the marker and the file of a failed end, and reloads frr.service. Without
+// a hold it changes and reloads nothing.
 func TestReleaseHold(t *testing.T) {
 	h := vrrpRouter(t, func(s string) string { return strings.Replace(s, `"status":"Initialize"`, `"status":"Backup"`, 1) })
 	if r := call(t, h, "bgp-shutdown", nil); r.GetResult() != hookv1.RunResponse_RESULT_OK {
@@ -782,7 +788,7 @@ func TestReleaseHold(t *testing.T) {
 		t.Errorf("release-hold without a hold = %v, ran %v", r, run.Calls)
 	}
 
-	// Before the reboot, it ends the graceful shutdown too.
+	// Before the reboot, it also ends the graceful shutdown.
 	if r := call(t, h, "bgp-shutdown", nil); r.GetResult() != hookv1.RunResponse_RESULT_OK {
 		t.Fatalf("bgp-shutdown = %v", r)
 	}
@@ -796,9 +802,9 @@ func TestReleaseHold(t *testing.T) {
 	}
 }
 
-// release-hold counts a shut-down session as down, as before shut-down sessions stopped being
-// failures: a session established elsewhere, as in another VRF, does not stand in for the held
-// gateway's upstream. It denies PEER_DOWN, also beside an established session, unless forced.
+// release-hold counts a shut-down session as down, because an established session elsewhere, for
+// example in another VRF, may not be an upstream for the gateway that the hold keeps. Unless
+// forced, it denies with PEER_DOWN, even if another session is established.
 func TestReleaseHoldWithShutDownSessions(t *testing.T) {
 	held := func(neighbors string) *Hooks {
 		h := vrrpRouter(t, func(s string) string { return strings.Replace(s, `"status":"Initialize"`, `"status":"Backup"`, 1) })
@@ -826,10 +832,10 @@ func TestReleaseHoldWithShutDownSessions(t *testing.T) {
 	}
 }
 
-// release-hold waits for the router to route, as a run's ready gate does before bgp-restore: it
-// denies PEER_DOWN and keeps the hold while a virtual router is down, unless forced.
+// release-hold requires that the router routes, like a run's ready gate before bgp-restore. Unless
+// forced, it denies with PEER_DOWN and keeps the hold while a virtual router is down.
 func TestReleaseHoldWaitsForRouting(t *testing.T) {
-	// guest0's virtual router in Initialize.
+	// guest0's virtual router is in Initialize.
 	h := vrrpRouter(t, func(s string) string { return s })
 	if r := call(t, h, "bgp-shutdown", nil); r.GetResult() != hookv1.RunResponse_RESULT_OK {
 		t.Fatalf("bgp-shutdown = %v", r)

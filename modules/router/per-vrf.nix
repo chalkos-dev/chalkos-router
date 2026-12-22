@@ -1,6 +1,5 @@
-# The units of the router's per-VRF services, which any feature with a service of one instance per
-# VRF builds its units from: the resolver's Unbound now, and later Kea's DHCP servers and the DHCP
-# relays. A feature imports this file with { chalkos-router, config, lib, chalkosLib }.
+# Units for services that run one instance per VRF: Unbound, Kea's DHCP servers and the DHCP relays.
+# A feature imports this file with { chalkos-router, config, lib, chalkosLib }.
 {
   chalkos-router,
   chalkosLib,
@@ -8,15 +7,17 @@
   lib,
 }:
 {
-  # The template unit <name>@ of a per-VRF service, whose sockets systemd binds to the device of the
-  # VRF %I, as ip vrf exec would. systemd starts a unit whose interface it cannot find without
-  # binding its sockets, so recordDevice fails it instead; without its rendered config conf, as in
-  # maintenance mode, it does not start. A device that goes and comes back stops nothing: the
-  # reconciler restarts the unit once the device is back. systemd may see the old device go only
-  # after that, and BindsTo= would then stop the restarted unit, hence Requires=. Its ExecStartPre=,
-  # chalkos-router vrf record-device, keeps the index of the VRF's device in
-  # $RUNTIME_DIRECTORY/<name>-<vrf>.ifindex, where chalkos-router services reads it, and fails while
-  # the VRF has no device, so that the instance does not start with its sockets bound to none.
+  # The template unit <name>@ of a per-VRF service. systemd binds its sockets to the device of the
+  # VRF %I, like ip vrf exec would. The unit does not start without its rendered config conf, as in
+  # maintenance mode.
+  #
+  # If systemd cannot find the interface, it starts a unit without binding its sockets. vrf
+  # record-device therefore runs first and fails while the VRF has no device. It also writes the
+  # device's index to $RUNTIME_DIRECTORY/<name>-<vrf>.ifindex, which chalkos-router services reads.
+  #
+  # The unit uses Requires= and not BindsTo=. When a device is replaced, the reconciler restarts the
+  # unit on the new one. systemd may notice only later that the old device is gone, and BindsTo=
+  # would then stop the restarted unit.
   vrfService =
     {
       name,
@@ -38,13 +39,17 @@
       };
     };
 
-  # The unit that runs `chalkos-router services <service> <dir>`, after router-vrf and networkd,
-  # which remove and create the VRFs: it stops the service's units without a rendered config in dir,
-  # the output's directory, starts those of the rendered configs that do not run, once their VRF's
-  # device exists, and reloads the others; `stop` stops all. A VRF that router-vrf removed and
-  # networkd created anew has a new ifindex, or no device yet, so its unit restarts on the new
-  # device. systemctl reaches systemd over its socket, for which root needs no capability; groups
-  # lets it read the records of vrf record-device. The service is one of pkg/services.Registry.
+  # The unit that runs `chalkos-router services <service> <dir>`. dir is the output's directory, and
+  # service must be in pkg/services.Registry. It runs after router-vrf and networkd, which remove
+  # and create the VRFs. It then:
+  #
+  # - stops the service's units that have no rendered config,
+  # - starts units for new configs once their VRF's device exists,
+  # - restarts units whose VRF has been removed and created again, since the device has a new index,
+  # - reloads the others.
+  #
+  # `stop` stops all units. Root needs no capability to use systemd's socket through systemctl.
+  # groups gives access to the files that vrf record-device writes.
   reconciler =
     {
       service,
