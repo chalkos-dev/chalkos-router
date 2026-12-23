@@ -5,14 +5,17 @@
 #
 # Each router has one session, which stands for both of its ends. It counts as established before,
 # because a reboot also takes it down on the router's peers, which were up all along.
+#
+# A scenario can give the routers one gateway, the virtual router 10. gateway is its VRRP state on the
+# router, and the router has no upstream for it until upstreamFrom.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Model
 flavor: router
 state:
-  node: {shutdown: false, peersUp: true}
+  node: {shutdown: false, peersUp: true, gateway: '', upstreamFrom: 0s}
 hooks:
   facts:
-    - facts: '{"bgp": true, "shutdown": node.shutdown, "peers": [{"node": node.name, "vrf": "default", "name": "fabric", "neighbor": "enp0s3", "state": node.peersUp ? "Established" : "Idle", "established": node.peersUp, "shutdown": false, "everEstablished": true}], "vrrp": []}'
+    - facts: '{"bgp": true, "shutdown": node.shutdown, "peers": [{"node": node.name, "vrf": "default", "name": "fabric", "neighbor": "enp0s3", "state": node.peersUp ? "Established" : "Idle", "established": node.peersUp, "shutdown": false, "everEstablished": true}], "vrrp": node.gateway == "" ? [] : [{"interface": "lan0", "vrid": 10, "family": "ipv4", "state": node.gateway}]}'
   routing:
     - when: '!node.peersUp'
       answer: RETRY 5s
@@ -20,6 +23,10 @@ hooks:
     - when: node.shutdown
       answer: DENIED SHUT_DOWN
     - when: '!node.peersUp'
+      answer: DENIED PEER_DOWN
+    - when: 'args.masters.exists(m, !args.backups.exists(b, m in b))'
+      answer: DENIED PEER_DOWN
+    - when: 'size(args.masters) > 0 && node.gateway == "Backup" && now < duration(node.upstreamFrom)'
       answer: DENIED PEER_DOWN
   bgp-shutdown:
     - set: {node.shutdown: 'true'}
