@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package main
 
 import (
@@ -132,6 +134,7 @@ func gracefulShutdown(text string, routing bool) string {
 			continue
 		}
 		b.WriteString(line)
+		// --8<-- [start:hold]
 		var hold string
 		switch {
 		case routing && strings.HasPrefix(cmd, "router bgp "):
@@ -143,6 +146,7 @@ func gracefulShutdown(text string, routing bool) string {
 		case strings.HasPrefix(cmd, "vrrp ") && strings.HasSuffix(cmd, " version 3"):
 			hold = " vrrp " + strings.Fields(cmd)[1] + " shutdown\n"
 		}
+		// --8<-- [end:hold]
 		// The last line of a fallback config may lack its newline.
 		if hold != "" && !strings.HasSuffix(line, "\n") {
 			b.WriteString("\n")

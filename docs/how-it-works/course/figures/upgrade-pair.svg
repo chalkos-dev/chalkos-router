@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 372" role="img">
+  <title>Two routers of a cluster between their peers and a LAN, while a run upgrades them one at a time</title>
+  <desc>On the left, chalkctl with the run it drives: the command, the wave, the phase and the step. On the right, at the top, the peers outside the cluster and which paths they prefer. Below them, a frame of the cluster edge with the routers r1 and r2. Each router shows the image it runs, its BGP sessions, its virtual router, the marker of a graceful shutdown, the VRRP hold and what the run does with it. At the bottom, a LAN and the router that holds its gateway address. An arrow joins each router to the peers and to the LAN, with a note on the traffic it carries.</desc>
+  <defs>
+    <marker id="upgrade-pair-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <g data-part="run">
+    <rect class="cf-box" x="6" y="8" width="144" height="356" rx="5"/>
+    <text class="cf-label" x="16" y="30">chalkctl</text>
+    <text class="cf-sub" x="16" y="46">the engine follows</text>
+    <text class="cf-sub" x="16" y="60">the descriptor</text>
+    <text class="cf-label cf-mono" x="16" y="96" data-label="run-cmd">no run</text>
+    <text class="cf-sub" x="16" y="120" data-label="run-wave">no waves yet</text>
+    <text class="cf-sub" x="16" y="136" data-label="run-phase"> </text>
+    <text class="cf-sub" x="16" y="152" data-label="run-step"> </text>
+  </g>
+
+  <g data-part="f-run">
+    <path class="cf-flow" d="M150,180 H174" marker-end="url(#upgrade-pair-arrow)"/>
+  </g>
+
+  <g data-part="peers">
+    <rect class="cf-box" x="176" y="8" width="578" height="56" rx="5"/>
+    <text class="cf-label" x="188" y="29">peers outside the cluster</text>
+    <text class="cf-sub" x="188" y="47" data-label="peers-pref">send traffic through r1 and r2</text>
+  </g>
+
+  <rect class="cf-machine" x="176" y="80" width="578" height="180" rx="6"/>
+  <text class="cf-title" x="188" y="99">cluster edge</text>
+
+  <g data-part="f-up1">
+    <path class="cf-flow" d="M323,66 V110" marker-start="url(#upgrade-pair-arrow)" marker-end="url(#upgrade-pair-arrow)"/>
+    <text class="cf-note" x="333" y="100" data-label="up1-note">routes and traffic</text>
+  </g>
+  <g data-part="f-up2">
+    <path class="cf-flow" d="M607,66 V110" marker-start="url(#upgrade-pair-arrow)" marker-end="url(#upgrade-pair-arrow)"/>
+    <text class="cf-note" x="617" y="100" data-label="up2-note">routes and traffic</text>
+  </g>
+
+  <g data-part="r1">
+    <rect class="cf-box" x="188" y="112" width="272" height="136" rx="5"/>
+    <text class="cf-label" x="200" y="132">r1</text>
+    <text class="cf-sub" x="200" y="150" data-label="r1-image">runs router-1</text>
+    <text class="cf-sub" x="200" y="166" data-label="r1-bgp">BGP: 2 sessions established</text>
+    <text class="cf-sub" x="200" y="182" data-label="r1-vrrp">virtual router 1: Master</text>
+    <text class="cf-label cf-mono" x="200" y="200" data-label="r1-marker">bgp-shutdown: absent</text>
+    <text class="cf-label cf-mono" x="200" y="216" data-label="r1-hold">vrrp-hold: absent</text>
+    <text class="cf-note cf-mono" x="200" y="238" data-label="r1-note">routes</text>
+  </g>
+  <g data-part="r2">
+    <rect class="cf-box" x="470" y="112" width="272" height="136" rx="5"/>
+    <text class="cf-label" x="482" y="132">r2</text>
+    <text class="cf-sub" x="482" y="150" data-label="r2-image">runs router-1</text>
+    <text class="cf-sub" x="482" y="166" data-label="r2-bgp">BGP: 2 sessions established</text>
+    <text class="cf-sub" x="482" y="182" data-label="r2-vrrp">virtual router 1: Backup</text>
+    <text class="cf-label cf-mono" x="482" y="200" data-label="r2-marker">bgp-shutdown: absent</text>
+    <text class="cf-label cf-mono" x="482" y="216" data-label="r2-hold">vrrp-hold: absent</text>
+    <text class="cf-note cf-mono" x="482" y="238" data-label="r2-note">routes</text>
+  </g>
+
+  <g data-part="f-lan1">
+    <path class="cf-flow" d="M323,306 V250" marker-end="url(#upgrade-pair-arrow)"/>
+    <text class="cf-note" x="333" y="288" data-label="lan1-note">traffic of the hosts</text>
+  </g>
+  <g data-part="f-lan2">
+    <path class="cf-flow" d="M607,306 V250" marker-end="url(#upgrade-pair-arrow)"/>
+    <text class="cf-note" x="617" y="288" data-label="lan2-note">no traffic</text>
+  </g>
+
+  <g data-part="lan">
+    <rect class="cf-box" x="176" y="308" width="578" height="56" rx="5"/>
+    <text class="cf-label" x="188" y="329">LAN on lan0</text>
+    <text class="cf-sub" x="188" y="347" data-label="lan-gw">the gateway 192.0.2.1 is on r1</text>
+  </g>
+</svg>

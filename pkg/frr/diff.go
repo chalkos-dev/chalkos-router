@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package frr
 
 import (
@@ -14,6 +16,8 @@ type Op struct {
 	exits []string
 }
 
+// --8<-- [start:plan]
+
 // A Plan turns FRR's running config into frr.conf. vtysh runs its parts in this order.
 type Plan struct {
 	// Remove deletes what frr.conf no longer has, in this order: commands in contexts, neighbours
@@ -26,6 +30,8 @@ type Plan struct {
 	// comes last, when nothing refers to them any more.
 	Drop []Op
 }
+
+// --8<-- [end:plan]
 
 // Empty reports whether FRR already runs frr.conf.
 func (p Plan) Empty() bool { return len(p.Remove)+len(p.Add)+len(p.Drop) == 0 }

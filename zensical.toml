@@ -34,13 +34,29 @@ nav = [
     { "Run routers in containers" = "operate/containers.md" },
   ] },
   { "How it works" = [
-    { "Overview" = "how-it-works/overview.md" },
-    { "Firewall" = "how-it-works/firewall.md" },
-    { "BGP" = "how-it-works/bgp.md" },
-    { "VRFs" = "how-it-works/vrfs.md" },
-    { "Policy routing" = "how-it-works/policy-routing.md" },
-    { "NAT64 and DNS64" = "how-it-works/nat64-and-dns.md" },
-    { "DHCP" = "how-it-works/dhcp.md" },
+    { "Overview" = "how-it-works/index.md" },
+    { "Course" = [
+      { "1. A router from documents" = "how-it-works/course/a-router-from-documents.md" },
+      { "2. The model and the renderers" = "how-it-works/course/the-model-and-the-renderers.md" },
+      { "3. The firewall" = "how-it-works/course/the-firewall.md" },
+      { "4. Routing with FRR" = "how-it-works/course/routing-with-frr.md" },
+      { "5. VRFs and policy routing" = "how-it-works/course/vrfs-and-policy-routing.md" },
+      { "6. Edge services" = "how-it-works/course/edge-services.md" },
+      { "7. Upgrades that hold routing" = "how-it-works/course/upgrades-that-hold-routing.md" },
+    ] },
+    { "Deep dives" = [
+      { "Routers in containers" = "how-it-works/course/routers-in-containers.md" },
+      { "Conntrack zones and marks in the kernel" = "how-it-works/course/conntrack-zones-and-marks-in-the-kernel.md" },
+    ] },
+    { "Mechanisms" = [
+      { "A router" = "how-it-works/overview.md" },
+      { "Firewall" = "how-it-works/firewall.md" },
+      { "BGP" = "how-it-works/bgp.md" },
+      { "VRFs" = "how-it-works/vrfs.md" },
+      { "Policy routing" = "how-it-works/policy-routing.md" },
+      { "NAT64 and DNS64" = "how-it-works/nat64-and-dns.md" },
+      { "DHCP" = "how-it-works/dhcp.md" },
+    ] },
   ] },
   { "Reference" = [
     { "Image options" = "reference/image-options.md" },
@@ -56,6 +72,9 @@ custom_dir = "chalkos-theme"
 
 # Zensical's default Markdown extensions. They must be listed because setting any extension replaces
 # the defaults.
+#
+# The snippets extension is added. The course's pages include their figures with it, and excerpts
+# of the code and of the simulations' trails. nix/docs/default.nix lists the files they may include.
 [project.markdown_extensions]
 abbr = {}
 admonition = {}
@@ -78,6 +97,9 @@ pymdownx.keys = {}
 pymdownx.magiclink = {}
 pymdownx.mark = {}
 pymdownx.smartsymbols = {}
+pymdownx.snippets.base_path = ["."]
+pymdownx.snippets.check_paths = true
+pymdownx.snippets.dedent_subsections = true
 pymdownx.superfences.custom_fences = [
   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
 ]

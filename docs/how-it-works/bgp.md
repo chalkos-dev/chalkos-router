@@ -10,6 +10,9 @@ The output `frr` renders FRR's whole config, an instance per VRF, from the node'
 `PrefixList`, `CommunityList`, `RoutingPolicy` and `VRF` documents. No document holds FRR commands
 of its own.
 
+[Routing with FRR](course/routing-with-frr.md), a chapter of the course, steps through a delivery
+that gives a router BGP, and through a failed uplink of a virtual router.
+
 ## The output frr renders FRR's whole config
 
 `chalkos-router render frr` writes `frr.conf` from the documents. The edge of
@@ -345,8 +348,9 @@ At boot, `frr.service` starts after `chalkos-config.service` has rendered the ou
 Without a rendered `frr.conf`, `chalkos-router-frr fill` writes the image's fallback config, which
 runs no BGP.
 
-`frr.service` starts only when chalkd has written its credentials, which it does once the node
-has config: the unit's condition is the directory `/run/chalkos/credentials/frr`. In maintenance mode, which loads no config, the node runs no FRR.
+`frr.service` starts only when chalkd has written its credentials, which it does once the node has
+config: the unit's condition is the directory `/run/chalkos/credentials/frr`. In maintenance mode,
+which loads no config, the node runs no FRR.
 
 ## systemd runs FRR's daemons
 
@@ -364,11 +368,11 @@ into it. A config that `vtysh` cannot load fails the unit. Each daemon loads its
 config at boot and again when it restarts, since a daemon starts without config.
 
 systemd restarts a daemon that fails, one second later. staticd, bfdd, bgpd, ospfd and ospf6d are
-clients of zebra and are bound to its unit, so a zebra that fails stops them too. As with FRR's watchfrr,
-`frr.service` starts them again once zebra runs, and each loads its config again. mgmtd holds the config of staticd and zebra and keeps running, and sends that config to
-each of them when it connects again. The logs of each daemon are in the journal of its own unit,
-such as `chalkctl logs <node> --unit=frr-bgpd.service`, and those of a reload in the journal of
-`frr.service`.
+clients of zebra and are bound to its unit, so a zebra that fails stops them too. As with FRR's
+watchfrr, `frr.service` starts them again once zebra runs, and each loads its config again. mgmtd
+holds the config of staticd and zebra and keeps running, and sends that config to each of them when
+it connects again. The logs of each daemon are in the journal of its own unit, such as `chalkctl
+logs <node> --unit=frr-bgpd.service`, and those of a reload in the journal of `frr.service`.
 
 networkd leaves zebra's routes and next hops alone. By default it removes the routes it did not
 configure itself each time it configures a link, so router images turn `ManageForeignRoutes=` and
@@ -413,8 +417,8 @@ selected, from `show bgp <family> unicast detail json`. A request with a prefix 
 kernel's routes of the prefix's family alone and asks for the paths within it, such as
 `show bgp ipv6 unicast 2001:db8::/32 longer-prefixes json detail`, so a router with a full table
 answers at once. The hook lists at most 10,000 routes per call and says when it cut the list.
-`chalkctl router routes --node <node>` runs it twice, for the kernel's routes and for BGP's paths,
-and prints each as a table.
+`chalkctl router routes --node <node>` runs it three times, for the kernel's routes, for BGP's
+paths and for OSPF's routes, and prints each as a table.
 
 The diagnostics `bgp-summary`, `bgp-neighbor`, `bgp-route` and `bfd-peers` run vtysh as a member
 of `frrvty` and need a reader.

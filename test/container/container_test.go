@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 // Package container runs the topology of the containerlab example, examples/containerlab, with
 // plain Docker. Two routers share the LAN's gateway over VRRP and run a NAT64 with TAYGA, and there
 // is an IPv6-only client. Each is an unprivileged container of the router image for the container
@@ -90,6 +92,7 @@ func TestContainerLab(t *testing.T) {
 		l.waitHealthy(n)
 	}
 
+	// --8<-- [start:proves]
 	// r1 has the gateway because of its higher priority. r2 is the backup, so its device stays held
 	// down.
 	l.waitVRRP("r1", "Master", 200)
@@ -107,6 +110,7 @@ func TestContainerLab(t *testing.T) {
 	docker(t, "stop", l.container("r1"))
 	l.waitVRRP("r2", "Master", 100)
 	testwait.Eventually(t, "the client pings through r2", func() bool { return l.pings(host) })
+	// --8<-- [end:proves]
 }
 
 // lab has the test's Docker resources, whose names all start with prefix, and the addresses of the
@@ -151,6 +155,7 @@ func (l *lab) create(node, tag string) {
 	t.Cleanup(func() { quiet("rm", "-f", copier) })
 	docker(t, "cp", state+"/.", copier+":/state")
 	docker(t, "rm", copier)
+	// --8<-- [start:create]
 	docker(t, "create", "--name", name, "--hostname", node, "--cgroupns=private", "--tty", "--read-only",
 		"--cap-add", "SYS_ADMIN", "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
 		// On hosts with AppArmor, such as CI's Ubuntu runners, Docker's profile denies the mounts
@@ -161,6 +166,7 @@ func (l *lab) create(node, tag string) {
 		"--network", "name="+l.prefix+"-mgmt",
 		"--network", "name="+l.prefix+"-lan,ip6="+lanAddresses[node]+",driver-opt=com.docker.network.endpoint.ifname=eth1",
 		"-p", "127.0.0.1::50000", tag)
+	// --8<-- [end:create]
 	t.Cleanup(func() { quiet("rm", "-f", name) })
 }
 

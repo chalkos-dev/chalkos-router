@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 672" role="img">
+  <title>What the router flavor puts on each extension point of chalkos</title>
+  <desc>The base of chalkos stands in the middle with its three parts: the engine in chalkctl and the chalkos controller, chalkd on the node, and the config pipeline inside chalkd. Fifteen extension points surround it, each with what chalkos-router puts there and the module that declares it. The engine reads three from the image's files: the orchestration descriptor from orchestration.nix, two operations from hooks.nix, and no materials. The pipeline calls five at each delivery: 24 kinds and their rules from the kinds.nix of each feature, eleven outputs and the base's networkd, and the effects and units of each feature's default.nix. chalkd runs five on the node: eight hooks from hooks.nix, no delivery check, nothing for boot health, thirteen diagnostics, and the hook status. Tests come from default.nix, the features' tests and the directory sim, and the flavor has no chalkctl plugin. Below stand the three programs these points name, chalkos-router, chalkos-router-frr and chalkos-router-hooks, and the upstream software they configure and read.</desc>
+  <defs>
+    <marker id="anatomy-ring-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-zone" x="10" y="10" width="740" height="98" rx="6"/>
+  <text class="cf-note" x="22" y="27">read by the engine from the image's files</text>
+  <rect class="cf-zone" x="10" y="120" width="236" height="360" rx="6"/>
+  <text class="cf-note" x="22" y="137">called by the pipeline, in this order</text>
+  <rect class="cf-zone" x="490" y="120" width="260" height="360" rx="6"/>
+  <text class="cf-note" x="502" y="137">run by chalkd on the node</text>
+  <rect class="cf-zone" x="10" y="564" width="740" height="98" rx="6"/>
+  <text class="cf-note" x="22" y="581">the flavor's programs, which the points name, and the software they configure</text>
+
+  <rect class="cf-machine" x="258" y="146" width="220" height="322" rx="8"/>
+  <text class="cf-title" x="272" y="173">The base</text>
+  <text class="cf-sub cf-middle" x="368" y="456">the same in every image of chalkos</text>
+
+  <g data-part="f-read">
+    <path class="cf-flow" d="M424,190 V110" marker-end="url(#anatomy-ring-arrow)"/>
+    <text class="cf-note" x="431" y="132">reads</text>
+  </g>
+  <g data-part="f-api">
+    <path class="cf-flow" d="M368,256 V272" marker-end="url(#anatomy-ring-arrow)"/>
+  </g>
+  <g data-part="f-run">
+    <path class="cf-flow" d="M368,338 V354" marker-end="url(#anatomy-ring-arrow)"/>
+  </g>
+  <g data-part="f-pipeline">
+    <path class="cf-flow" d="M270,387 H248" marker-end="url(#anatomy-ring-arrow)"/>
+  </g>
+  <g data-part="f-hooks">
+    <path class="cf-flow" d="M466,305 H488" marker-end="url(#anatomy-ring-arrow)"/>
+  </g>
+
+  <g data-part="engine">
+    <rect class="cf-box" x="270" y="190" width="196" height="66" rx="5"/>
+    <text class="cf-label" x="282" y="211">engine</text>
+    <text class="cf-sub" x="282" y="228">in chalkctl and the controller</text>
+    <text class="cf-sub" x="282" y="243">follows the descriptor</text>
+  </g>
+  <g data-part="chalkd">
+    <rect class="cf-box" x="270" y="272" width="196" height="66" rx="5"/>
+    <text class="cf-label" x="282" y="293">chalkd</text>
+    <text class="cf-sub" x="282" y="310">the node API and the hook service</text>
+    <text class="cf-sub" x="282" y="325">runs what the image names</text>
+  </g>
+  <g data-part="pipeline">
+    <rect class="cf-box" x="270" y="354" width="196" height="66" rx="5"/>
+    <text class="cf-label" x="282" y="375">config pipeline</text>
+    <text class="cf-sub" x="282" y="392">inside chalkd</text>
+    <text class="cf-sub" x="282" y="407">checks and applies a delivery</text>
+  </g>
+
+  <g data-part="descriptor">
+    <rect class="cf-box" x="22" y="36" width="232" height="60" rx="5"/>
+    <path class="cf-glyph" transform="translate(224,41)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="34" y="56">orchestration descriptor</text>
+    <text class="cf-sub" x="34" y="73">one router at a time, held by a peer</text>
+    <text class="cf-sub cf-mono" x="34" y="88">orchestration.nix</text>
+  </g>
+  <g data-part="operations">
+    <rect class="cf-box" x="264" y="36" width="232" height="60" rx="5"/>
+    <text class="cf-label" x="276" y="56">operations and rotations</text>
+    <text class="cf-sub" x="276" y="73">chalkctl router, and no rotation</text>
+    <text class="cf-sub cf-mono" x="276" y="88">hooks.nix</text>
+  </g>
+  <g data-part="materials" data-state="empty">
+    <rect class="cf-box" x="506" y="36" width="232" height="60" rx="5"/>
+    <path class="cf-glyph" transform="translate(708,41)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="518" y="56">materials</text>
+    <text class="cf-sub" x="518" y="73">none: a password or a key is</text>
+    <text class="cf-sub" x="518" y="88">a Secret document of the config</text>
+  </g>
+
+  <g data-part="kinds">
+    <rect class="cf-box" x="22" y="146" width="212" height="58" rx="5"/>
+    <path class="cf-glyph" transform="translate(204,151)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="34" y="166">kinds</text>
+    <text class="cf-sub" x="34" y="182">24 kinds of router.chalkos.dev</text>
+    <text class="cf-sub cf-mono" x="34" y="196">kinds.nix */kinds.nix</text>
+  </g>
+  <g data-part="rules">
+    <rect class="cf-box" x="22" y="212" width="212" height="58" rx="5"/>
+    <text class="cf-label" x="34" y="232">rules and facts</text>
+    <text class="cf-sub" x="34" y="248">rules of each kind, and no fact</text>
+    <text class="cf-sub cf-mono" x="34" y="262">types.nix */kinds.nix</text>
+  </g>
+  <g data-part="outputs">
+    <rect class="cf-box" x="22" y="278" width="212" height="58" rx="5"/>
+    <text class="cf-label" x="34" y="298">outputs</text>
+    <text class="cf-sub" x="34" y="314">eleven of its own, and networkd</text>
+    <text class="cf-sub cf-mono" x="34" y="328">*/default.nix</text>
+  </g>
+  <g data-part="effects">
+    <rect class="cf-box" x="22" y="344" width="212" height="58" rx="5"/>
+    <text class="cf-label" x="34" y="364">effects</text>
+    <text class="cf-sub" x="34" y="380">the firewall first, then the rest</text>
+    <text class="cf-sub cf-mono" x="34" y="394">*/default.nix</text>
+  </g>
+  <g data-part="units">
+    <rect class="cf-box" x="22" y="410" width="212" height="58" rx="5"/>
+    <text class="cf-label" x="34" y="430">units</text>
+    <text class="cf-sub" x="34" y="446">the firewall, FRR, the services</text>
+    <text class="cf-sub cf-mono" x="34" y="460">*/default.nix ../frr</text>
+  </g>
+
+  <g data-part="hooks">
+    <rect class="cf-box" x="502" y="146" width="236" height="58" rx="5"/>
+    <text class="cf-label" x="514" y="166">hooks</text>
+    <text class="cf-sub" x="514" y="182">eight hooks, served by one program</text>
+    <text class="cf-sub cf-mono" x="514" y="196">hooks.nix</text>
+  </g>
+  <g data-part="delivery-check" data-state="empty">
+    <rect class="cf-box" x="502" y="212" width="236" height="58" rx="5"/>
+    <text class="cf-label" x="514" y="232">delivery check</text>
+    <text class="cf-sub" x="514" y="248">none: the rules and the renderers</text>
+    <text class="cf-sub" x="514" y="262">refuse what a router cannot run</text>
+  </g>
+  <g data-part="health" data-state="empty">
+    <rect class="cf-box" x="502" y="278" width="236" height="58" rx="5"/>
+    <text class="cf-label" x="514" y="298">boot health</text>
+    <text class="cf-sub" x="514" y="314">none: a session that stays down</text>
+    <text class="cf-sub" x="514" y="328">rolls no router back</text>
+  </g>
+  <g data-part="diagnostics">
+    <rect class="cf-box" x="502" y="344" width="236" height="58" rx="5"/>
+    <text class="cf-label" x="514" y="364">diagnostics</text>
+    <text class="cf-sub" x="514" y="380">thirteen, one for most features</text>
+    <text class="cf-sub cf-mono" x="514" y="394">diagnostics.nix */default.nix</text>
+  </g>
+  <g data-part="status">
+    <rect class="cf-box" x="502" y="410" width="236" height="58" rx="5"/>
+    <text class="cf-label" x="514" y="430">status</text>
+    <text class="cf-sub" x="514" y="446">the hook status, and no certificate</text>
+    <text class="cf-sub cf-mono" x="514" y="460">hooks.nix</text>
+  </g>
+
+  <g data-part="tests">
+    <rect class="cf-box" x="10" y="492" width="365" height="60" rx="5"/>
+    <path class="cf-glyph" transform="translate(345,497)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="22" y="512">tests</text>
+    <text class="cf-sub" x="22" y="529">the examples, the refusals and simulated holds</text>
+    <text class="cf-sub cf-mono" x="22" y="544">default.nix tests/ */tests/ ../../sim/</text>
+  </g>
+  <g data-part="plugin" data-state="empty">
+    <rect class="cf-box" x="385" y="492" width="365" height="60" rx="5"/>
+    <text class="cf-label" x="397" y="512">chalkctl plugin</text>
+    <text class="cf-sub" x="397" y="529">none: the stock chalkctl drives the flavor</text>
+    <text class="cf-sub" x="397" y="544">from the descriptor in the image</text>
+  </g>
+
+  <g data-part="prog-router">
+    <rect class="cf-box" x="22" y="590" width="172" height="60" rx="5"/>
+    <text class="cf-label cf-mono" x="34" y="610">chalkos-router</text>
+    <text class="cf-sub" x="34" y="627">renders and checks, and</text>
+    <text class="cf-sub" x="34" y="642">runs in the units</text>
+  </g>
+  <g data-part="prog-frr">
+    <rect class="cf-box" x="202" y="590" width="172" height="60" rx="5"/>
+    <text class="cf-label cf-mono" x="214" y="610">chalkos-router-frr</text>
+    <text class="cf-sub" x="214" y="627">fills and reloads the</text>
+    <text class="cf-sub" x="214" y="642">config of frr.service</text>
+  </g>
+  <g data-part="prog-hooks">
+    <rect class="cf-box" x="382" y="590" width="172" height="60" rx="5"/>
+    <text class="cf-label cf-mono" x="394" y="610">chalkos-router-hooks</text>
+    <text class="cf-sub" x="394" y="627">answers each hook from</text>
+    <text class="cf-sub" x="394" y="642">FRR and the kernel</text>
+  </g>
+  <g data-part="daemons">
+    <rect class="cf-box" x="562" y="590" width="176" height="60" rx="5"/>
+    <text class="cf-label" x="574" y="610">upstream software</text>
+    <text class="cf-sub" x="574" y="627">nftables, networkd, FRR,</text>
+    <text class="cf-sub" x="574" y="642">Kea, Unbound, Jool, chrony</text>
+  </g>
+</svg>

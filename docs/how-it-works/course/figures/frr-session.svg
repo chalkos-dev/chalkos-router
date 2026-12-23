@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 534" role="img">
+  <title>The edge r1, its FRR and its BGP session with the leaf r2</title>
+  <desc>Two machines. On the left is r1, the edge of a fabric in AS 64512. Its documents BGP, BGPPeer and Network render the output frr, whose frr.conf vtysh checks. The firewall of r1 accepts the ports of BGP and BFD on the links eth1 and eth2. chalkos-router-frr fill writes the config the daemons load, with the password of the Secret bgp, and chalkos-router-frr reload applies the difference to the running FRR. Eight daemons run: bfdd, zebra, bgpd and five more. bgpd runs the session on eth1 with r2, a leaf, on the right. r2 lists the routes it gets from r1, and r1 puts the network of r2 into the main table of its kernel. The status hook asks vtysh for the sessions.</desc>
+  <defs>
+    <marker id="frr-session-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="508" height="514" rx="8"/>
+  <text class="cf-title" x="22" y="35">r1</text>
+  <text class="cf-sub" x="50" y="35">the edge of a fabric, in AS 64512</text>
+  <rect class="cf-machine" x="566" y="10" width="184" height="514" rx="8"/>
+  <text class="cf-title" x="578" y="35">r2</text>
+  <text class="cf-sub" x="606" y="35">a leaf, in another AS</text>
+
+  <g data-part="f-render">
+    <path class="cf-flow" d="M172,120 V134" marker-end="url(#frr-session-arrow)"/>
+  </g>
+  <g data-part="f-fill">
+    <path class="cf-flow" d="M140,200 V214" marker-end="url(#frr-session-arrow)"/>
+  </g>
+  <g data-part="f-apply">
+    <path class="cf-flow" d="M313,280 V294" marker-end="url(#frr-session-arrow)"/>
+  </g>
+  <g data-part="f-install">
+    <path class="cf-flow" d="M172,360 V374" marker-end="url(#frr-session-arrow)"/>
+  </g>
+  <g data-part="s-eth1" data-state="absent">
+    <path class="cf-flow" d="M509,411 H573" marker-start="url(#frr-session-arrow)" marker-end="url(#frr-session-arrow)"/>
+  </g>
+
+  <g data-part="docs">
+    <rect class="cf-box" x="22" y="48" width="300" height="70" rx="5"/>
+    <text class="cf-label" x="32" y="65">documents of r1</text>
+    <text class="cf-sub" x="32" y="81">BGP bgp: asn 64512, routerID 192.0.2.1</text>
+    <text class="cf-sub" x="32" y="95">BGPPeer fabric: interfaces eth1 and eth2</text>
+    <text class="cf-sub" x="32" y="109">Network 20-fabric: matches eth1 and eth2</text>
+  </g>
+  <g data-part="secret">
+    <rect class="cf-box" x="330" y="48" width="176" height="70" rx="5"/>
+    <text class="cf-label" x="340" y="65">Secret bgp</text>
+    <text class="cf-sub" x="340" y="81">key fabric: the TCP MD5</text>
+    <text class="cf-sub" x="340" y="95">password of the sessions</text>
+  </g>
+
+  <g data-part="output">
+    <rect class="cf-box" x="22" y="136" width="300" height="62" rx="5"/>
+    <text class="cf-label" x="32" y="153">output frr</text>
+    <text class="cf-sub" x="32" y="169" data-label="conf-what">frr.conf: its head and end, no BGP</text>
+    <text class="cf-sub" x="32" y="183" data-label="conf-check">stored with an earlier delivery</text>
+  </g>
+  <g data-part="firewall">
+    <rect class="cf-box" x="330" y="136" width="176" height="62" rx="5"/>
+    <text class="cf-label" x="340" y="153">router-firewall</text>
+    <text class="cf-sub" x="340" y="169" data-label="fw-ports">the table inet router</text>
+    <text class="cf-sub" x="340" y="183" data-label="fw-links">has no rule for BGP or BFD</text>
+  </g>
+
+  <g data-part="fill">
+    <rect class="cf-box" x="22" y="216" width="238" height="62" rx="5"/>
+    <text class="cf-label" x="32" y="233">chalkos-router-frr fill</text>
+    <text class="cf-sub" x="32" y="249">writes /run/frr/frr.conf, mode 0600</text>
+    <text class="cf-sub" x="32" y="263" data-label="fill-note">finds no password line to fill in</text>
+  </g>
+  <g data-part="reload">
+    <rect class="cf-box" x="268" y="216" width="238" height="62" rx="5"/>
+    <text class="cf-label" x="278" y="233">chalkos-router-frr reload</text>
+    <text class="cf-sub" x="278" y="249">applies the difference with vtysh -f</text>
+    <text class="cf-sub" x="278" y="263" data-label="reload-note">FRR runs frr.conf already</text>
+  </g>
+
+  <g data-part="bfdd">
+    <rect class="cf-box" x="22" y="296" width="90" height="62" rx="5"/>
+    <text class="cf-label" x="32" y="313">bfdd</text>
+    <text class="cf-sub" x="32" y="329">checks links</text>
+    <text class="cf-sub" x="32" y="343">with BFD</text>
+  </g>
+  <g data-part="zebra">
+    <rect class="cf-box" x="124" y="296" width="96" height="62" rx="5"/>
+    <text class="cf-label" x="134" y="313">zebra</text>
+    <text class="cf-sub" x="134" y="329">gives routes</text>
+    <text class="cf-sub" x="134" y="343">to the kernel</text>
+  </g>
+  <g data-part="bgpd">
+    <rect class="cf-box" x="232" y="296" width="126" height="62" rx="5"/>
+    <text class="cf-label" x="242" y="313">bgpd</text>
+    <text class="cf-sub" x="242" y="329" data-label="bgpd-inst">no BGP instance</text>
+    <text class="cf-sub" x="242" y="343" data-label="bgpd-nbr">no neighbour</text>
+  </g>
+  <g data-part="others">
+    <rect class="cf-box" x="370" y="296" width="136" height="62" rx="5"/>
+    <text class="cf-label" x="380" y="313">five more daemons</text>
+    <text class="cf-sub" x="380" y="329">mgmtd, staticd,</text>
+    <text class="cf-sub" x="380" y="343">ospfd, ospf6d, vrrpd</text>
+  </g>
+
+  <g data-part="kernel">
+    <rect class="cf-box" x="22" y="376" width="300" height="70" rx="5"/>
+    <text class="cf-label" x="32" y="393">main table of the kernel</text>
+    <text class="cf-sub" x="32" y="409" data-label="k-route">no route from BGP</text>
+    <text class="cf-sub" x="32" y="423" data-label="k-via">its routes come from networkd alone</text>
+  </g>
+  <g data-part="eth1">
+    <rect class="cf-box" x="330" y="376" width="176" height="70" rx="5"/>
+    <text class="cf-label" x="340" y="393">eth1</text>
+    <text class="cf-sub" x="340" y="409" data-label="s-state">no BGP session</text>
+    <text class="cf-sub" x="340" y="423" data-label="s-bfd">no BFD session</text>
+  </g>
+
+  <g data-part="hook">
+    <rect class="cf-box" x="22" y="464" width="484" height="48" rx="5"/>
+    <text class="cf-label" x="32" y="481">chalkos-router-hooks status</text>
+    <text class="cf-sub" x="32" y="497" data-label="hook-note">asks vtysh for show bgp vrf all neighbors json</text>
+  </g>
+
+  <g data-part="r2-bgpd">
+    <rect class="cf-box" x="576" y="48" width="164" height="70" rx="5"/>
+    <text class="cf-label" x="586" y="65">bgpd</text>
+    <text class="cf-sub" x="586" y="81">peers on its link to r1,</text>
+    <text class="cf-sub" x="586" y="95">with the same password</text>
+  </g>
+  <g data-part="r2-net">
+    <rect class="cf-box" x="576" y="136" width="164" height="62" rx="5"/>
+    <text class="cf-label" x="586" y="153">its own network</text>
+    <text class="cf-sub cf-mono" x="586" y="171">2001:db8:2::/48</text>
+  </g>
+  <g data-part="r2-routes">
+    <rect class="cf-box" x="576" y="216" width="164" height="142" rx="5"/>
+    <text class="cf-label" x="586" y="233">routes from r1</text>
+    <text class="cf-sub" x="586" y="249" data-label="r2-count">none yet</text>
+  </g>
+  <g data-part="r2-default" data-state="absent">
+    <rect class="cf-box" x="584" y="258" width="148" height="26" rx="4"/>
+    <text class="cf-sub cf-mono" x="592" y="275">::/0</text>
+  </g>
+  <g data-part="r2-lo" data-state="absent">
+    <rect class="cf-box" x="584" y="290" width="148" height="26" rx="4"/>
+    <text class="cf-sub cf-mono" x="592" y="307">2001:db8:ffff::1/128</text>
+  </g>
+  <g data-part="r2-nat" data-state="absent">
+    <rect class="cf-box" x="584" y="322" width="148" height="26" rx="4"/>
+    <text class="cf-sub cf-mono" x="592" y="339">64:ff9b::/96</text>
+  </g>
+  <g data-part="r2-link">
+    <rect class="cf-box" x="576" y="376" width="164" height="70" rx="5"/>
+    <text class="cf-label" x="586" y="393">link to r1</text>
+    <text class="cf-sub" x="586" y="409">IPv6 link-local</text>
+    <text class="cf-sub" x="586" y="423">addresses alone</text>
+  </g>
+</svg>

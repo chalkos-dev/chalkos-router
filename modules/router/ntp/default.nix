@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The router's time server. Every chalkos node already runs chronyd, and here it also answers the
 # clients of the TimeServer. The output chrony-server renders the allowed ranges, a rate limit and
 # the local reference into a config fragment. chronyd only reads it when it starts, so a change
@@ -20,6 +22,7 @@ let
   dir = config.chalkos.outputs.chrony-server.dir;
 in
 {
+  # --8<-- [start:option]
   options.chalkos.router.ntp.enable = lib.mkOption {
     type = lib.types.bool;
     default = true;
@@ -28,6 +31,7 @@ in
 
   config = lib.mkIf cfg.enable {
     chalkos.kinds = kinds;
+    # --8<-- [end:option]
 
     services.chrony.extraConfig = ''
       confdir ${dir}
@@ -37,6 +41,7 @@ in
       opencommands activity manual rtcdata smoothing sourcename sources sourcestats tracking clients serverstats
     '';
 
+    # --8<-- [start:points]
     chalkos.outputs.chrony-server = {
       # The VRFs and Networks show whether a listen address is in the default VRF.
       inputs = lib.attrNames kinds ++ [
@@ -63,6 +68,7 @@ in
       restart = [ "chronyd.service" ];
       after = [ "router-nftables" ];
     };
+    # --8<-- [end:points]
 
     # The clients that chrony answered recently, and how many requests it served and dropped.
     chalkos.diagnostics.ntp-clients = {

@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" role="img">
+  <title>An IPv6-only client reaches an IPv4 host through the router</title>
+  <desc>On the left, a client that has only an IPv6 address and a host that has only an IPv4 address. In the middle, the router r1 with Unbound, its main routing table, its firewall and the link n64-edge. On the right, inside the router, the network namespace nat64-edge with the other end of the link and the Jool instance edge. The client asks Unbound for a name and gets an address in the NAT64 prefix. Its packet to that address is routed into the link, translated by Jool to IPv4, and leaves the router to the host. The reply takes the same way back. A panel at the top shows what the packet is, where it comes from and where it goes at each step.</desc>
+  <defs>
+    <marker id="edge-nat64-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <g data-part="packet">
+    <rect class="cf-box" x="10" y="10" width="740" height="60" rx="5"/>
+    <text class="cf-label" x="24" y="33">The packet</text>
+    <text class="cf-sub cf-mono" x="24" y="55" data-label="pkt-what">none yet</text>
+    <text class="cf-sub" x="250" y="33">from</text>
+    <text class="cf-sub cf-mono" x="250" y="55" data-label="pkt-from">none</text>
+    <text class="cf-sub" x="500" y="33">to</text>
+    <text class="cf-sub cf-mono" x="500" y="55" data-label="pkt-to">none</text>
+  </g>
+
+  <rect class="cf-machine" x="210" y="84" width="540" height="346" rx="8"/>
+  <text class="cf-title" x="224" y="109">router r1</text>
+  <rect class="cf-zone" x="504" y="122" width="234" height="296" rx="6"/>
+  <text class="cf-label" x="516" y="143">namespace nat64-edge</text>
+  <text class="cf-note" x="214" y="188">eth1</text>
+  <text class="cf-note" x="214" y="326">eth0</text>
+
+  <g data-part="f-dns">
+    <path class="cf-flow" d="M60,170 V146 H222" marker-start="url(#edge-nat64-arrow)" marker-end="url(#edge-nat64-arrow)"/>
+    <text class="cf-note" x="70" y="140">DNS, port 53</text>
+  </g>
+  <g data-part="f-c-in">
+    <path class="cf-flow" d="M182,208 H222" marker-end="url(#edge-nat64-arrow)"/>
+  </g>
+  <g data-part="f-c-out">
+    <path class="cf-flow" d="M222,228 H182" marker-end="url(#edge-nat64-arrow)"/>
+  </g>
+  <g data-part="f-h-out">
+    <path class="cf-flow" d="M222,270 H196 V312 H182" marker-end="url(#edge-nat64-arrow)"/>
+  </g>
+  <g data-part="f-h-in">
+    <path class="cf-flow" d="M182,334 H204 V290 H222" marker-end="url(#edge-nat64-arrow)"/>
+  </g>
+  <g data-part="f-veth-in">
+    <path class="cf-flow" d="M486,370 H514" marker-end="url(#edge-nat64-arrow)"/>
+  </g>
+  <g data-part="f-veth-out">
+    <path class="cf-flow" d="M514,392 H486" marker-end="url(#edge-nat64-arrow)"/>
+  </g>
+  <g data-part="f-jool">
+    <path class="cf-flow" d="M621,350 V262" marker-start="url(#edge-nat64-arrow)" marker-end="url(#edge-nat64-arrow)"/>
+  </g>
+
+  <g data-part="client">
+    <rect class="cf-box" x="10" y="172" width="170" height="64" rx="4"/>
+    <text class="cf-label" x="22" y="192">client</text>
+    <text class="cf-sub cf-mono" x="22" y="210">2001:db8:1::2</text>
+    <text class="cf-sub" x="22" y="226">has no IPv4 address</text>
+  </g>
+  <g data-part="host">
+    <rect class="cf-box" x="10" y="292" width="170" height="64" rx="4"/>
+    <text class="cf-label" x="22" y="312">IPv4 host</text>
+    <text class="cf-sub cf-mono" x="22" y="330">198.51.100.2</text>
+    <text class="cf-sub" x="22" y="346">has no IPv6 address</text>
+  </g>
+
+  <g data-part="unbound">
+    <rect class="cf-box" x="224" y="122" width="260" height="48" rx="4"/>
+    <text class="cf-label" x="236" y="142">Unbound</text>
+    <text class="cf-sub" x="236" y="160" data-label="dns-note">listens on 2001:db8:ffff::1</text>
+  </g>
+  <g data-part="table">
+    <rect class="cf-box" x="224" y="194" width="260" height="48" rx="4"/>
+    <text class="cf-label" x="236" y="214">the main table</text>
+    <text class="cf-sub" x="236" y="232" data-label="rt-note">holds two routes of protocol 64</text>
+  </g>
+  <g data-part="fw">
+    <rect class="cf-box" x="224" y="254" width="260" height="48" rx="4"/>
+    <path class="cf-glyph" transform="translate(454,257)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="236" y="274">table inet router</text>
+    <text class="cf-sub" x="236" y="292" data-label="fw-note">the firewall</text>
+  </g>
+  <g data-part="link">
+    <rect class="cf-box" x="224" y="352" width="260" height="56" rx="4"/>
+    <text class="cf-label" x="236" y="374">n64-edge</text>
+    <text class="cf-sub" x="236" y="392">169.254.96.241 and fe80::1</text>
+  </g>
+
+  <g data-part="jool">
+    <rect class="cf-box" x="516" y="156" width="210" height="104" rx="4"/>
+    <text class="cf-label" x="528" y="176">Jool, instance edge</text>
+    <text class="cf-sub" x="528" y="196">pool6 64:ff9b::/96</text>
+    <text class="cf-sub" x="528" y="214">pool4 192.0.2.252/30</text>
+    <text class="cf-sub" x="528" y="232">ports 61001 to 65535</text>
+    <text class="cf-sub" x="528" y="250" data-label="jool-note">holds no session</text>
+  </g>
+  <g data-part="inner">
+    <rect class="cf-box" x="516" y="352" width="210" height="56" rx="4"/>
+    <text class="cf-label" x="528" y="374">nat64</text>
+    <text class="cf-sub" x="528" y="392">169.254.96.242 and fe80::2</text>
+  </g>
+</svg>

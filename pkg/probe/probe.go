@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 // Package probe probes the next hops of the NextHop documents that have a probe. chalkos-router
 // probe watch sends echo requests to each next hop's addresses every second. While none of them
 // answers, new connections for which the firewall chose the next hop's table use the main table.
@@ -66,6 +68,8 @@ type Kernel interface {
 	Reset() error
 }
 
+// --8<-- [start:health]
+
 // health is a next hop's state. down is set while its table is diverted. It also counts the
 // consecutive rounds that disagreed with the state.
 type health struct {
@@ -87,6 +91,8 @@ func (h *health) round(answered bool) bool {
 	h.down, h.streak = !h.down, 0
 	return true
 }
+
+// --8<-- [end:health]
 
 // Watch removes all diversions and probes the hops until ctx ends. Every hop counts as up at the
 // start. Watch diverts a hop's table after Rounds consecutive rounds without an answer from any of

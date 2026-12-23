@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 612" role="img">
+  <title>A router as a virtual machine beside a router as a container, layer by layer</title>
+  <desc>Two columns show the same seven layers. On the left a virtual machine of the image router-kvm holds all seven: the programs of the flavor, the NAT64 translator Jool, systemd with chalkd and udev, the kernel settings, the kernel of the image, the disk of the node and the boot chain. On the right a container of the image router-container holds four: the same programs, the NAT64 translator TAYGA, systemd with chalkd and router-links in place of udev, and the kernel settings of its network namespace. A dotted frame below the container is the host, which gives the other three: its kernel with the modules it loaded, the volumes for STATE and VAR, and the container runtime that starts the container in place of a boot chain.</desc>
+
+  <rect class="cf-machine" x="10" y="10" width="360" height="592" rx="8"/>
+  <text class="cf-title" x="22" y="35">A virtual machine</text>
+  <text class="cf-sub cf-mono" x="358" y="34" text-anchor="end">router-kvm</text>
+  <text class="cf-note" x="22" y="364">The image brings every layer down to the firmware.</text>
+
+  <rect class="cf-machine" x="390" y="10" width="360" height="328" rx="8"/>
+  <text class="cf-title" x="402" y="35">A container</text>
+  <text class="cf-sub cf-mono" x="738" y="34" text-anchor="end">router-container</text>
+
+  <rect class="cf-zone" x="390" y="348" width="360" height="254" rx="8"/>
+  <text class="cf-label" x="402" y="370">The host</text>
+  <text class="cf-note" x="738" y="370" text-anchor="end">shared by every container on it</text>
+
+  <g data-part="vm-user">
+    <rect class="cf-box" x="22" y="48" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="34" y="69">The programs of the flavor</text>
+    <text class="cf-sub" x="34" y="87">renderers and hooks, nft, FRR, Kea, Unbound,</text>
+    <text class="cf-sub" x="34" y="102">dnsmasq, chrony, conntrackd</text>
+  </g>
+  <g data-part="vm-nat64">
+    <rect class="cf-box" x="22" y="120" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="34" y="141">NAT64: Jool</text>
+    <text class="cf-sub" x="34" y="159">a kernel module, loaded at boot</text>
+    <text class="cf-sub" x="34" y="174">the output jool, the diagnostic nat64-sessions</text>
+  </g>
+  <g data-part="vm-init">
+    <rect class="cf-box" x="22" y="192" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="34" y="213">systemd, chalkd and udev</text>
+    <text class="cf-sub" x="34" y="231">udev prepares each new network device</text>
+    <text class="cf-sub" x="34" y="246">before networkd brings it up</text>
+  </g>
+  <g data-part="vm-sysctl">
+    <rect class="cf-box" x="22" y="264" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="34" y="285">Kernel settings</text>
+    <text class="cf-sub" x="34" y="303">every key of sysctl.d, for the whole kernel</text>
+    <text class="cf-sub" x="34" y="318">conntrackMax sets the size of the connection table</text>
+  </g>
+  <g data-part="vm-kernel">
+    <rect class="cf-box" x="22" y="384" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="34" y="405">The kernel of the image</text>
+    <text class="cf-sub" x="34" y="423">its modules come in the image, and the image</text>
+    <text class="cf-sub" x="34" y="438">loads nf_tables, nf_conntrack and jool at boot</text>
+  </g>
+  <g data-part="vm-disk">
+    <rect class="cf-box" x="22" y="456" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="34" y="477">The disk of the node</text>
+    <text class="cf-sub" x="34" y="495">a read-only store under dm-verity,</text>
+    <text class="cf-sub" x="34" y="510">STATE and VAR as partitions</text>
+  </g>
+  <g data-part="vm-boot">
+    <rect class="cf-box" x="22" y="528" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="34" y="549">The boot chain</text>
+    <text class="cf-sub" x="34" y="567">firmware, systemd-boot, a signed UKI, the initrd</text>
+    <text class="cf-sub" x="34" y="582">install, upgrade and reboot go through it</text>
+  </g>
+
+  <g data-part="ct-user">
+    <rect class="cf-box" x="402" y="48" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="414" y="69">The programs of the flavor</text>
+    <text class="cf-sub" x="414" y="87">the same programs, kinds, outputs, effects,</text>
+    <text class="cf-sub" x="414" y="102">units and hooks</text>
+  </g>
+  <g data-part="ct-nat64">
+    <rect class="cf-box" x="402" y="120" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="414" y="141">NAT64: TAYGA</text>
+    <text class="cf-sub" x="414" y="159">a program over a TUN device, one unit each</text>
+    <text class="cf-sub" x="414" y="174">the output tayga, no diagnostic of sessions</text>
+  </g>
+  <g data-part="ct-init">
+    <rect class="cf-box" x="402" y="192" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="414" y="213">systemd, chalkd and router-links</text>
+    <text class="cf-sub" x="414" y="231">no udev: router-links prepares each new</text>
+    <text class="cf-sub" x="414" y="246">network device in its place</text>
+  </g>
+  <g data-part="ct-sysctl">
+    <rect class="cf-box" x="402" y="264" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="414" y="285">Kernel settings</text>
+    <text class="cf-sub" x="414" y="303">the net.* keys of its network namespace alone</text>
+    <text class="cf-sub" x="414" y="318">conntrackMax is refused</text>
+  </g>
+  <g data-part="host-kernel">
+    <rect class="cf-box" x="402" y="384" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="414" y="405">The kernel of the host</text>
+    <text class="cf-sub" x="414" y="423">the host loads what the features use:</text>
+    <text class="cf-sub" x="414" y="438">nf_tables, nf_nat, macvlan, tun, vrf, wireguard</text>
+  </g>
+  <g data-part="host-storage">
+    <rect class="cf-box" x="402" y="456" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="414" y="477">Volumes</text>
+    <text class="cf-sub" x="414" y="495">the image as a read-only root, a directory at</text>
+    <text class="cf-sub" x="414" y="510">/state for STATE and a volume at /var for VAR</text>
+  </g>
+  <g data-part="host-runtime">
+    <rect class="cf-box" x="402" y="528" width="336" height="62" rx="5"/>
+    <text class="cf-label" x="414" y="549">The container runtime</text>
+    <text class="cf-sub" x="414" y="567">Docker or containerlab starts the container, with</text>
+    <text class="cf-sub" x="414" y="582">two capabilities and the device /dev/net/tun</text>
+  </g>
+</svg>

@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 518" role="img">
+  <title>The chains of the table inet router on a LAN router</title>
+  <desc>A panel shows one packet: the interface it arrives on, what it is, its state in conntrack and its verdict. Below it is the table inet router. On the left, a packet first meets the chain prerouting, which is the reverse-path filter, then the chain dstnat, and then the kernel routes it. A packet to the router goes to the chain input, whose rules come in four groups: the protected rules, the node API, the openings of the services and the jumps to the policies to local. Two policy chains hang off the jumps, policy-lan-local and policy-wan-local, and what the chain accepts reaches the router itself. A packet for another interface goes to the chain forward, whose rules come in three groups: the protected rules, translated connections and the jumps to the policies between zones. The chain policy-lan-wan hangs off the jumps. What the chain forward accepts passes the chain srcnat as it leaves.</desc>
+  <defs>
+    <marker id="fw-table-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <g data-part="packet">
+    <rect class="cf-box" x="10" y="10" width="740" height="92" rx="5"/>
+    <text class="cf-label" x="24" y="32">The packet</text>
+    <text class="cf-sub" x="24" y="54">arrives on</text>
+    <text class="cf-sub cf-mono" x="96" y="54" data-label="pkt-in">lan0</text>
+    <text class="cf-sub" x="300" y="54">conntrack</text>
+    <text class="cf-sub cf-mono" x="366" y="54" data-label="pkt-ct">new</text>
+    <text class="cf-sub" x="24" y="72">is</text>
+    <text class="cf-sub cf-mono" x="96" y="72" data-label="pkt-what">TCP from 192.0.2.10 to 192.0.2.1 port 50000</text>
+    <text class="cf-sub" x="24" y="90">verdict</text>
+    <text class="cf-sub cf-mono" x="96" y="90" data-label="pkt-verdict">none yet</text>
+  </g>
+
+  <rect class="cf-machine" x="10" y="114" width="740" height="394" rx="8"/>
+  <text class="cf-title" x="22" y="139">table inet router</text>
+
+  <g data-part="f-pre">
+    <path class="cf-flow" d="M112,228 V245" marker-end="url(#fw-table-arrow)"/>
+  </g>
+  <g data-part="f-route">
+    <path class="cf-flow" d="M112,304 V335" marker-end="url(#fw-table-arrow)"/>
+  </g>
+  <g data-part="f-in">
+    <path class="cf-flow" d="M202,352 L223,324" marker-end="url(#fw-table-arrow)"/>
+  </g>
+  <g data-part="f-fw">
+    <path class="cf-flow" d="M202,378 L223,406" marker-end="url(#fw-table-arrow)"/>
+  </g>
+  <g data-part="f-local">
+    <path class="cf-flow" d="M500,195 H529" marker-end="url(#fw-table-arrow)"/>
+  </g>
+  <g data-part="f-j-lan-local">
+    <path class="cf-flow" d="M492,309 H514 V255 H529" marker-end="url(#fw-table-arrow)"/>
+  </g>
+  <g data-part="f-j-wan-local">
+    <path class="cf-flow" d="M492,309 H529" marker-end="url(#fw-table-arrow)"/>
+  </g>
+  <g data-part="f-post">
+    <path class="cf-flow" d="M500,393 H529" marker-end="url(#fw-table-arrow)"/>
+  </g>
+  <g data-part="f-j-lan-wan">
+    <path class="cf-flow" d="M492,469 H529" marker-end="url(#fw-table-arrow)"/>
+  </g>
+  <g data-part="f-p-post">
+    <path class="cf-flow" d="M634,445 V423" marker-end="url(#fw-table-arrow)"/>
+  </g>
+
+  <g data-part="rpf">
+    <rect class="cf-box" x="22" y="170" width="180" height="58" rx="4"/>
+    <text class="cf-label" x="34" y="188">chain prerouting</text>
+    <text class="cf-sub" x="34" y="204">the reverse-path filter, strict</text>
+    <text class="cf-sub" x="34" y="218">priority mangle + 10</text>
+  </g>
+  <g data-part="dstnat">
+    <rect class="cf-box" x="22" y="246" width="180" height="58" rx="4"/>
+    <text class="cf-label" x="34" y="264">chain dstnat</text>
+    <text class="cf-sub" x="34" y="280">TCP 8081 on wan0 becomes</text>
+    <text class="cf-sub cf-mono" x="34" y="294">192.0.2.2:80</text>
+  </g>
+  <g data-part="route">
+    <rect class="cf-box" x="22" y="336" width="180" height="58" rx="4"/>
+    <text class="cf-label" x="34" y="354">the kernel routes</text>
+    <text class="cf-sub" x="34" y="370">to an address of the router,</text>
+    <text class="cf-sub" x="34" y="384">or on to another interface</text>
+  </g>
+
+  <g data-part="input">
+    <rect class="cf-zone" x="224" y="148" width="276" height="186" rx="6"/>
+    <text class="cf-label" x="234" y="165">chain input, policy drop</text>
+  </g>
+  <g data-part="in-protected">
+    <rect class="cf-box" x="232" y="172" width="260" height="34" rx="4"/>
+    <text class="cf-label" x="242" y="186">protected rules</text>
+    <text class="cf-sub" x="242" y="200">lo, established, ICMP, DHCPv6 replies</text>
+  </g>
+  <g data-part="in-api">
+    <rect class="cf-box" x="232" y="212" width="260" height="34" rx="4"/>
+    <text class="cf-label" x="242" y="226">the node API</text>
+    <text class="cf-sub cf-mono" x="242" y="240">iifname { "lan0" } tcp dport 50000</text>
+  </g>
+  <g data-part="in-open">
+    <rect class="cf-box" x="232" y="252" width="260" height="34" rx="4"/>
+    <text class="cf-label" x="242" y="266">openings of the services</text>
+    <text class="cf-sub" x="242" y="280">the Resolver: port 53 from the LAN</text>
+  </g>
+  <g data-part="in-jump">
+    <rect class="cf-box" x="232" y="292" width="260" height="34" rx="4"/>
+    <text class="cf-label" x="242" y="306">jumps to the policies to local</text>
+    <text class="cf-sub" x="242" y="320">chosen by the zone it came in from</text>
+  </g>
+
+  <g data-part="forward">
+    <rect class="cf-zone" x="224" y="348" width="276" height="148" rx="6"/>
+    <text class="cf-label" x="234" y="365">chain forward, policy drop</text>
+  </g>
+  <g data-part="fw-protected">
+    <rect class="cf-box" x="232" y="372" width="260" height="34" rx="4"/>
+    <text class="cf-label" x="242" y="386">protected rules</text>
+    <text class="cf-sub" x="242" y="400">established, related, ICMP errors</text>
+  </g>
+  <g data-part="fw-dnat">
+    <rect class="cf-box" x="232" y="412" width="260" height="34" rx="4"/>
+    <text class="cf-label" x="242" y="426">translated connections</text>
+    <text class="cf-sub cf-mono" x="242" y="440">ct status dnat accept</text>
+  </g>
+  <g data-part="fw-jump">
+    <rect class="cf-box" x="232" y="452" width="260" height="34" rx="4"/>
+    <text class="cf-label" x="242" y="466">jumps to the policies between zones</text>
+    <text class="cf-sub" x="242" y="480">from lan to wan: policy-lan-wan</text>
+  </g>
+
+  <g data-part="local">
+    <rect class="cf-box" x="530" y="172" width="208" height="46" rx="4"/>
+    <text class="cf-label" x="542" y="190">the router itself</text>
+    <text class="cf-sub" x="542" y="206">chalkd on 50000, Unbound on 53</text>
+  </g>
+  <g data-part="p-lan-local">
+    <rect class="cf-box" x="530" y="232" width="208" height="46" rx="4"/>
+    <text class="cf-label" x="542" y="250">policy-lan-local</text>
+    <text class="cf-sub" x="542" y="266">no rule, default drop</text>
+  </g>
+  <g data-part="p-wan-local">
+    <rect class="cf-box" x="530" y="288" width="208" height="46" rx="4"/>
+    <text class="cf-label" x="542" y="306">policy-wan-local</text>
+    <text class="cf-sub" x="542" y="322">TCP 8080 from trusted, else drop</text>
+  </g>
+  <g data-part="srcnat">
+    <rect class="cf-box" x="530" y="364" width="208" height="58" rx="4"/>
+    <text class="cf-label" x="542" y="382">chain srcnat</text>
+    <text class="cf-sub" x="542" y="398">what leaves on wan0 from</text>
+    <text class="cf-sub" x="542" y="412">192.0.2.0/24: masquerade</text>
+  </g>
+  <g data-part="p-lan-wan">
+    <rect class="cf-box" x="530" y="446" width="208" height="46" rx="4"/>
+    <text class="cf-label" x="542" y="464">policy-lan-wan</text>
+    <text class="cf-sub" x="542" y="480">no rule, default accept</text>
+  </g>
+</svg>

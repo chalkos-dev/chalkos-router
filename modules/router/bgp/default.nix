@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # BGP on router images with chalkos.router.bgp.enable, which is on by default. FRR
 # (nixosModules.frr) runs the BGP instances. The output frr renders their config from the node's BGP
 # documents, and the firewall opens each BGPPeer's ports.
@@ -38,6 +40,7 @@ in
       '';
     };
 
+    # --8<-- [start:output]
     chalkos.outputs.frr = {
       # A peer's interfaces match the links in the Network documents, so the output needs those too.
       inputs = lib.attrNames kinds ++ [ "Network" ];
@@ -46,6 +49,8 @@ in
     };
     # The firewall opens each peer's ports.
     chalkos.outputs.router-nftables.inputs = [ "BGPPeer" ];
+    # --8<-- [end:output]
+    # --8<-- [start:effect]
     # Reloading a failed frr.service restarts it, which also fills the config in. A new peer's ports
     # must be open before FRR reloads.
     chalkos.effects.frr = {
@@ -68,6 +73,7 @@ in
         ];
       };
     };
+    # --8<-- [end:effect]
 
     # Tests the rules of BGP's kinds and a refusal by the output frr's renderer. Each document in
     # tests/refusals.json is one case.

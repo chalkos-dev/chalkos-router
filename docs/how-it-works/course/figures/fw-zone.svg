@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 462" role="img">
+  <title>The zones, policies and NAT rules of a LAN router and the lines they render</title>
+  <desc>On the left are seven documents of the node: the FirewallZone lan with the interfaces lan0 and vlan*, the FirewallZone wan with the interface wan0, the FirewallPolicy documents lan-local, wan-local and lan-wan, and the NATRule documents masquerade and web. On the right are the lines of the table inet router that they render: the chains policy-lan-local, policy-lan-wan and policy-wan-local, two jumps of the chain input, one jump of the chain forward, one line of the chain dstnat and one line of the chain srcnat. A zone has no chain of its own. Its interfaces appear in the jumps and in the NAT lines.</desc>
+
+  <rect class="cf-machine" x="10" y="10" width="220" height="442" rx="8"/>
+  <text class="cf-title" x="22" y="35">Documents</text>
+  <rect class="cf-machine" x="242" y="10" width="508" height="442" rx="8"/>
+  <text class="cf-title" x="254" y="35">table inet router</text>
+
+  <g data-part="d-lan">
+    <rect class="cf-box" x="18" y="48" width="204" height="46" rx="4"/>
+    <text class="cf-label" x="28" y="66">FirewallZone lan</text>
+    <text class="cf-sub cf-mono" x="28" y="82">interfaces: [lan0, "vlan*"]</text>
+  </g>
+  <g data-part="d-wan">
+    <rect class="cf-box" x="18" y="104" width="204" height="46" rx="4"/>
+    <text class="cf-label" x="28" y="122">FirewallZone wan</text>
+    <text class="cf-sub cf-mono" x="28" y="138">interfaces: [wan0]</text>
+  </g>
+  <g data-part="d-lan-local">
+    <rect class="cf-box" x="18" y="160" width="204" height="46" rx="4"/>
+    <text class="cf-label" x="28" y="178">FirewallPolicy lan-local</text>
+    <text class="cf-sub cf-mono" x="28" y="194">from: lan, to: local</text>
+  </g>
+  <g data-part="d-wan-local">
+    <rect class="cf-box" x="18" y="216" width="204" height="46" rx="4"/>
+    <text class="cf-label" x="28" y="234">FirewallPolicy wan-local</text>
+    <text class="cf-sub cf-mono" x="28" y="250">from: wan, to: local</text>
+  </g>
+  <g data-part="d-lan-wan">
+    <rect class="cf-box" x="18" y="272" width="204" height="46" rx="4"/>
+    <text class="cf-label" x="28" y="290">FirewallPolicy lan-wan</text>
+    <text class="cf-sub cf-mono" x="28" y="306">from: lan, to: wan</text>
+  </g>
+  <g data-part="d-masq">
+    <rect class="cf-box" x="18" y="328" width="204" height="46" rx="4"/>
+    <text class="cf-label" x="28" y="346">NATRule masquerade</text>
+    <text class="cf-sub cf-mono" x="28" y="362">out: {zone: wan}</text>
+  </g>
+  <g data-part="d-web">
+    <rect class="cf-box" x="18" y="384" width="204" height="46" rx="4"/>
+    <text class="cf-label" x="28" y="402">NATRule web</text>
+    <text class="cf-sub cf-mono" x="28" y="418">in: {zone: wan}</text>
+  </g>
+
+  <g data-part="r-p-lan-local">
+    <rect class="cf-box" x="250" y="48" width="492" height="42" rx="4"/>
+    <text class="cf-sub" x="258" y="63">chain policy-lan-local</text>
+    <text class="cf-sub cf-mono" x="258" y="80">drop</text>
+  </g>
+  <g data-part="r-p-lan-wan">
+    <rect class="cf-box" x="250" y="96" width="492" height="42" rx="4"/>
+    <text class="cf-sub" x="258" y="111">chain policy-lan-wan</text>
+    <text class="cf-sub cf-mono" x="258" y="128">accept</text>
+  </g>
+  <g data-part="r-p-wan-local">
+    <rect class="cf-box" x="250" y="144" width="492" height="58" rx="4"/>
+    <text class="cf-sub" x="258" y="159">chain policy-wan-local</text>
+    <text class="cf-sub cf-mono" x="258" y="176">ip6 saddr @addresses-trusted tcp dport { 8080 } accept</text>
+    <text class="cf-sub cf-mono" x="258" y="192">drop</text>
+  </g>
+  <g data-part="r-in-lan">
+    <rect class="cf-box" x="250" y="208" width="492" height="42" rx="4"/>
+    <text class="cf-sub" x="258" y="223">chain input</text>
+    <text class="cf-sub cf-mono" x="258" y="240">iifname { "lan0", "vlan*" } jump policy-lan-local</text>
+  </g>
+  <g data-part="r-in-wan">
+    <rect class="cf-box" x="250" y="256" width="492" height="42" rx="4"/>
+    <text class="cf-sub" x="258" y="271">chain input</text>
+    <text class="cf-sub cf-mono" x="258" y="288">iifname { "wan0" } jump policy-wan-local</text>
+  </g>
+  <g data-part="r-fw">
+    <rect class="cf-box" x="250" y="304" width="492" height="42" rx="4"/>
+    <text class="cf-sub" x="258" y="319">chain forward</text>
+    <text class="cf-sub cf-mono" x="258" y="336">iifname { "lan0", "vlan*" } oifname { "wan0" } jump policy-lan-wan</text>
+  </g>
+  <g data-part="r-dstnat">
+    <rect class="cf-box" x="250" y="352" width="492" height="42" rx="4"/>
+    <text class="cf-sub" x="258" y="367">chain dstnat, after meta nfproto ipv4</text>
+    <text class="cf-sub cf-mono" x="258" y="384">iifname { "wan0" } tcp dport { 8081 } dnat ip to 192.0.2.2:80</text>
+  </g>
+  <g data-part="r-srcnat">
+    <rect class="cf-box" x="250" y="400" width="492" height="42" rx="4"/>
+    <text class="cf-sub" x="258" y="415">chain srcnat, after meta nfproto ipv4</text>
+    <text class="cf-sub cf-mono" x="258" y="432">oifname { "wan0" } ip saddr { 192.0.2.0/24 } masquerade</text>
+  </g>
+</svg>

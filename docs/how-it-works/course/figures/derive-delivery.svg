@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 558" role="img">
+  <title>The way of a router's documents through chalkd's checks, the model and the renderers</title>
+  <desc>chalkctl on the operator's workstation sends the documents of the router r1 to chalkd. chalkd checks them against the schemas and the rules and runs the validators, of which the flavor declares none. It then starts one renderer for each output. Every renderer builds the model of pkg/derive from the documents of its inputs: the links that the Network documents name, the VRF of each link, and what several documents mean together. The renderers of networkd, router-nftables and frr write their files into the staging directory. nft checks the ruleset and vtysh checks frr.conf. A renderer that finds a contradiction in the model prints a refusal report, which chalkd sends back to chalkctl. After a delivery that passes, chalkd takes the effects of the outputs whose files changed.</desc>
+  <defs>
+    <marker id="derive-delivery-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="780" height="100" rx="8"/>
+  <text class="cf-title" x="24" y="31">Operator's workstation</text>
+  <rect class="cf-machine" x="10" y="124" width="780" height="424" rx="8"/>
+  <text class="cf-title" x="286" y="148">Router r1: chalkd</text>
+  <rect class="cf-zone" x="28" y="226" width="748" height="226" rx="6"/>
+  <text class="cf-note" x="40" y="243">One renderer for each output, each a program in the sandbox that reads the documents of its inputs</text>
+
+  <g data-part="f-send">
+    <path class="cf-flow" d="M120,98 V158" marker-end="url(#derive-delivery-arrow)"/>
+    <text class="cf-note" x="128" y="140">the whole set, in one call</text>
+  </g>
+  <g data-part="f-checks">
+    <path class="cf-flow" d="M270,184 H286" marker-end="url(#derive-delivery-arrow)"/>
+    <path class="cf-flow" d="M516,184 H532" marker-end="url(#derive-delivery-arrow)"/>
+  </g>
+  <g data-part="f-in">
+    <path class="cf-flow" d="M654,210 V226" marker-end="url(#derive-delivery-arrow)"/>
+  </g>
+  <g data-part="f-model">
+    <path class="cf-flow" d="M290,280 H318" marker-end="url(#derive-delivery-arrow)"/>
+    <path class="cf-flow" d="M290,342 H318" marker-end="url(#derive-delivery-arrow)"/>
+    <path class="cf-flow" d="M290,404 H318" marker-end="url(#derive-delivery-arrow)"/>
+  </g>
+  <g data-part="f-check">
+    <path class="cf-flow" d="M532,342 H560" marker-end="url(#derive-delivery-arrow)"/>
+    <path class="cf-flow" d="M532,404 H560" marker-end="url(#derive-delivery-arrow)"/>
+  </g>
+  <g data-part="f-stage">
+    <path class="cf-flow" d="M425,430 V470" marker-end="url(#derive-delivery-arrow)"/>
+    <text class="cf-note" x="433" y="465">files</text>
+  </g>
+  <g data-part="f-effects">
+    <path class="cf-flow" d="M532,501 H560" marker-end="url(#derive-delivery-arrow)"/>
+  </g>
+  <g data-part="f-refuse">
+    <path class="cf-flow" d="M165,436 V470" marker-end="url(#derive-delivery-arrow)"/>
+    <text class="cf-note" x="173" y="465">a contradiction</text>
+  </g>
+  <g data-part="f-answer">
+    <path class="cf-flow" d="M40,501 H19 V69 H40" marker-end="url(#derive-delivery-arrow)"/>
+  </g>
+
+  <g data-part="chalkctl">
+    <rect class="cf-box" x="40" y="40" width="160" height="58" rx="5"/>
+    <text class="cf-label" x="52" y="60">chalkctl</text>
+    <text class="cf-sub" x="52" y="75">config apply</text>
+    <text class="cf-sub" x="52" y="89">checks what it can first</text>
+  </g>
+  <g data-part="documents">
+    <rect class="cf-box" x="216" y="40" width="270" height="58" rx="5"/>
+    <path class="cf-glyph" transform="translate(456,44)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="228" y="60">The documents of r1</text>
+    <text class="cf-sub" x="228" y="75" data-label="docs-1">the node's whole set,</text>
+    <text class="cf-sub" x="228" y="89" data-label="docs-2">written as YAML files</text>
+  </g>
+  <g data-part="answer">
+    <rect class="cf-box" x="502" y="40" width="274" height="58" rx="5"/>
+    <text class="cf-label" x="514" y="60">What chalkctl prints</text>
+    <text class="cf-sub" x="514" y="75" data-label="answer-1">what the delivery changed, or</text>
+    <text class="cf-sub" x="514" y="89" data-label="answer-2">the config is refused: …</text>
+  </g>
+
+  <g data-part="schemas">
+    <rect class="cf-box" x="40" y="158" width="230" height="52" rx="5"/>
+    <text class="cf-label" x="52" y="179">Schemas</text>
+    <text class="cf-sub" x="52" y="196">a field, a reference, a unique value</text>
+  </g>
+  <g data-part="rules">
+    <rect class="cf-box" x="286" y="158" width="230" height="52" rx="5"/>
+    <text class="cf-label" x="298" y="179">Rules</text>
+    <text class="cf-sub" x="298" y="196">CEL over names and specs</text>
+  </g>
+  <g data-part="validators">
+    <rect class="cf-box" x="532" y="158" width="244" height="52" rx="5"/>
+    <text class="cf-label" x="544" y="179">Validators</text>
+    <text class="cf-sub" x="544" y="196">the flavor declares none</text>
+  </g>
+
+  <g data-part="model">
+    <rect class="cf-box" x="40" y="254" width="250" height="182" rx="5"/>
+    <text class="cf-label" x="52" y="274">The model</text>
+    <text class="cf-sub" x="52" y="290">built by every renderer, in pkg/derive</text>
+    <text class="cf-sub" x="52" y="316">Links, from Name= of the Networks</text>
+    <text class="cf-label" x="52" y="333" data-label="model-links">names and globs</text>
+    <text class="cf-sub" x="52" y="357">The VRF of each link</text>
+    <text class="cf-label" x="52" y="374" data-label="model-vrfs">as networkd picks it</text>
+    <text class="cf-sub" x="52" y="398">What spans documents</text>
+    <text class="cf-label" x="52" y="415" data-label="model-fault">checked as it is derived</text>
+  </g>
+
+  <g data-part="r-networkd">
+    <rect class="cf-box" x="318" y="254" width="214" height="52" rx="5"/>
+    <text class="cf-label cf-mono" x="330" y="275">render networkd</text>
+    <text class="cf-sub" x="330" y="292" data-label="networkd-note">reads Network, VRF, WireGuard, …</text>
+  </g>
+  <g data-part="r-nftables">
+    <rect class="cf-box" x="318" y="316" width="214" height="52" rx="5"/>
+    <text class="cf-label cf-mono" x="330" y="337">render router-nftables</text>
+    <text class="cf-sub" x="330" y="354" data-label="nftables-note">reads Router, VRF, Network, …</text>
+  </g>
+  <g data-part="r-frr">
+    <rect class="cf-box" x="318" y="378" width="214" height="52" rx="5"/>
+    <text class="cf-label cf-mono" x="330" y="399">render frr</text>
+    <text class="cf-sub" x="330" y="416" data-label="frr-note">reads BGP, VRF, Network, …</text>
+  </g>
+
+  <text class="cf-note" x="572" y="277">networkd has no check:</text>
+  <text class="cf-note" x="572" y="291">no program tests its units offline</text>
+  <g data-part="c-nft">
+    <rect class="cf-box" x="560" y="316" width="202" height="52" rx="5"/>
+    <path class="cf-glyph" transform="translate(732,320)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label cf-mono" x="572" y="337">nft --check</text>
+    <text class="cf-sub" x="572" y="354" data-label="nft-note">the kernel reads ruleset.nft</text>
+  </g>
+  <g data-part="c-frr">
+    <rect class="cf-box" x="560" y="378" width="202" height="52" rx="5"/>
+    <path class="cf-glyph" transform="translate(732,382)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label cf-mono" x="572" y="399">vtysh --dryrun</text>
+    <text class="cf-sub" x="572" y="416" data-label="vtysh-note">FRR's parser reads frr.conf</text>
+  </g>
+
+  <g data-part="report">
+    <rect class="cf-box" x="40" y="470" width="250" height="62" rx="5"/>
+    <text class="cf-label" x="52" y="490">Refusal report</text>
+    <text class="cf-sub cf-mono" x="52" y="506">{"refusals":[{"kind": …}]}</text>
+    <text class="cf-sub" x="52" y="522" data-label="report-note">a renderer's standard output</text>
+  </g>
+  <g data-part="staging">
+    <rect class="cf-box" x="318" y="470" width="214" height="62" rx="5"/>
+    <text class="cf-label" x="330" y="490">Staging directory</text>
+    <text class="cf-sub" x="330" y="506">/run/chalkos/outputs/.staging</text>
+    <text class="cf-sub" x="330" y="522" data-label="staging-note">a directory for each output</text>
+  </g>
+  <g data-part="effects">
+    <rect class="cf-box" x="560" y="470" width="202" height="62" rx="5"/>
+    <text class="cf-label" x="572" y="490">Effects</text>
+    <text class="cf-sub" x="572" y="506">of outputs whose files changed</text>
+    <text class="cf-sub" x="572" y="522" data-label="effects-note">reload or restart their units</text>
+  </g>
+</svg>

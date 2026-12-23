@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The router flavor. An image that imports this module forwards IPv4 and IPv6 between the node's
 # interfaces and accepts the kinds of router.chalkos.dev. The parts are:
 #
@@ -40,6 +42,7 @@ let
   ++ lib.optional config.chalkos.router.conntrackSync.enable "conntrackd";
 in
 {
+  # --8<-- [start:imports]
   imports = [
     ./sysctl.nix
     ./firewall
@@ -62,6 +65,7 @@ in
     ./orchestration.nix
     ./container
   ];
+  # --8<-- [end:imports]
 
   _module.args = {
     inherit chalkos-router routerTypes;
@@ -69,9 +73,11 @@ in
     refusalTests = import ./refusal-tests.nix { inherit lib pkgs; };
   };
 
+  # --8<-- [start:flavor]
   chalkos.flavor = "router";
   chalkos.forwarding.enable = true;
   chalkos.kinds = import ./kinds.nix { inherit chalkosLib lib routerTypes; };
+  # --8<-- [end:flavor]
 
   # The examples' tests run as the node r1. They compare each output with the golden files in
   # tests/<example>/<output>. If that directory is missing, the output must be empty, because git

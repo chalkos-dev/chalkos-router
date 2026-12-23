@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # VRFs on router images. chalkos-router render networkd renders the VRF documents and passes them to
 # chalkos's networkd renderer. The result is a unit per VRF device and VRF= in the Networks of its
 # links.
@@ -51,6 +53,7 @@ in
 {
   chalkos.kinds = kinds;
 
+  # --8<-- [start:inputs]
   # The router flavor renders networkd's output, so that it can include the VRF documents.
   chalkos.outputs.networkd = {
     inputs = lib.attrNames kinds;
@@ -62,6 +65,7 @@ in
     "Network"
   ];
   chalkos.outputs.frr = lib.mkIf config.chalkos.router.bgp.enable { inputs = [ "VRF" ]; };
+  # --8<-- [end:inputs]
   chalkos.effects.vrf = chalkosLib.reloadOn { outputs = [ "networkd" ]; } [ "router-vrf.service" ];
 
   # Both effects run when the networkd output changes. The cleanup must run before networkd reloads,
@@ -96,6 +100,7 @@ in
       }
     ];
   };
+  # --8<-- [start:unmatched]
   chalkos.tests.vrf-unmatched = {
     node = "r1";
     config = ./tests/unmatched.yaml;
@@ -108,6 +113,7 @@ in
       }
     ];
   };
+  # --8<-- [end:unmatched]
 
   # At boot, the cleanup must also run before networkd.
   systemd.services.router-vrf = {

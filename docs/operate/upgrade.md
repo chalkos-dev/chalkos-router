@@ -119,13 +119,13 @@ r1: installing <new>
 r1: config unchanged
 r1: installed <new>, staged as .staged-chalkos_2.efi
 r1: beforeReboot gate peer-carries on r2: OK "r2 carries the routes: 2 BGP sessions established, 14 prefixes received"
-r1: beforeReboot action bgp-shutdown on r1: OK "r1 announces a graceful shutdown of its BGP sessions"
+r1: beforeReboot action bgp-shutdown on r1: OK "r1 announces a graceful shutdown of its BGP sessions and shuts its virtual routers down"
 r1: activated <new>, which boots next as chalkos_2+3.efi
 r1: rebooting into <new>
 r1: ready gate routing on r1: RETRY 5s "BGP sessions not established: fabric (eth1) Active"
 r1: ready gate routing on r1: OK "2 BGP sessions established"
 r1: runs <new>, found healthy
-r1: afterReboot action bgp-restore on r1: OK "r1 announces no graceful shutdown"
+r1: afterReboot action bgp-restore on r1: OK "r1 ends its graceful shutdown"
 upgraded 1 node to <new>
 ```
 
@@ -261,9 +261,10 @@ When a session of the router belongs to a peer with `shutdown: true`, the line n
 `release-hold` counts it as down, so bring the session up with `shutdown: false`, or check the
 upstream of the gateway the hold keeps and release the hold with `--force`.
 
-A hold that a chalkos-router 0.13.0 image wrote holds no boot ID or time. The status shows it
-as `vrrp: held for an upgrade` and never marks it as a problem. After an upgrade from 0.13.0,
-check the line by hand: once the router routes and no run is under way, the hold is left behind. `chalkctl router release-hold` removes it like any other.
+A hold that a chalkos-router 0.13.0 image wrote holds no boot ID or time. The status shows it as
+`vrrp: held for an upgrade` and never marks it as a problem. After an upgrade from 0.13.0, check the
+line by hand: once the router routes and no run is under way, the hold is left behind. `chalkctl
+router release-hold` removes it like any other.
 
 When the run is not coming back, release the hold. Resuming the run with `--resume` also ends
 it, at the router's `bgp-restore`.
@@ -294,11 +295,11 @@ down and the LAN needs this router as its gateway now:
 ```sh
 chalkctl router release-hold --node r1 --force
 ```
- It needs an operator client file or the
-secrets file. chalkctl takes the cluster's run lock for it, as for any operation that changes a
-node, so it does not run while another chalkctl command holds the lock. Run it only for an
-abandoned run: before the reboot, it also ends the graceful shutdown that the run's reboot relies
-on.
+
+It needs an operator client file or the secrets file. chalkctl takes the cluster's run lock for it,
+as for any operation that changes a node, so it does not run while another chalkctl command holds
+the lock. Run it only for an abandoned run: before the reboot, it also ends the graceful shutdown
+that the run's reboot relies on.
 
 A cluster that the chalkos controller manages takes the same operation as an Operation:
 

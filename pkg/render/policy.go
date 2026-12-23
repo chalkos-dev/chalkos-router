@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package render
 
 import (
@@ -24,6 +26,7 @@ import (
 // never goes down. The default route through a next hop is in the Network of the next hop's link,
 // so networkd adds it again each time the link comes up.
 
+// --8<-- [start:marks]
 const (
 	// policyMarkMask are the bits of the packet mark that contain a packet's target. Kubernetes
 	// uses single bits outside them, although it never shares an image with the router flavor.
@@ -48,6 +51,8 @@ const (
 	// traffic is routed by the route chain output-routing.
 	localZone = "local"
 )
+
+// --8<-- [end:marks]
 
 // routeTarget is a table to which the PolicyRoute documents or a NextHop's replies send traffic,
 // with its mark and whether a rule targets it.

@@ -10,6 +10,9 @@ A router image filters with one nftables table, `inet router`, which the output
 service are off on these images, so no other table filters the router's traffic. This
 page describes the table's chains in the order a packet meets them.
 
+[The firewall](course/the-firewall.md), a chapter of the course, steps a connection to the router
+and one through it along these chains, and shows the lines each document renders.
+
 ## One table holds every rule
 
 nftables runs every base chain of a hook, and a packet that one chain drops stays dropped whatever

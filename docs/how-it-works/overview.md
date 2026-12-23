@@ -15,6 +15,11 @@ chalkos-router builds on chalkos's extension points alone: kinds, outputs, effec
 diagnostics. chalkd runs no router code. Every router program belongs to chalkos-router and runs as
 a renderer, a systemd unit or a hook.
 
+[A router from documents](course/a-router-from-documents.md), the first chapter of the course,
+places what the flavor adds on chalkos's extension points in a figure to explore.
+[The model and the renderers](course/the-model-and-the-renderers.md) steps through a delivery,
+from the documents to the files.
+
 ## The flavor adds kinds, outputs and units
 
 | Part | What chalkos-router adds |
@@ -29,10 +34,11 @@ a renderer, a systemd unit or a hook.
 Every feature except the firewall, VRFs and policy routing has an image option that is on by
 default: `chalkos.router.bgp.enable`, `chalkos.router.nat64.enable`,
 `chalkos.router.resolver.enable`, `chalkos.router.dhcp.enable`, `chalkos.router.dhcpRelay.enable`,
-`chalkos.router.ntp.enable`, `chalkos.router.vrrp.enable`, `chalkos.router.wireguard.enable` and
-`chalkos.router.conntrackSync.enable`. An image that sets one to `false` carries none of that
-feature's packages, kinds, outputs, effects, units or diagnostics, and refuses documents of its
-kinds. VRRP runs in BGP's FRR, so it needs both `chalkos.router.bgp.enable` and its own option:
+`chalkos.router.ntp.enable`, `chalkos.router.vrrp.enable`, `chalkos.router.wireguard.enable`,
+`chalkos.router.shaper.enable` and `chalkos.router.conntrackSync.enable`. An image that sets one
+to `false` carries none of that feature's packages, kinds, outputs, effects, units or diagnostics,
+and refuses documents of its kinds. VRRP runs in BGP's FRR, so it needs both
+`chalkos.router.bgp.enable` and its own option:
 
 ```nix
 images = [
@@ -53,9 +59,10 @@ and [DHCP on a router](dhcp.md) describe the features.
 
 ## Renderers check what spans documents
 
-A kind's schema and rules check one document, or the documents of one kind. What several kinds
-mean together, such as a VRF's links in the `Network` documents or two peers with one key, the
-renderers check in the model of `pkg/derive`, which every renderer builds from its input. A
+A kind's schema checks one document. Its rules check one document or the documents of one kind, and
+a rule may look up a document of another kind by its name. What the documents mean together to the
+programs that read the files, such as a VRF's links in the `Network` documents or two peers with one
+key, the renderers check in the model of `pkg/derive`, which every renderer builds from its input. A
 renderer that refuses prints a refusal report, and chalkd refuses the delivery before it stores
 anything:
 

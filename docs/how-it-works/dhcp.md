@@ -25,6 +25,9 @@ does not hold in this form.
 relay. An image built with it `false` has no dnsmasq, no output or effect `dhcp-relay`, no relays or
 `router-dhcp-relays.service`, no user `dnsmasq` and no kind `DHCPRelay`.
 
+[Edge services](course/edge-services.md), a chapter of the course, sets DHCP beside NAT64, DNS64
+and WireGuard: the kinds, the output, the unit and the firewall's lines of each.
+
 ## The output kea renders a server per VRF
 
 `chalkos-router render kea` writes `kea-dhcp4.json` and `kea-dhcp6.json` for the default VRF and
@@ -91,12 +94,12 @@ subnet-router anycast address, is refused, and so is one that holds the gateway,
 the boot server, as Kea would lease a client an address that a server of its clients uses. A
 gateway at the subnet's network or broadcast address is refused too.
 
-The renderer refuses what spans documents, which no rule of one document sees: subnets that overlap in a VRF, a link of two
-subnets, links of two VRFs, and an interface of a VRF's device or a NAT64's link. It also refuses
-a link without a static address in the subnet, from its `Network`, as Kea answers a link's
-clients from that address and serves no link without one, and a pool or reservation that holds
-that address. It checks these in the model of `pkg/derive` when the router renders its config at
-a delivery.
+The renderer refuses what spans documents, which no rule of one document sees: subnets that overlap
+in a VRF, a link of two subnets, links of two VRFs, and an interface of a VRF's device or a NAT64's
+link. It also refuses a link without a static address in the subnet, from its `Network`, as Kea
+answers a link's clients from that address and serves no link without one, and a pool or reservation
+that holds that address. It checks these in the model of `pkg/derive` when the router renders its
+config at a delivery.
 
 The output's check runs `kea-dhcp4 -t` or `kea-dhcp6 -t` on each config. Kea refuses a config
 that names a link the system lacks, and the check runs in a network namespace of its own, so it

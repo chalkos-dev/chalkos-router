@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # FRR as a separate NixOS module, nixosModules.frr, for any chalkos image that runs BGP. The router
 # flavor imports it, and other flavors can too, such as chalkos-k8s for Kubernetes BGP.
 #
@@ -299,6 +301,7 @@ in
               "AF_UNIX"
               "AF_NETLINK"
             ];
+            # --8<-- [start:reload]
             Type = "oneshot";
             RemainAfterExit = true;
             ExecStart = fill "15s";
@@ -311,6 +314,7 @@ in
               (fill "0s")
               "${lib.getExe chalkos-router-frr} reload -vtysh ${frr}/bin/vtysh /run/frr/frr.conf"
             ];
+            # --8<-- [end:reload]
           };
         };
       }
