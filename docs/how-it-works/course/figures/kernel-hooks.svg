@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 470" role="img">
+  <title>The hooks a forwarded packet passes on a router, with its zone and its marks</title>
+  <desc>A forwarded packet passes the prerouting hook first. There the chain ct-prerouting sets the conntrack zone at the raw priority, conntrack finds or creates the connection in that zone, the chain prerouting filters reverse paths at mangle + 10, the chain policy-routing restores or sets the marks at mangle + 20, and the chain dstnat translates a destination. A packet from a link of a VRF passes these chains a second time with the device of the VRF. The routing decision follows, with the rules of the kernel at the priorities 0, 900, 1000 and 32766. Then the chain forward decides by zones and policies, the chain srcnat translates a source, and conntrack confirms a new connection. Two panels show what the packet carries, the link it arrived on, its addresses and its mark, and what the connection holds, its zone, its mark and its status.</desc>
+  <defs>
+    <marker id="kernel-hooks-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <g data-part="packet">
+    <rect class="cf-box" x="10" y="10" width="365" height="96" rx="5"/>
+    <text class="cf-label" x="24" y="31">The packet</text>
+    <text class="cf-sub" x="24" y="52">arrived on</text>
+    <text class="cf-sub cf-mono" x="100" y="52" data-label="pkt-in">a link, then its VRF device</text>
+    <text class="cf-sub" x="24" y="70">addresses</text>
+    <text class="cf-sub cf-mono" x="100" y="70" data-label="pkt-addr">source to destination</text>
+    <text class="cf-sub" x="24" y="88">mark</text>
+    <text class="cf-sub cf-mono" x="100" y="88" data-label="pkt-mark">0 until policy-routing sets it</text>
+  </g>
+  <g data-part="conn">
+    <rect class="cf-box" x="385" y="10" width="365" height="96" rx="5"/>
+    <text class="cf-label" x="399" y="31">The connection, in conntrack</text>
+    <text class="cf-sub" x="399" y="52">zone</text>
+    <text class="cf-sub cf-mono" x="449" y="52" data-label="ct-zone">0, unless ct-prerouting sets one</text>
+    <text class="cf-sub" x="399" y="70">mark</text>
+    <text class="cf-sub cf-mono" x="449" y="70" data-label="ct-mark">0 until policy-routing sets it</text>
+    <text class="cf-sub" x="399" y="88">status</text>
+    <text class="cf-sub cf-mono" x="449" y="88" data-label="ct-status">new until conntrack confirms it</text>
+  </g>
+
+  <rect class="cf-zone" x="10" y="116" width="365" height="344" rx="6"/>
+  <text class="cf-note" x="28" y="134">the prerouting hook, in order of priority</text>
+
+  <g data-part="f-1">
+    <path class="cf-flow" d="M195,190 V207" marker-end="url(#kernel-hooks-arrow)"/>
+  </g>
+  <g data-part="f-2">
+    <path class="cf-flow" d="M195,254 V271" marker-end="url(#kernel-hooks-arrow)"/>
+  </g>
+  <g data-part="f-3">
+    <path class="cf-flow" d="M195,318 V335" marker-end="url(#kernel-hooks-arrow)"/>
+  </g>
+  <g data-part="f-4">
+    <path class="cf-flow" d="M195,382 V399" marker-end="url(#kernel-hooks-arrow)"/>
+  </g>
+  <g data-part="f-again" data-state="absent">
+    <path class="cf-flow" d="M28,423 H19 V167 H27" marker-end="url(#kernel-hooks-arrow)"/>
+  </g>
+  <g data-part="f-route">
+    <path class="cf-flow" d="M363,423 H386 V190 H396" marker-end="url(#kernel-hooks-arrow)"/>
+  </g>
+  <g data-part="f-6">
+    <path class="cf-flow" d="M567,254 V271" marker-end="url(#kernel-hooks-arrow)"/>
+  </g>
+  <g data-part="f-7">
+    <path class="cf-flow" d="M567,318 V335" marker-end="url(#kernel-hooks-arrow)"/>
+  </g>
+  <g data-part="f-8">
+    <path class="cf-flow" d="M567,382 V399" marker-end="url(#kernel-hooks-arrow)"/>
+  </g>
+
+  <g data-part="raw">
+    <rect class="cf-box" x="28" y="144" width="335" height="46" rx="4"/>
+    <text class="cf-label" x="40" y="163">ct-prerouting</text>
+    <text class="cf-note" x="282" y="163">priority raw</text>
+    <text class="cf-sub" x="40" y="180" data-label="raw-note">sets the zone, by the link the packet came in on</text>
+  </g>
+  <g data-part="ct">
+    <rect class="cf-box" x="28" y="208" width="335" height="46" rx="4"/>
+    <text class="cf-label" x="40" y="227">conntrack</text>
+    <text class="cf-note" x="282" y="227">priority -200</text>
+    <text class="cf-sub" x="40" y="244" data-label="ct-note">finds the connection in the zone, or creates it</text>
+  </g>
+  <g data-part="rp">
+    <rect class="cf-box" x="28" y="272" width="335" height="46" rx="4"/>
+    <text class="cf-label" x="40" y="291">prerouting</text>
+    <text class="cf-note" x="248" y="291">priority mangle + 10</text>
+    <text class="cf-sub" x="40" y="308" data-label="rp-note">the reverse-path filter looks the source up</text>
+  </g>
+  <g data-part="pr">
+    <rect class="cf-box" x="28" y="336" width="335" height="46" rx="4"/>
+    <text class="cf-label" x="40" y="355">policy-routing</text>
+    <text class="cf-note" x="248" y="355">priority mangle + 20</text>
+    <text class="cf-sub" x="40" y="372" data-label="pr-note">restores the mark, or lets a rule set it</text>
+  </g>
+  <g data-part="dnat">
+    <rect class="cf-box" x="28" y="400" width="335" height="46" rx="4"/>
+    <text class="cf-label" x="40" y="419">dstnat</text>
+    <text class="cf-note" x="273" y="419">priority dstnat</text>
+    <text class="cf-sub" x="40" y="436" data-label="dnat-note">translates the destination of a first packet</text>
+  </g>
+
+  <g data-part="route">
+    <rect class="cf-box" x="397" y="144" width="341" height="110" rx="4"/>
+    <text class="cf-label" x="409" y="163">the routing decision</text>
+    <text class="cf-sub" x="409" y="182">the rules of the kernel, in order of priority:</text>
+    <text class="cf-sub cf-mono" x="409" y="200">0 local, 900 marks, 1000 VRFs, 32766 main</text>
+    <text class="cf-sub" x="409" y="224">this packet</text>
+    <text class="cf-sub cf-mono" x="409" y="241" data-label="route-note">takes the first rule that has a route</text>
+  </g>
+  <g data-part="fwd">
+    <rect class="cf-box" x="397" y="272" width="341" height="46" rx="4"/>
+    <text class="cf-label" x="409" y="291">forward</text>
+    <text class="cf-note" x="597" y="291">forward, priority filter</text>
+    <text class="cf-sub" x="409" y="308" data-label="fwd-note">the zones and their policies decide</text>
+  </g>
+  <g data-part="snat">
+    <rect class="cf-box" x="397" y="336" width="341" height="46" rx="4"/>
+    <text class="cf-label" x="409" y="355">srcnat</text>
+    <text class="cf-note" x="576" y="355">postrouting, priority srcnat</text>
+    <text class="cf-sub" x="409" y="372" data-label="snat-note">translates the source of a first packet</text>
+  </g>
+  <g data-part="confirm">
+    <rect class="cf-box" x="397" y="400" width="341" height="46" rx="4"/>
+    <text class="cf-label" x="409" y="419">conntrack confirms</text>
+    <text class="cf-note" x="634" y="419">postrouting, last</text>
+    <text class="cf-sub" x="409" y="436" data-label="confirm-note">a new connection enters the table</text>
+  </g>
+</svg>

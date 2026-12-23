@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 316" role="img">
+  <title>Four services of a router, each as kinds, an output, a unit and lines of the firewall</title>
+  <desc>A grid of four columns and four rows. The columns are the kinds an operator writes, the output a renderer writes from them, the unit that applies the rendered files, and what the firewall adds for the service. The rows are NAT64 with the output jool and the unit router-nat64, the resolver with the output unbound and the units of Unbound, DHCP with the output kea and the unit router-dhcp, and WireGuard, which uses the output networkd and systemd-networkd. An arrow leads from each kind to its output and from each output to its unit.</desc>
+  <defs>
+    <marker id="edge-pattern-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <g data-part="h-kind">
+    <rect class="cf-box" x="16" y="10" width="164" height="42" rx="5"/>
+    <text class="cf-label" x="28" y="28">Kinds</text>
+    <text class="cf-sub" x="28" y="44">what an operator writes</text>
+  </g>
+  <g data-part="h-output">
+    <rect class="cf-box" x="204" y="10" width="164" height="42" rx="5"/>
+    <text class="cf-label" x="216" y="28">Output</text>
+    <text class="cf-sub" x="216" y="44">what a renderer writes</text>
+  </g>
+  <g data-part="h-unit">
+    <rect class="cf-box" x="392" y="10" width="164" height="42" rx="5"/>
+    <text class="cf-label" x="404" y="28">Unit</text>
+    <text class="cf-sub" x="404" y="44">what applies the files</text>
+  </g>
+  <g data-part="h-fw">
+    <rect class="cf-box" x="580" y="10" width="164" height="42" rx="5"/>
+    <text class="cf-label" x="592" y="28">Firewall</text>
+    <text class="cf-sub" x="592" y="44">what router-nftables adds</text>
+  </g>
+
+  <g data-part="a-nat64">
+    <path class="cf-flow" d="M182,90 H202" marker-end="url(#edge-pattern-arrow)"/>
+    <path class="cf-flow" d="M370,90 H390" marker-end="url(#edge-pattern-arrow)"/>
+  </g>
+  <g data-part="a-dns">
+    <path class="cf-flow" d="M182,152 H202" marker-end="url(#edge-pattern-arrow)"/>
+    <path class="cf-flow" d="M370,152 H390" marker-end="url(#edge-pattern-arrow)"/>
+  </g>
+  <g data-part="a-dhcp">
+    <path class="cf-flow" d="M182,214 H202" marker-end="url(#edge-pattern-arrow)"/>
+    <path class="cf-flow" d="M370,214 H390" marker-end="url(#edge-pattern-arrow)"/>
+  </g>
+  <g data-part="a-wg">
+    <path class="cf-flow" d="M182,276 H202" marker-end="url(#edge-pattern-arrow)"/>
+    <path class="cf-flow" d="M370,276 H390" marker-end="url(#edge-pattern-arrow)"/>
+  </g>
+
+  <g data-part="k-nat64">
+    <rect class="cf-box" x="16" y="64" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="28" y="85">NAT64</text>
+    <text class="cf-sub" x="28" y="103">a prefix and a pool</text>
+  </g>
+  <g data-part="o-nat64">
+    <rect class="cf-box" x="204" y="64" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="216" y="85">jool</text>
+    <text class="cf-sub" x="216" y="103">an instance and a link</text>
+  </g>
+  <g data-part="u-nat64">
+    <rect class="cf-box" x="392" y="64" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="404" y="85">router-nat64</text>
+    <text class="cf-sub" x="404" y="103">namespaces, links, routes</text>
+  </g>
+  <g data-part="f-nat64">
+    <rect class="cf-box" x="580" y="64" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="592" y="85">forward and NAT</text>
+    <text class="cf-sub" x="592" y="103">lines for each link</text>
+  </g>
+
+  <g data-part="k-dns">
+    <rect class="cf-box" x="16" y="126" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="28" y="147">Resolver</text>
+    <text class="cf-sub" x="28" y="165">listen, allow and dns64</text>
+  </g>
+  <g data-part="o-dns">
+    <rect class="cf-box" x="204" y="126" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="216" y="147">unbound</text>
+    <text class="cf-sub" x="216" y="165">a config for each VRF</text>
+  </g>
+  <g data-part="u-dns">
+    <rect class="cf-box" x="392" y="126" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="404" y="147">unbound</text>
+    <text class="cf-sub" x="404" y="165">a server for each VRF</text>
+  </g>
+  <g data-part="f-dns">
+    <rect class="cf-box" x="580" y="126" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="592" y="147">input</text>
+    <text class="cf-sub" x="592" y="165">port 53, allow to listen</text>
+  </g>
+
+  <g data-part="k-dhcp">
+    <rect class="cf-box" x="16" y="188" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="28" y="209">DHCPSubnet</text>
+    <text class="cf-sub" x="28" y="227">a range on named links</text>
+  </g>
+  <g data-part="o-dhcp">
+    <rect class="cf-box" x="204" y="188" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="216" y="209">kea</text>
+    <text class="cf-sub" x="216" y="227">per VRF and family</text>
+  </g>
+  <g data-part="u-dhcp">
+    <rect class="cf-box" x="392" y="188" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="404" y="209">router-dhcp</text>
+    <text class="cf-sub" x="404" y="227">runs Kea once links exist</text>
+  </g>
+  <g data-part="f-dhcp">
+    <rect class="cf-box" x="580" y="188" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="592" y="209">input</text>
+    <text class="cf-sub" x="592" y="227">UDP 547, for DHCPv6 alone</text>
+  </g>
+
+  <g data-part="k-wg">
+    <rect class="cf-box" x="16" y="250" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="28" y="271">WireGuard</text>
+    <text class="cf-sub" x="28" y="289">and WireGuardPeer</text>
+  </g>
+  <g data-part="o-wg">
+    <rect class="cf-box" x="204" y="250" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="216" y="271">networkd</text>
+    <text class="cf-sub" x="216" y="289">a .netdev and a .network</text>
+  </g>
+  <g data-part="u-wg">
+    <rect class="cf-box" x="392" y="250" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="404" y="271">systemd-networkd</text>
+    <text class="cf-sub" x="404" y="289">reads keys as credentials</text>
+  </g>
+  <g data-part="f-wg">
+    <rect class="cf-box" x="580" y="250" width="164" height="52" rx="4"/>
+    <text class="cf-label" x="592" y="271">input</text>
+    <text class="cf-sub" x="592" y="289">the UDP listen port</text>
+  </g>
+</svg>

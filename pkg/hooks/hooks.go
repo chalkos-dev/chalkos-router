@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 // Package hooks has the router flavor's hooks, which cmd/chalkos-router-hooks serves. They return
 // the router's facts, its status in the display schema and its routes, and check whether its BGP
 // sessions are up and whether it carries the routes while another router reboots. They also
@@ -109,6 +111,8 @@ const (
 // retryAfter is how long a caller waits before asking again if FRR did not answer.
 const retryAfter = 2 * time.Second
 
+// --8<-- [start:handlers]
+
 // Handlers returns the hooks with their names.
 func (h *Hooks) Handlers() []hook.Handler {
 	return []hook.Handler{
@@ -122,3 +126,5 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Write("release-hold", h.ReleaseHold, hook.Reasons(PeerDown)),
 	}
 }
+
+// --8<-- [end:handlers]

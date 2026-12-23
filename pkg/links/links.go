@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 // Package links prepares network devices for a router on the container platform. On a machine, udev
 // does this, but there is no udev in a container.
 //
@@ -52,6 +54,8 @@ func Watch(ctx context.Context, events <-chan Event, listed map[int]bool, added 
 	}
 }
 
+// --8<-- [start:prepare]
+
 // Prepare applies the sysctl.d keys of the device name with systemd-sysctl, whose path is sysctl.
 // This can be repeated for an existing device.
 //
@@ -74,3 +78,5 @@ func Prepare(ctx context.Context, run tool.Runner, sysctl, name string, new bool
 	}
 	return errors.Join(errs...)
 }
+
+// --8<-- [end:prepare]

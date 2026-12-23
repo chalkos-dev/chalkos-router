@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package render
 
 import (
@@ -358,6 +360,7 @@ func (f *firewall) ruleset() (string, error) {
 		fmt.Fprintf(&b, "\tset addresses-%s {\n\t\ttype %s_addr\n\t\tflags interval\n\t\tauto-merge\n\t\telements = %s\n\t}\n",
 			name, s.Family, set(prefixes(s.Prefixes)))
 	}
+	// --8<-- [start:order]
 	for _, chain := range f.policies {
 		writeChain(&b, "policy-"+chain.name, "", chain.lines())
 	}
@@ -369,6 +372,7 @@ func (f *firewall) ruleset() (string, error) {
 	if err := f.translation(&b); err != nil {
 		return "", err
 	}
+	// --8<-- [end:order]
 	b.WriteString("}\n")
 	return b.String(), nil
 }
@@ -385,6 +389,8 @@ func writeChain(b *strings.Builder, name, header string, lines []string) {
 	}
 	b.WriteString("\t}\n")
 }
+
+// --8<-- [start:zones]
 
 // conntrackZones puts connections through the links of a VRF with a conntrack zone in that zone.
 // This happens at the raw priority, before conntrack sees them. prerouting first sees a packet from
@@ -403,6 +409,8 @@ func (f *firewall) conntrackZones(b *strings.Builder) {
 		writeChain(b, c.name, "type filter hook "+c.hook+" priority raw; policy accept;", lines)
 	}
 }
+
+// --8<-- [end:zones]
 
 // prerouting renders the reverse-path filter, which NixOS's firewall applies on other images.
 //
@@ -488,6 +496,8 @@ func (f *firewall) policyRouting(b *strings.Builder) {
 	}
 }
 
+// --8<-- [start:input]
+
 // input accepts the protected traffic, chalkd's port on the management interfaces and the openings.
 // It then sends each connection from a zone to that zone's policy to local, and drops the rest.
 func (f *firewall) input(b *strings.Builder) {
@@ -516,6 +526,8 @@ func (f *firewall) input(b *strings.Builder) {
 	}
 	writeChain(b, "input", "type filter hook input priority filter; policy drop;", lines)
 }
+
+// --8<-- [end:input]
 
 // forward accepts everything if there is no policy between two zones and the ruleset is not closed.
 // Otherwise it accepts the protected traffic, the translated traffic of the NAT64s, which no policy
@@ -997,6 +1009,8 @@ func conntrackSyncOpenings(syncs []derive.Named[derive.ConntrackSyncSpec]) []ope
 	return out
 }
 
+// --8<-- [start:wireguard-openings]
+
 // wireGuardOpenings returns the UDP ports of the WireGuards, open from anywhere, because a peer may
 // send from any address, for example a laptop behind NAT. The tunnel's packets are in the default
 // VRF, even if the interface is in another one.
@@ -1011,6 +1025,8 @@ func wireGuardOpenings(wgs []derive.Named[derive.WireGuardSpec]) []opening {
 	}
 	return out
 }
+
+// --8<-- [end:wireguard-openings]
 
 // resolverOpenings returns DNS's UDP and TCP port 53 of each Resolver, from its clients' ranges to
 // the addresses it listens on, only in its VRF. Sockets in the default VRF do not receive packets

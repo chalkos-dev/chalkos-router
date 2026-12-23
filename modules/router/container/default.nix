@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The router on the container platform. A container runs on its host's kernel and has no udev, so
 # three things differ here:
 #
@@ -7,6 +9,7 @@
 #
 # The host has to load the kernel modules that the router's features use; docs/operate/containers.md
 # lists them. NAT64 uses TAYGA (../nat64).
+
 {
   chalkos-router,
   chalkosLib,
@@ -18,6 +21,7 @@
 }:
 {
   config = lib.mkIf (config.chalkos.platform.name == "container") {
+    # --8<-- [start:conntrack]
     # nf_conntrack_max belongs to the host's kernel and cannot be set from a container's network
     # namespace.
     chalkos.kinds.Router.specRules = [
@@ -27,6 +31,7 @@
         message = "conntrackMax sets net.netfilter.nf_conntrack_max, which a container's network namespace cannot set as its host kernel's; leave it out and set it on the host";
       }
     ];
+    # --8<-- [end:conntrack]
 
     # Elsewhere, udev holds a virtual router's device down before networkd brings it up. It also
     # applies the sysctl.d keys of a new device, such as arp_ignore on a virtual router's devices.

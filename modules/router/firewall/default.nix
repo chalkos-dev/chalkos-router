@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The router's firewall, which replaces NixOS's firewall. It is the nftables table inet router,
 # which the output router-nftables renders from the node's router documents. router-firewall loads
 # it before the network comes up. If nothing is rendered, it loads a fallback ruleset. When the
@@ -80,6 +82,7 @@ in
       "nft_reject_inet"
     ];
 
+    # --8<-- [start:output]
     chalkos.outputs.router-nftables = {
       # Features that open ports add their own kinds to this list.
       inputs = [ "Router" ] ++ lib.attrNames kinds;
@@ -100,6 +103,7 @@ in
       outputs = [ "router-nftables" ];
       reload = [ "router-firewall.service" ];
     };
+    # --8<-- [end:output]
 
     # Ordered like NixOS's nftables service, and after chalkos-config, which renders the ruleset.
     systemd.services.router-firewall = {

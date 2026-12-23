@@ -1,6 +1,6 @@
 ---
 title: "Operations and diagnostics"
-description: "chalkctl router routes and chalkctl router release-hold with their flags, and the 19 diagnostics a router answers with chalkctl node diag: their parameters, roles and features"
+description: "chalkctl router routes and chalkctl router release-hold with their flags, and the diagnostics a router answers with chalkctl node diag: their parameters, roles and features"
 ---
 
 # Operations and diagnostics

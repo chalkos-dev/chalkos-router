@@ -39,6 +39,9 @@ writes a line per family it matches, with the DSCP values in front, as nftables 
 `ip dscp` and `ip6 dscp`. The first line that matches marks the packet and ends the chain. Without
 `PolicyRoute` documents the ruleset has no such chain.
 
+[VRFs and policy routing](course/vrfs-and-policy-routing.md), a chapter of the course, steps a
+packet through the firewall's chains, the kernel's rules and a next hop's table.
+
 ## A mark per target table
 
 A rule's target is a table: a VRF target is its VRF's table, a `table` target its table and a
@@ -60,7 +63,7 @@ the router flavor or the Kubernetes flavor, never both.
 ## A connection keeps the path of its first packet
 
 A rule that matches also keeps its target's table as the connection's mark, `ct mark set
-0x000000c8` for table 200. The chain's second line gives each later packet of the connection in
+0x000000c8` for table 200. The chain's third line gives each later packet of the connection in
 its original direction that table's mark again. The replies take no mark and follow the routes of
 their own direction, `ct direction reply return`, unless a next hop routes them, see below.
 
@@ -91,7 +94,7 @@ A `NextHop` with `routeReplies: true`, as the example's `wanb4`, sends the repli
 connections that come in on its link through itself, not by the main table. The line `meta
 nfproto ipv4 iifname { "wanb0" } ... ct mark set 0x800000c8` gives such a connection, of the next
 hop's family, the next hop's table with the highest bit. The set holds the devices of the link's
-virtual routers too, which the packets to a virtual address come in through. The third line gives
+virtual routers too, which the packets to a virtual address come in through. The fourth line gives
 its forwarded replies the next hop's mark, `0x00020000`, and the route chain `output-routing` the
 router's own, such as those of a WireGuard endpoint or SSH on `wanb0`, see
 [The router's own traffic](#the-routers-own-traffic).
@@ -135,7 +138,7 @@ chain prerouting {
 
 ## The router's own addresses take no policy
 
-The chain's second line, `fib daddr type local return`, ends the chain for a packet to an
+The chain's line `fib daddr type local return` ends the chain for a packet to an
 address of the router before any rule can mark it. Without `iif`, nftables looks the destination
 up in the table of the VRF that the packet's link belongs to: the local table for the default
 VRF, the VRF's table for a VRF's link and for the VRF's device. The line therefore matches on
@@ -345,6 +348,8 @@ Connections keep their tables across the reload.
   connections that come in on it, unless the main table routes their source through that link too.
 - The replies to traffic sent into a VRF come back in the VRF and need a route back in its table,
   from a BGP import or a `Network`'s `[Route] Table=`.
+- The replies to traffic that a rule sends into or out of a VRF with `conntrackZone` come back on
+  a link of another conntrack zone, where conntrack has no entry for their connection.
 - A delivery that adds or removes a target table can renumber the marks. The firewall and networkd
   reload in the same delivery, in no set order. While they reload, a packet may take another
   target's table or the main table.

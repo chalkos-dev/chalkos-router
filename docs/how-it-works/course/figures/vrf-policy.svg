@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 478" role="img">
+  <title>A packet that a policy route steers to a next hop</title>
+  <desc>A panel shows a packet, its mark and the mark of its connection. Below it, a router in three columns. On the left, the packet arrives on lan0 and passes three chains of the prerouting hook: the reverse-path filter, the chain policy-routing and the table of router-probe with its set down. In the middle are the kernel's rules in order of priority: the local table at 0, a rule for a mark at 900, the rule of the VRFs at 1000 and the main table at 32766, and below them networkd, which keeps the rules and the tables. On the right are table 200, with a default route through the next hop and an unreachable default, the link wanb0, the main table with the route of the LAN and a default route, and the link wana0.</desc>
+  <defs>
+    <marker id="vrf-policy-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <g data-part="packet">
+    <rect class="cf-box" x="10" y="10" width="740" height="100" rx="5"/>
+    <text class="cf-label" x="24" y="33">The packet</text>
+    <text class="cf-sub" x="24" y="57">addresses</text>
+    <text class="cf-sub cf-mono" x="150" y="57" data-label="pkt">192.0.2.40 to 198.18.7.9, the first of a connection</text>
+    <text class="cf-sub" x="24" y="77">packet mark</text>
+    <text class="cf-sub cf-mono" x="150" y="77" data-label="pkt-mark">none</text>
+    <text class="cf-sub" x="24" y="97">connection mark</text>
+    <text class="cf-sub cf-mono" x="150" y="97" data-label="ct-mark">none</text>
+  </g>
+
+  <rect class="cf-machine" x="10" y="122" width="740" height="346" rx="8"/>
+  <text class="cf-title" x="22" y="147">r1, the LAN router of the policy example</text>
+
+  <g data-part="f-in">
+    <path class="cf-flow" d="M132,200 V217" marker-end="url(#vrf-policy-arrow)"/>
+  </g>
+  <g data-part="f-rpf">
+    <path class="cf-flow" d="M132,258 V275" marker-end="url(#vrf-policy-arrow)"/>
+  </g>
+  <g data-part="f-pol">
+    <path class="cf-flow" d="M132,328 V345" marker-end="url(#vrf-policy-arrow)"/>
+  </g>
+  <g data-part="f-route">
+    <path class="cf-flow" d="M242,372 H256 V175 H269" marker-end="url(#vrf-policy-arrow)"/>
+  </g>
+  <g data-part="f-lookup200">
+    <path class="cf-flow" d="M490,218 H504 V175 H517" marker-end="url(#vrf-policy-arrow)"/>
+  </g>
+  <g data-part="f-lookupmain">
+    <path class="cf-flow" d="M490,297 H504 V331 H517" marker-end="url(#vrf-policy-arrow)"/>
+  </g>
+  <g data-part="f-out200">
+    <path class="cf-flow" d="M628,242 V261" marker-end="url(#vrf-policy-arrow)"/>
+  </g>
+  <g data-part="f-outmain">
+    <path class="cf-flow" d="M628,398 V417" marker-end="url(#vrf-policy-arrow)"/>
+  </g>
+
+  <g data-part="lan0">
+    <rect class="cf-box" x="22" y="160" width="220" height="40" rx="4"/>
+    <text class="cf-label" x="34" y="177">lan0</text>
+    <text class="cf-sub" x="34" y="193">the LAN, with the servers</text>
+  </g>
+  <g data-part="rpf">
+    <rect class="cf-box" x="22" y="218" width="220" height="40" rx="4"/>
+    <text class="cf-label" x="34" y="235">chain prerouting</text>
+    <text class="cf-sub" x="34" y="251">reverse-path filter, mangle + 10</text>
+  </g>
+  <g data-part="policy">
+    <rect class="cf-box" x="22" y="276" width="220" height="52" rx="4"/>
+    <text class="cf-label" x="34" y="294">chain policy-routing</text>
+    <text class="cf-sub" x="34" y="310">mangle + 20</text>
+    <text class="cf-sub" x="34" y="322" data-label="policy-note">marks what a rule matches</text>
+  </g>
+  <g data-part="probe">
+    <rect class="cf-box" x="22" y="346" width="220" height="52" rx="4"/>
+    <text class="cf-label" x="34" y="364">table inet router-probe</text>
+    <text class="cf-sub" x="34" y="380">mangle + 21</text>
+    <text class="cf-sub cf-mono" x="34" y="392" data-label="set-down">set down: empty</text>
+  </g>
+
+  <g data-part="r0">
+    <rect class="cf-box" x="270" y="160" width="220" height="30" rx="4"/>
+    <text class="cf-sub cf-mono" x="282" y="179">0: lookup local</text>
+  </g>
+  <g data-part="r900">
+    <rect class="cf-box" x="270" y="196" width="220" height="44" rx="4"/>
+    <text class="cf-sub cf-mono" x="282" y="214">900: fwmark 0x20000/0xff0000</text>
+    <text class="cf-sub cf-mono" x="282" y="230">lookup 200</text>
+  </g>
+  <g data-part="r1000">
+    <rect class="cf-box" x="270" y="246" width="220" height="30" rx="4"/>
+    <text class="cf-sub cf-mono" x="282" y="265">1000: lookup [l3mdev-table]</text>
+  </g>
+  <g data-part="r32766">
+    <rect class="cf-box" x="270" y="282" width="220" height="30" rx="4"/>
+    <text class="cf-sub cf-mono" x="282" y="301">32766: lookup main</text>
+  </g>
+  <text class="cf-note" x="282" y="330">the kernel's rules, by priority</text>
+  <g data-part="networkd">
+    <rect class="cf-box" x="270" y="346" width="220" height="52" rx="4"/>
+    <text class="cf-label" x="282" y="364">networkd</text>
+    <text class="cf-sub" x="282" y="380">keeps the rules and the tables,</text>
+    <text class="cf-sub" x="282" y="392">in the Networks of lo and wanb0</text>
+  </g>
+
+  <g data-part="t200">
+    <rect class="cf-box" x="518" y="160" width="220" height="30" rx="4"/>
+    <text class="cf-label" x="530" y="180">table 200, of wanb4</text>
+  </g>
+  <g data-part="via200">
+    <rect class="cf-box" x="518" y="190" width="220" height="26" rx="4"/>
+    <text class="cf-sub cf-mono" x="530" y="207" data-label="via200">default via 198.51.100.130</text>
+  </g>
+  <g data-part="closed200">
+    <rect class="cf-box" x="518" y="216" width="220" height="26" rx="4"/>
+    <text class="cf-sub cf-mono" x="530" y="233">unreachable default</text>
+  </g>
+  <g data-part="wanb0">
+    <rect class="cf-box" x="518" y="262" width="220" height="36" rx="4"/>
+    <text class="cf-label" x="530" y="278">wanb0</text>
+    <text class="cf-sub" x="530" y="292" data-label="wanb0-note">to the next hop wanb4</text>
+  </g>
+  <g data-part="main">
+    <rect class="cf-box" x="518" y="316" width="220" height="30" rx="4"/>
+    <text class="cf-label" x="530" y="336">table main</text>
+  </g>
+  <g data-part="lanroute">
+    <rect class="cf-box" x="518" y="346" width="220" height="26" rx="4"/>
+    <text class="cf-sub cf-mono" x="530" y="363">192.0.2.0/25 dev lan0</text>
+  </g>
+  <g data-part="viamain">
+    <rect class="cf-box" x="518" y="372" width="220" height="26" rx="4"/>
+    <text class="cf-sub cf-mono" x="530" y="389">default via 198.51.100.2</text>
+  </g>
+  <g data-part="wana0">
+    <rect class="cf-box" x="518" y="418" width="220" height="36" rx="4"/>
+    <text class="cf-label" x="530" y="434">wana0</text>
+    <text class="cf-sub" x="530" y="448">the uplink of the main table</text>
+  </g>
+</svg>

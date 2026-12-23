@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # How chalkctl upgrade and the chalkos controller update the routers of a cluster. Routers are
 # updated one at a time, and each is held around its reboot, so that another router carries its
 # routes and virtual addresses.
@@ -20,6 +22,7 @@
 # The cluster is healthy while all sessions are up that have been established since bgpd created
 # them. A session that a delivery has just added does not count until it first comes up, because its
 # peer router may get its config later in the same run.
+
 {
   chalkosLib,
   config,
@@ -65,6 +68,7 @@ in
           maxParallel = 1;
         }
       ];
+      # --8<-- [start:health]
       # There is no boot health check for sessions. A peer that stays down, such as a dead upstream,
       # must pause the run at the ready gate and not roll the router back.
       health = {
@@ -80,9 +84,11 @@ in
         expect = cel "facts.peers.all(p, p.established || p.shutdown || !p.everEstablished)";
         settle = "30s";
       };
+      # --8<-- [end:health]
       phases = {
         beforeReboot = {
           gates = [
+            # --8<-- [start:gate]
             (hooks.peer-carries.on (on.anyOf (cel "role.member && node.name != target.name")) {
               args = peerCarriesArgs;
               disruptive = {
@@ -90,6 +96,7 @@ in
                 reason = cel ''"no other router carries the routes and virtual addresses while " + target.name + " reboots"'';
               };
             })
+            # --8<-- [end:gate]
             # The first gate asks one router, which may not run the target's virtual routers. In a
             # pair, it is the one that takes them over.
             (hooks.peer-carries.on
@@ -115,6 +122,7 @@ in
             for = "15m";
           };
         };
+        # --8<-- [start:ready]
         # If sessions stay down past the timeout, for example because of a dead upstream, the run
         # pauses here and does not fail. The router keeps its new image and stays held.
         ready = {
@@ -123,6 +131,7 @@ in
           onTimeout = "pause";
         };
         afterReboot.actions = [ (hooks.bgp-restore.on on.target { completion = true; }) ];
+        # --8<-- [end:ready]
       };
     };
     # Simulates the holds in virtual time with the scenarios of sim/scenarios and the model

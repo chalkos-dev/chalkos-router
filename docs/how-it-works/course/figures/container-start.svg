@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 410" role="img">
+  <title>The start of the container router r1</title>
+  <desc>A dotted frame on the left is the host. It holds the container runtime, the kernel of the host with the modules it loaded, the directory state/r1 and chalkctl on the workstation. On the right is the container r1 with ten parts in two columns. The first column holds chalkd container-init, systemd, chalkos-config, systemd-networkd and chalkd. The second holds systemd-sysctl, router-firewall, router-links, router-nat64 and FRR. Arrows lead from the runtime to container-init, from chalkctl to the directory state/r1, from that directory to chalkos-config, and from chalkctl to chalkd.</desc>
+  <defs>
+    <marker id="container-start-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-zone" x="10" y="10" width="240" height="390" rx="8"/>
+  <text class="cf-title" x="22" y="35">The host</text>
+
+  <rect class="cf-machine" x="270" y="10" width="480" height="390" rx="8"/>
+  <text class="cf-title" x="282" y="35">The container r1</text>
+
+  <g data-part="f-run">
+    <path class="cf-flow" d="M238,78 H280" marker-end="url(#container-start-arrow)"/>
+  </g>
+  <g data-part="f-mount">
+    <path class="cf-flow" d="M238,218 H280" marker-end="url(#container-start-arrow)"/>
+  </g>
+  <g data-part="f-state">
+    <path class="cf-flow" d="M130,328 V250" marker-end="url(#container-start-arrow)"/>
+    <text class="cf-note" x="138" y="293">node state</text>
+  </g>
+  <g data-part="f-api">
+    <path class="cf-flow" d="M238,358 H280" marker-end="url(#container-start-arrow)"/>
+  </g>
+
+  <g data-part="runtime">
+    <rect class="cf-box" x="22" y="48" width="216" height="60" rx="5"/>
+    <text class="cf-label" x="34" y="69">Docker or containerlab</text>
+    <text class="cf-sub" x="34" y="87">the container runtime</text>
+    <text class="cf-sub" x="34" y="101" data-label="run-note">has started nothing</text>
+  </g>
+  <g data-part="kernel">
+    <rect class="cf-box" x="22" y="118" width="216" height="60" rx="5"/>
+    <text class="cf-label" x="34" y="139">The kernel of the host</text>
+    <text class="cf-sub" x="34" y="157">nf_tables, nf_nat, macvlan and tun</text>
+    <text class="cf-sub" x="34" y="171" data-label="kernel-note">loaded on the host</text>
+  </g>
+  <g data-part="state" data-state="empty">
+    <rect class="cf-box" x="22" y="188" width="216" height="60" rx="5"/>
+    <text class="cf-label cf-mono" x="34" y="209">state/r1</text>
+    <text class="cf-sub" x="34" y="227">the directory at /state</text>
+    <text class="cf-sub" x="34" y="241" data-label="state-note">not written</text>
+  </g>
+  <g data-part="chalkctl">
+    <rect class="cf-box" x="22" y="328" width="216" height="60" rx="5"/>
+    <text class="cf-label" x="34" y="349">chalkctl</text>
+    <text class="cf-sub" x="34" y="367">on the workstation</text>
+    <text class="cf-sub" x="34" y="381" data-label="chalkctl-note">holds the cluster files</text>
+  </g>
+
+  <g data-part="init" data-state="empty">
+    <rect class="cf-box" x="282" y="48" width="224" height="60" rx="5"/>
+    <text class="cf-label" x="294" y="69">chalkd container-init</text>
+    <text class="cf-sub" x="294" y="87">the entry point of the image</text>
+    <text class="cf-sub" x="294" y="101" data-label="init-note">not started</text>
+  </g>
+  <g data-part="systemd" data-state="empty">
+    <rect class="cf-box" x="282" y="118" width="224" height="60" rx="5"/>
+    <text class="cf-label" x="294" y="139">systemd</text>
+    <text class="cf-sub" x="294" y="157">of the image</text>
+    <text class="cf-sub" x="294" y="171" data-label="systemd-note">not started</text>
+  </g>
+  <g data-part="config" data-state="empty">
+    <rect class="cf-box" x="282" y="188" width="224" height="60" rx="5"/>
+    <text class="cf-label" x="294" y="209">chalkos-config</text>
+    <text class="cf-sub" x="294" y="227">renders every output</text>
+    <text class="cf-sub" x="294" y="241" data-label="config-note">not started</text>
+  </g>
+  <g data-part="networkd" data-state="empty">
+    <rect class="cf-box" x="282" y="258" width="224" height="60" rx="5"/>
+    <text class="cf-label" x="294" y="279">systemd-networkd</text>
+    <text class="cf-sub" x="294" y="297">eth1 and the device vrrp6-1</text>
+    <text class="cf-sub" x="294" y="311" data-label="networkd-note">not started</text>
+  </g>
+  <g data-part="chalkd" data-state="empty">
+    <rect class="cf-box" x="282" y="328" width="224" height="60" rx="5"/>
+    <text class="cf-label" x="294" y="349">chalkd</text>
+    <text class="cf-sub" x="294" y="367">the node API on port 50000</text>
+    <text class="cf-sub" x="294" y="381" data-label="chalkd-note">not started</text>
+  </g>
+
+  <g data-part="sysctl" data-state="empty">
+    <rect class="cf-box" x="518" y="48" width="220" height="60" rx="5"/>
+    <text class="cf-label" x="530" y="69">systemd-sysctl</text>
+    <text class="cf-sub" x="530" y="87">the keys of router-sysctl</text>
+    <text class="cf-sub" x="530" y="101" data-label="sysctl-note">not started</text>
+  </g>
+  <g data-part="firewall" data-state="empty">
+    <rect class="cf-box" x="518" y="118" width="220" height="60" rx="5"/>
+    <text class="cf-label" x="530" y="139">router-firewall</text>
+    <text class="cf-sub" x="530" y="157">the table inet router</text>
+    <text class="cf-sub" x="530" y="171" data-label="firewall-note">not started</text>
+  </g>
+  <g data-part="links" data-state="empty">
+    <rect class="cf-box" x="518" y="188" width="220" height="60" rx="5"/>
+    <text class="cf-label" x="530" y="209">router-links</text>
+    <text class="cf-sub" x="530" y="227">in place of udev</text>
+    <text class="cf-sub" x="530" y="241" data-label="links-note">not started</text>
+  </g>
+  <g data-part="nat64" data-state="empty">
+    <rect class="cf-box" x="518" y="258" width="220" height="60" rx="5"/>
+    <text class="cf-label" x="530" y="279">router-nat64</text>
+    <text class="cf-sub" x="530" y="297">the namespace nat64-lan</text>
+    <text class="cf-sub" x="530" y="311" data-label="nat64-note">not started</text>
+  </g>
+  <g data-part="frr" data-state="empty">
+    <rect class="cf-box" x="518" y="328" width="220" height="60" rx="5"/>
+    <text class="cf-label" x="530" y="349">FRR</text>
+    <text class="cf-sub" x="530" y="367">zebra and vrrpd</text>
+    <text class="cf-sub" x="530" y="381" data-label="frr-note">not started</text>
+  </g>
+</svg>

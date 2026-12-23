@@ -19,6 +19,9 @@ bgp:
 
 The node's own services stay in the default VRF, which holds every link that no VRF holds.
 
+[VRFs and policy routing](course/vrfs-and-policy-routing.md), a chapter of the course, shows the
+units and programs behind a router's VRFs in a figure to explore.
+
 ## Management stays in the default VRF
 
 chalkd, chrony, the node's own name resolution, image pulls and the health check's connection to
@@ -99,8 +102,8 @@ VRF=tenant
 ## Membership follows how networkd picks a Network
 
 networkd applies to a link the first `.network` file, by file name, whose `[Match]` matches it.
-The router's model in `pkg/derive`, which every renderer builds, reads the `Network` documents the same way, so `VRF=` lands on the file that networkd applies to
-each of a VRF's links:
+The router's model in `pkg/derive`, which every renderer builds, reads the `Network` documents the
+same way, so `VRF=` lands on the file that networkd applies to each of a VRF's links:
 
 - It reads `Name=` as systemd does. A value splits into words at white space, an empty value
   resets the words before it, and a value whose first word starts with `!` negates all its words.
@@ -120,9 +123,10 @@ names another VRF. A `Network` whose own `VRF=` an earlier `Network` hides from 
 refused, with the remedies: give the earlier one the same `VRF=`, rename it to sort after, or drop
 the `VRF=`. It refuses a backslash in `Name=`, which systemd reads as an escape, and a bracket
 expression it cannot match as `fnmatch` does, such as `eth[0` or a class like `[[:digit:]]`. Every
-renderer builds the model when the router renders its config, at a delivery and at boot, and the
-first renderer that refuses fails the delivery. The model refuses the VRFs' links first. The checks that read the links run once those pass, and report every fault they find at
-once.
+renderer builds the model when the router renders its config, at a delivery and at boot. chalkd
+runs every renderer, and each one that refuses fails the delivery. The model refuses the VRFs'
+links first. The checks that read the links run once those pass, and report every fault they find
+at once.
 
 The renderer of the output `networkd` also refuses a networkd document named as a VRF's units and
 a `NetDev` that creates a device of a VRF's name, in any `[NetDev]` section and any value of its

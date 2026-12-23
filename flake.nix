@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 {
   description = "chalkos-router: the router flavor of chalkos, a network OS built from NixOS modules";
 
@@ -21,6 +23,7 @@
       frr = pkgs.callPackage ./nix/packages/frr.nix { };
       # The documentation site, published at router.chalkos.dev.
       docs = import ./nix/docs { inherit pkgs chalkos; };
+      # --8<-- [start:images]
       # One router image per platform, router-<platform>, in the format mkImages expects.
       imageList =
         map
@@ -34,6 +37,7 @@
             "metal"
             "container"
           ];
+      # --8<-- [end:images]
       images = chalkos.lib.mkImages {
         # The e2e tests install the nodes with the test secrets' admin certificate, so their cluster
         # CA has to be the Bootstrap CA.

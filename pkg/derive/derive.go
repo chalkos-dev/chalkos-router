@@ -1,4 +1,4 @@
-// Package derive is the model of the router flavor's kinds, which its renderers and validator use.
+// Package derive is the model of the router flavor's kinds, which its renderers use.
 // It decodes the documents of a renderer's input into the kinds' specs, with their schema defaults.
 package derive
 

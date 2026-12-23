@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # A LAN router with two uplinks and a VRF. The LAN is on lan0 and lan1. The main table routes it out
 # of wana0, and the VRF transit contains vt0.
 #
@@ -98,6 +100,7 @@ spec:
     - match: {source: {cidrs: ["2001:db8:b::1/128"]}}
       to: {nextHop: wanb6}
 ---
+# --8<-- [start:servers]
 apiVersion: router.chalkos.dev/v1alpha1
 kind: PolicyRoute
 metadata: {name: servers}
@@ -120,6 +123,7 @@ spec:
   # While 198.18.0.53 does not answer echo requests, new connections that a rule sends through wanb4
   # use the main table and leave through wana0.
   probe: {addresses: [198.18.0.53]}
+# --8<-- [end:servers]
 ---
 apiVersion: router.chalkos.dev/v1alpha1
 kind: NextHop

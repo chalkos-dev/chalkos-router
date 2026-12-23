@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 444" role="img">
+  <title>The time server, one feature of the router flavor, from its image option to a node</title>
+  <desc>The image option chalkos.router.ntp.enable stands on top. Below it, the left column holds what the directory modules/router/ntp adds to an image, and the right column holds what each addition does on a node whose config has a TimeServer document. The kind TimeServer checks the document. The output chrony-server renders the file server.conf. The kind is also an input of the output router-nftables, whose renderer writes two rules into ruleset.nft. The effect chrony-server restarts chronyd.service. The diagnostic ntp-clients prints the clients chrony answered. Two tests of refusals run in the image's checks, without a node.</desc>
+  <defs>
+    <marker id="anatomy-feature-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <g data-part="option">
+    <rect class="cf-box" x="10" y="10" width="740" height="44" rx="5"/>
+    <text class="cf-label" x="22" y="29">image option</text>
+    <text class="cf-sub cf-mono" x="22" y="45">chalkos.router.ntp.enable</text>
+    <text class="cf-label cf-mono" x="418" y="37" data-label="option">true, the default</text>
+  </g>
+
+  <rect class="cf-zone" x="10" y="66" width="344" height="368" rx="6"/>
+  <text class="cf-note" x="22" y="83">in the image, from modules/router/ntp</text>
+  <rect class="cf-zone" x="406" y="66" width="344" height="368" rx="6"/>
+  <text class="cf-note" x="418" y="83">on a node, from a TimeServer document</text>
+
+  <g data-part="kind">
+    <rect class="cf-box" x="22" y="94" width="320" height="46" rx="5"/>
+    <text class="cf-label" x="34" y="113">the kind TimeServer</text>
+    <text class="cf-sub" x="34" y="130">its schema and its rules, from kinds.nix</text>
+  </g>
+  <g data-part="f-kind">
+    <path class="cf-flow" d="M342,117 H416" marker-end="url(#anatomy-feature-arrow)"/>
+    <text class="cf-note cf-middle" x="380" y="110">checks</text>
+  </g>
+  <g data-part="doc">
+    <rect class="cf-box" x="418" y="94" width="320" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(706,105)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="430" y="113">the document TimeServer ntp</text>
+    <text class="cf-sub" x="430" y="130" data-label="doc">listen, allow and localStratum</text>
+  </g>
+
+  <g data-part="output">
+    <rect class="cf-box" x="22" y="150" width="320" height="46" rx="5"/>
+    <text class="cf-label" x="34" y="169">the output chrony-server</text>
+    <text class="cf-sub" x="34" y="186">a renderer and a check, both chalkos-router</text>
+  </g>
+  <g data-part="f-output">
+    <path class="cf-flow" d="M342,173 H416" marker-end="url(#anatomy-feature-arrow)"/>
+    <text class="cf-note cf-middle" x="380" y="166">renders</text>
+  </g>
+  <g data-part="conf">
+    <rect class="cf-box" x="418" y="150" width="320" height="46" rx="5"/>
+    <text class="cf-label cf-mono" x="430" y="169">chrony-server/server.conf</text>
+    <text class="cf-sub" x="430" y="186">four lines of chrony's config</text>
+  </g>
+
+  <g data-part="fw">
+    <rect class="cf-box" x="22" y="206" width="320" height="46" rx="5"/>
+    <text class="cf-label" x="34" y="225">an input of the output router-nftables</text>
+    <text class="cf-sub" x="34" y="242">the firewall's renderer reads the kind too</text>
+  </g>
+  <g data-part="f-fw">
+    <path class="cf-flow" d="M342,229 H416" marker-end="url(#anatomy-feature-arrow)"/>
+    <text class="cf-note cf-middle" x="380" y="222">renders</text>
+  </g>
+  <g data-part="rules">
+    <rect class="cf-box" x="418" y="206" width="320" height="46" rx="5"/>
+    <text class="cf-label cf-mono" x="430" y="225">router-nftables/ruleset.nft</text>
+    <text class="cf-sub" x="430" y="242">two rules that accept NTP, one a family</text>
+  </g>
+
+  <g data-part="effect">
+    <rect class="cf-box" x="22" y="262" width="320" height="46" rx="5"/>
+    <text class="cf-label" x="34" y="281">the effect chrony-server</text>
+    <text class="cf-sub" x="34" y="298">due when the output changes, after the firewall</text>
+  </g>
+  <g data-part="f-effect">
+    <path class="cf-flow" d="M342,285 H416" marker-end="url(#anatomy-feature-arrow)"/>
+    <text class="cf-note cf-middle" x="380" y="278">restarts</text>
+  </g>
+  <g data-part="chronyd">
+    <rect class="cf-box" x="418" y="262" width="320" height="46" rx="5"/>
+    <text class="cf-label cf-mono" x="430" y="281">chronyd.service</text>
+    <text class="cf-sub" x="430" y="298" data-label="chronyd">a unit of the base, on every node</text>
+  </g>
+
+  <g data-part="diag">
+    <rect class="cf-box" x="22" y="318" width="320" height="46" rx="5"/>
+    <text class="cf-label" x="34" y="337">the diagnostic ntp-clients</text>
+    <text class="cf-sub" x="34" y="354">runs chronyc, for a caller with the role reader</text>
+  </g>
+  <g data-part="f-diag">
+    <path class="cf-flow" d="M342,341 H416" marker-end="url(#anatomy-feature-arrow)"/>
+    <text class="cf-note cf-middle" x="380" y="334">prints</text>
+  </g>
+  <g data-part="answer">
+    <rect class="cf-box" x="418" y="318" width="320" height="46" rx="5"/>
+    <text class="cf-label" x="430" y="337">the clients chrony answered</text>
+    <text class="cf-sub" x="430" y="354">and its counts of requests</text>
+  </g>
+
+  <g data-part="tests">
+    <rect class="cf-box" x="22" y="374" width="320" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(310,385)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="34" y="393">two tests of refusals</text>
+    <text class="cf-sub" x="34" y="410">configs of ntp/tests that the image refuses</text>
+    <text class="cf-sub" x="430" y="393">The tests run in the image's checks,</text>
+    <text class="cf-sub" x="430" y="408">without a node.</text>
+  </g>
+</svg>

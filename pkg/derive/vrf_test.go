@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package derive
 
 import (
@@ -5,6 +7,8 @@ import (
 	"strings"
 	"testing"
 )
+
+// --8<-- [start:links]
 
 // A link is in the VRF whose document lists it or whose Network has VRF=. A Network is in the VRF
 // of the links it is the first to match.
@@ -32,6 +36,8 @@ func TestVRFLinks(t *testing.T) {
 		t.Errorf("networks = %v, want %v", got.Networks, want)
 	}
 }
+
+// --8<-- [end:links]
 
 // networkd puts a link in the VRF of the Network it uses. If that Network has other [Match] keys,
 // the VRF is unclear, unless a later Network without such keys matches the link.

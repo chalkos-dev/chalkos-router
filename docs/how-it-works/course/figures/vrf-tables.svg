@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 452" role="img">
+  <title>The VRFs of a router and what takes part in them</title>
+  <desc>A router with the default VRF and the VRFs internet and tenant. At the top, the output networkd holds three units: the netdev of the VRF tenant, the network of its device and the network of its links. In the middle, each VRF is a column: its device, its routing table, which ends in an unreachable default, and its links. The default VRF holds chalkd, the main table and the link eth0. An arrow between the tables of internet and tenant stands for routes that BGP imports. At the bottom are router-vrf.service, FRR, the firewall and the services that run once for each VRF.</desc>
+  <defs>
+    <marker id="vrf-tables-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="740" height="432" rx="8"/>
+  <text class="cf-title" x="22" y="35">r1, the edge of the VRF example</text>
+
+  <rect class="cf-zone" x="16" y="46" width="728" height="84" rx="6"/>
+  <text class="cf-note" x="28" y="62">the output networkd, in /run/systemd/network</text>
+  <g data-part="netdev">
+    <rect class="cf-box" x="28" y="70" width="224" height="50" rx="4"/>
+    <text class="cf-sub cf-mono" x="40" y="90">00-vrf-tenant.netdev</text>
+    <text class="cf-sub" x="40" y="108">Kind=vrf and Table=200</text>
+  </g>
+  <g data-part="devnet">
+    <rect class="cf-box" x="268" y="70" width="224" height="50" rx="4"/>
+    <text class="cf-sub cf-mono" x="280" y="90">00-vrf-tenant.network</text>
+    <text class="cf-sub" x="280" y="108">brings it up and ends its table</text>
+  </g>
+  <g data-part="member">
+    <rect class="cf-box" x="508" y="70" width="224" height="50" rx="4"/>
+    <text class="cf-sub cf-mono" x="520" y="90">30-tenant.network</text>
+    <text class="cf-sub" x="520" y="108">VRF=tenant, set by the renderer</text>
+  </g>
+
+  <rect class="cf-zone" x="22" y="142" width="232" height="218" rx="6"/>
+  <text class="cf-label" x="34" y="162">the default VRF</text>
+  <rect class="cf-zone" x="264" y="142" width="232" height="218" rx="6"/>
+  <text class="cf-label" x="276" y="162">VRF internet</text>
+  <rect class="cf-zone" x="506" y="142" width="232" height="218" rx="6"/>
+  <text class="cf-label" x="518" y="162">VRF tenant</text>
+
+  <g data-part="f-lookup-main">
+    <path class="cf-flow" d="M138,314 V273" marker-end="url(#vrf-tables-arrow)"/>
+  </g>
+  <g data-part="f-lookup-100">
+    <path class="cf-flow" d="M380,314 V297" marker-end="url(#vrf-tables-arrow)"/>
+  </g>
+  <g data-part="f-lookup">
+    <path class="cf-flow" d="M622,314 V297" marker-end="url(#vrf-tables-arrow)"/>
+  </g>
+  <g data-part="f-import">
+    <path class="cf-flow" d="M485,252 H517" marker-start="url(#vrf-tables-arrow)" marker-end="url(#vrf-tables-arrow)"/>
+  </g>
+
+  <g data-part="chalkd">
+    <rect class="cf-box" x="34" y="172" width="208" height="40" rx="4"/>
+    <text class="cf-label" x="46" y="189">chalkd, chrony, image pulls</text>
+    <text class="cf-sub" x="46" y="205">sockets of the default VRF</text>
+  </g>
+  <g data-part="main">
+    <rect class="cf-box" x="34" y="232" width="208" height="40" rx="4"/>
+    <text class="cf-label" x="46" y="249">table main</text>
+    <text class="cf-sub" x="46" y="265">the routes of every link no VRF holds</text>
+  </g>
+  <g data-part="eth0">
+    <rect class="cf-box" x="34" y="316" width="208" height="36" rx="4"/>
+    <text class="cf-label" x="46" y="332">eth0</text>
+    <text class="cf-sub" x="46" y="346">management</text>
+  </g>
+
+  <g data-part="dev-internet">
+    <rect class="cf-box" x="276" y="172" width="208" height="40" rx="4"/>
+    <text class="cf-label" x="288" y="189">device internet</text>
+    <text class="cf-sub" x="288" y="205">a link of the kind vrf</text>
+  </g>
+  <g data-part="t100">
+    <rect class="cf-box" x="276" y="232" width="208" height="40" rx="4"/>
+    <text class="cf-label" x="288" y="249">table 100</text>
+    <text class="cf-sub" x="288" y="265">the routes of eth1 and of its BGP</text>
+  </g>
+  <g data-part="closed-100">
+    <rect class="cf-box" x="276" y="272" width="208" height="24" rx="4"/>
+    <text class="cf-sub cf-mono" x="288" y="288">unreachable default</text>
+  </g>
+  <g data-part="eth1">
+    <rect class="cf-box" x="276" y="316" width="208" height="36" rx="4"/>
+    <text class="cf-label" x="288" y="332">eth1</text>
+    <text class="cf-sub" x="288" y="346">the uplink to the transit provider</text>
+  </g>
+
+  <g data-part="dev-tenant">
+    <rect class="cf-box" x="518" y="172" width="208" height="40" rx="4"/>
+    <text class="cf-label" x="530" y="189">device tenant</text>
+    <text class="cf-sub" x="530" y="205">a link of the kind vrf</text>
+  </g>
+  <g data-part="t200">
+    <rect class="cf-box" x="518" y="232" width="208" height="40" rx="4"/>
+    <text class="cf-label" x="530" y="249">table 200</text>
+    <text class="cf-sub" x="530" y="265">the routes of its links and its BGP</text>
+  </g>
+  <g data-part="closed">
+    <rect class="cf-box" x="518" y="272" width="208" height="24" rx="4"/>
+    <text class="cf-sub cf-mono" x="530" y="288">unreachable default</text>
+  </g>
+  <g data-part="links-tenant">
+    <rect class="cf-box" x="518" y="316" width="208" height="36" rx="4"/>
+    <text class="cf-label" x="530" y="332">eth2, swp1, swp2</text>
+    <text class="cf-sub" x="530" y="346">the links to the tenant's leaves</text>
+  </g>
+
+  <g data-part="prune">
+    <rect class="cf-box" x="22" y="374" width="170" height="54" rx="4"/>
+    <text class="cf-label" x="34" y="396">router-vrf.service</text>
+    <text class="cf-sub" x="34" y="414">removes stale devices</text>
+  </g>
+  <g data-part="frr">
+    <rect class="cf-box" x="204" y="374" width="170" height="54" rx="4"/>
+    <text class="cf-label" x="216" y="396">FRR</text>
+    <text class="cf-sub" x="216" y="414">a BGP instance for each VRF</text>
+  </g>
+  <g data-part="firewall">
+    <rect class="cf-box" x="386" y="374" width="170" height="54" rx="4"/>
+    <path class="cf-glyph" transform="translate(524,381)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="398" y="396">the firewall</text>
+    <text class="cf-sub" x="398" y="414">matches device and link</text>
+  </g>
+  <g data-part="services">
+    <rect class="cf-box" x="568" y="374" width="170" height="54" rx="4"/>
+    <text class="cf-label" x="580" y="396">per-VRF services</text>
+    <text class="cf-sub" x="580" y="414">bound to the VRF's device</text>
+  </g>
+</svg>

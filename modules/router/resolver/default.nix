@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The router's DNS resolvers, run by Unbound. The output unbound renders their whole config from the
 # Resolver documents:
 #
@@ -91,6 +93,7 @@ in
     };
     environment.etc."unbound/unbound.conf".source = lib.mkForce rendered;
 
+    # --8<-- [start:pattern]
     chalkos.outputs.unbound = {
       # The VRFs and Networks show which VRF each listen address is in.
       inputs = lib.attrNames kinds ++ [
@@ -110,6 +113,7 @@ in
       reload = [ "unbound.service" ];
       after = [ "router-nftables" ];
     };
+    # --8<-- [end:pattern]
     # Starts Unbound when the default VRF gets a resolver and stops it when the resolver is removed.
     # The restart stops it because the unit's condition is then false.
     chalkos.effects.unbound-start = {

@@ -14,6 +14,9 @@ whole config of each `Resolver` document, one resolver per VRF. The documents na
 independently: a NAT64 names the prefix it translates, a resolver the prefix it synthesises in,
 and `BGP.spec.networks` the prefix BGP announces.
 
+[Edge services](course/edge-services.md), a chapter of the course, steps one connection through
+DNS64 and NAT64, from an IPv6-only client to an IPv4-only host.
+
 ## The output jool renders an instance and a link per NAT64
 
 `chalkos-router render jool` writes two files per `NAT64`, named after it. The edge of
@@ -166,8 +169,8 @@ networkd document of that name, a `NetDev` that creates a device of the link's n
 `chalkos-router render jool` writes. A file it refuses fails the unit, and no instance changes. When
 an instance has an explicit pool, it then reads the router's IPv4 addresses, those from DHCP
 included, which the rules cannot see. A pool that holds one fails the unit too, before any instance
-changes: `chalkos-router: NAT64 edge: the pool entry 192.0.2.252/30 holds 192.0.2.253, an address of
-the link eth0, …`.
+changes: `chalkd router nat64: NAT64 edge: the pool entry 192.0.2.252/30 holds 192.0.2.253, an
+address of the link eth0, …`.
 2. Per instance, it creates the namespace, turns forwarding off inside it, and creates the veth
    pair. A link whose other end is not in the namespace is made anew. A device of the link's name
    and another kind, such as a dummy, stays, and the instance fails.

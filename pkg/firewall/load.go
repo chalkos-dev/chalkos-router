@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 // Package firewall loads the router's rendered firewall ruleset or a fallback.
 package firewall
 
@@ -14,6 +16,8 @@ import (
 // ErrRefused is returned by Load if nft refused the rendered ruleset and the fallback was loaded
 // instead.
 var ErrRefused = errors.New("nft refused the rendered ruleset; the fallback ruleset is loaded")
+
+// --8<-- [start:load]
 
 // Load loads the rendered ruleset with nft. If there is none, as in maintenance mode or when
 // rendering failed, it loads the ruleset fallback, which forwards nothing. If nft refuses the
@@ -38,3 +42,5 @@ func Load(ctx context.Context, run tool.Runner, ruleset, fallback string, stderr
 	}
 	return ErrRefused
 }
+
+// --8<-- [end:load]

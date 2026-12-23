@@ -15,9 +15,9 @@ The module brings:
 - `chalkos-router-frr fill`, which fills the peers' passwords into the config from the unit's
   credentials;
 - `chalkos-router-frr reload`, which applies a changed config without a restart;
-- the diagnostics `bgp-summary`, `bgp-neighbor`, `bgp-route` and `bfd-peers`, with `ospf`
-  `ospf-neighbors` and `ospf6-neighbors`, and with `vrrp` `vrrp`, which
-  [Operations and diagnostics](operations.md#the-routers-own) lists.
+- the diagnostics `bgp-summary`, `bgp-neighbor`, `bgp-route` and `bfd-peers`. The option `ospf`
+  adds `ospf-neighbors` and `ospf6-neighbors`. The option `vrrp` adds the diagnostic `vrrp`.
+  [Operations and diagnostics](operations.md#the-routers-own) lists them.
 
 ## Use it in an image
 

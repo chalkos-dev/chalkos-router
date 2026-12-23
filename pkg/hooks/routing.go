@@ -16,8 +16,7 @@ import (
 const sessionsWait = 5 * time.Second
 
 // Routing returns OK once the router routes, and RETRY until then, for example after a boot. A
-// boot's health check and a run's ready gate wait for it. The router routes if all of these are
-// true:
+// run's ready gate waits for it. The router routes if all of these are true:
 //
 //   - Each BGP session is established, except those that the config shuts down. If the router has
 //     sessions, at least one is established. The same applies to the sessions in the VRF of each of

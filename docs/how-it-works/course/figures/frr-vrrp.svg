@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 358" role="img">
+  <title>Two routers share a virtual router, and r1 tracks its uplink</title>
+  <desc>Two machines on one LAN. On the left is r1, whose VRRP document gives the virtual router 1 the priority 200 and tracks the link wan0 at the priority 50. router-vrrp-track follows the links and routes of r1 and reloads frr.service, whose fill writes the priority that vrrpd runs. vrrpd on r1 is the master, and its devices vrrp4-1 and vrrp6-1 are up and hold the virtual addresses. On the right is r2, at the default priority 100, whose vrrpd is the backup and holds its devices down. The hosts of the LAN send to the virtual MAC address, which the master answers.</desc>
+  <defs>
+    <marker id="frr-vrrp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="508" height="280" rx="8"/>
+  <text class="cf-title" x="22" y="35">r1</text>
+  <text class="cf-sub" x="50" y="35">tracks its uplink</text>
+  <rect class="cf-machine" x="566" y="10" width="184" height="280" rx="8"/>
+  <text class="cf-title" x="578" y="35">r2</text>
+  <text class="cf-sub" x="606" y="35">tracks nothing</text>
+
+  <g data-part="f-track">
+    <path class="cf-flow" d="M262,167 H266" marker-end="url(#frr-vrrp-arrow)"/>
+  </g>
+  <g data-part="f-r1">
+    <path class="cf-flow" d="M387,304 V282" marker-end="url(#frr-vrrp-arrow)"/>
+  </g>
+  <g data-part="f-r2" data-state="absent">
+    <path class="cf-flow" d="M658,304 V282" marker-end="url(#frr-vrrp-arrow)"/>
+  </g>
+
+  <g data-part="r1-doc">
+    <rect class="cf-box" x="22" y="48" width="300" height="70" rx="5"/>
+    <text class="cf-label" x="32" y="65">VRRP lan</text>
+    <text class="cf-sub" x="32" y="81">interface lan0, vrid 1, priority 200</text>
+    <text class="cf-sub" x="32" y="95">track: links wan0, priority 50</text>
+    <text class="cf-sub" x="32" y="109">addresses 192.0.2.1 and 2001:db8:1::1</text>
+  </g>
+  <g data-part="r1-wan" data-state="active">
+    <rect class="cf-box" x="330" y="48" width="176" height="70" rx="5"/>
+    <text class="cf-label" x="340" y="65">wan0</text>
+    <text class="cf-sub" x="340" y="81">the uplink of r1</text>
+    <text class="cf-sub" x="340" y="95" data-label="r1-wan-state">carrier: up</text>
+  </g>
+
+  <g data-part="r1-track">
+    <rect class="cf-box" x="22" y="136" width="238" height="62" rx="5"/>
+    <text class="cf-label" x="32" y="153">router-vrrp-track</text>
+    <text class="cf-sub" x="32" y="169">follows links and routes over netlink</text>
+    <text class="cf-sub" x="32" y="183" data-label="track-note">waits for a change</text>
+  </g>
+  <g data-part="r1-fill">
+    <rect class="cf-box" x="268" y="136" width="238" height="62" rx="5"/>
+    <text class="cf-label" x="278" y="153">frr.service, fill and reload</text>
+    <text class="cf-sub" x="278" y="169" data-label="r1-line">the fill writes vrrp 1 priority 200</text>
+    <text class="cf-sub" x="278" y="183" data-label="r1-why">nothing that r1 tracks is down</text>
+  </g>
+
+  <g data-part="r1-vrrpd" data-state="active">
+    <rect class="cf-box" x="22" y="216" width="238" height="62" rx="5"/>
+    <text class="cf-label" x="32" y="233">vrrpd</text>
+    <text class="cf-sub" x="32" y="249" data-label="r1-role">Master of the virtual router 1</text>
+    <text class="cf-sub" x="32" y="263" data-label="r1-prio">advertises the priority 200</text>
+  </g>
+  <g data-part="r1-dev" data-state="active">
+    <rect class="cf-box" x="268" y="216" width="238" height="62" rx="5"/>
+    <text class="cf-label" x="278" y="233">vrrp4-1 and vrrp6-1</text>
+    <text class="cf-sub" x="278" y="249">macvlan devices on lan0</text>
+    <text class="cf-sub" x="278" y="263" data-label="r1-dev-state">up, with the virtual addresses</text>
+  </g>
+
+  <g data-part="r2-doc">
+    <rect class="cf-box" x="576" y="48" width="164" height="70" rx="5"/>
+    <text class="cf-label" x="586" y="65">VRRP lan</text>
+    <text class="cf-sub" x="586" y="81">interface lan0, vrid 1</text>
+    <text class="cf-sub" x="586" y="95">priority 100 and preempt,</text>
+    <text class="cf-sub" x="586" y="109">the defaults</text>
+  </g>
+  <g data-part="r2-vrrpd" data-state="inactive">
+    <rect class="cf-box" x="576" y="136" width="164" height="62" rx="5"/>
+    <text class="cf-label" x="586" y="153">vrrpd</text>
+    <text class="cf-sub" x="586" y="169" data-label="r2-role">Backup</text>
+    <text class="cf-sub" x="586" y="183">runs the priority 100</text>
+  </g>
+  <g data-part="r2-dev" data-state="inactive">
+    <rect class="cf-box" x="576" y="216" width="164" height="62" rx="5"/>
+    <text class="cf-label" x="586" y="233">vrrp4-1 and vrrp6-1</text>
+    <text class="cf-sub" x="586" y="249">macvlan devices on lan0</text>
+    <text class="cf-sub" x="586" y="263" data-label="r2-dev-state">held down by vrrpd</text>
+  </g>
+
+  <g data-part="lan">
+    <rect class="cf-box" x="10" y="306" width="740" height="42" rx="5"/>
+    <text class="cf-label" x="22" y="323">hosts on the LAN</text>
+    <text class="cf-sub" x="22" y="339" data-label="lan-gw">send to the gateway 192.0.2.1 at the MAC address 00:00:5e:00:01:01, which r1 answers</text>
+  </g>
+</svg>

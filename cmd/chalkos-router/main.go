@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 // chalkos-router runs the router flavor's commands on a node:
 //
 //	chalkos-router render router-sysctl
@@ -320,6 +322,8 @@ func main() {
 	}
 }
 
+// --8<-- [start:report]
+
 // printRefusals prints the refusals in err to w as a report. It prints nothing if there are none.
 // Line breaks and other runes that refusals.Unprintable reports become spaces. A refusal that does
 // not fit the report's format is left out; main still prints it on standard error.
@@ -339,6 +343,8 @@ func printRefusals(w io.Writer, err error) {
 		_, _ = w.Write(data)
 	}
 }
+
+// --8<-- [end:report]
 
 func run(args []string) error {
 	switch {
