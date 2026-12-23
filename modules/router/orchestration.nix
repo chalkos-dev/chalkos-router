@@ -3,8 +3,9 @@
 # routes and virtual addresses.
 #
 # 1. Before the reboot, a gate waits until another router has its sessions up and its virtual routers
-#    running, and until each virtual router that the target is master of has a backup. With fewer
-#    than two routers, the gate asks to accept the disruption.
+#    running, and until each virtual router that the target is master of has a backup. With more than
+#    two routers, a second gate waits for each router that backs up one of them, since any of these
+#    may take it over. With fewer than two routers, the first gate asks to accept the disruption.
 # 2. The router announces a graceful shutdown, so its peers move to other paths while the sessions
 #    stay up. It also shuts down its virtual routers, so another router takes over their addresses.
 # 3. After the reboot, the router is ready when its sessions are up again.
@@ -28,6 +29,21 @@
 let
   inherit (chalkosLib) cel on;
   hooks = config.chalkos.hooks;
+  # The arguments of peer-carries. masters lists the virtual routers that the target is master of.
+  # backups lists, for each other router, those it runs as backup. Both come from the routers' facts,
+  # as "<vrid> (<family>)". A router uses each virtual router ID only once. Routers of different
+  # links that use the same ID are not told apart.
+  peerCarriesArgs = {
+    away = cel "target.name";
+    masters = cel ''
+      has(target.status.router) ? target.status.router.vrrp.filter(v, v.state == "Master")
+        .map(v, string(v.vrid) + " (" + v.family + ")") : []
+    '';
+    backups = cel ''
+      cluster.nodes.filter(n, n.name != target.name && n.role.member && has(n.status.router))
+        .map(n, n.status.router.vrrp.filter(v, v.state == "Backup").map(v, string(v.vrid) + " (" + v.family + ")"))
+    '';
+  };
 in
 {
   config = lib.mkIf config.chalkos.router.bgp.enable {
@@ -62,24 +78,25 @@ in
         beforeReboot = {
           gates = [
             (hooks.peer-carries.on (on.anyOf (cel "role.member && node.name != target.name")) {
-              args.away = cel "target.name";
-              # masters lists the virtual routers that the target is master of. backups lists, for
-              # each other router, those it runs as backup. Both come from the routers' facts, as
-              # "<vrid> (<family>)". A router uses each virtual router ID only once, so the link is
-              # not needed.
-              args.masters = cel ''
-                has(target.status.router) ? target.status.router.vrrp.filter(v, v.state == "Master")
-                  .map(v, string(v.vrid) + " (" + v.family + ")") : []
-              '';
-              args.backups = cel ''
-                cluster.nodes.filter(n, n.name != target.name && n.role.member && has(n.status.router))
-                  .map(n, n.status.router.vrrp.filter(v, v.state == "Backup").map(v, string(v.vrid) + " (" + v.family + ")"))
-              '';
+              args = peerCarriesArgs;
               disruptive = {
                 when = cel "cluster.nodes.filter(n, n.role.member).size() < 2";
                 reason = cel ''"no other router carries the routes and virtual addresses while " + target.name + " reboots"'';
               };
             })
+            # The first gate asks one router, which may not run the target's virtual routers. In a
+            # pair, it is the one that takes them over.
+            (hooks.peer-carries.on
+              (on.each (cel ''
+                role.member && node.name != target.name && has(node.status.router) && has(target.status.router) &&
+                node.status.router.vrrp.exists(b, b.state == "Backup" &&
+                  target.status.router.vrrp.exists(m, m.state == "Master" && m.vrid == b.vrid && m.family == b.family))
+              ''))
+              {
+                when = cel "cluster.nodes.filter(n, n.role.member).size() > 2";
+                args = peerCarriesArgs;
+              }
+            )
           ];
           actions = [ (hooks.bgp-shutdown.on on.target { }) ];
           timeout = "5m";

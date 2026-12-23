@@ -67,7 +67,9 @@ For each router, the run does this:
    static routes alone, needs none. It also answers DENIED while the routers' facts show no other
    router that runs as `Backup` a virtual router the rebooting router is master of. The hook does
    not compare routes: it answers OK even when the other router lacks a route that only the
-   rebooting router carries. While it answers DENIED, the run asks again for up to 5 minutes, and
+   rebooting router carries. With three or more routers, the run also asks every
+   router that backs up a virtual router the rebooting router is master of, since any of them may
+   take it over. While a router asked answers DENIED, the run asks again for up to 5 minutes, and
    then pauses.
 3. The router shuts down its sessions gracefully. The `bgp-shutdown` hook adds
    `bgp graceful-shutdown` (RFC 8326) to each of its BGP instances. Its peers lower the preference
@@ -162,8 +164,8 @@ paths where they have any.
 
 Two waits pause the run rather than fail it:
 
-- Before the reboot, when no other router's `peer-carries` hook answers OK within 5 minutes,
-  such as when `r2` has a session down. `r1` keeps its current image and is not shut down.
+- Before the reboot, when the `peer-carries` hook of a router the run asks does not answer OK within
+  5 minutes, such as when `r2` has a session down. `r1` keeps its current image and is not shut down.
 - At the ready gate, when the rebooted router's sessions stay down for 5 minutes, such as
   with an upstream peer that is down. The router keeps its new image, because its boot is
   healthy, and stays held. The run does not take the next router.
