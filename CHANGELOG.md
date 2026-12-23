@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.18.0](https://github.com/chalkos-dev/chalkos-router/compare/v0.17.2...v0.18.0) (2026-12-23)
+
+
+### Features
+
+* **bgp:** set the source address of the routes BGP installs ([#145](https://github.com/chalkos-dev/chalkos-router/issues/145)) ([b0b3133](https://github.com/chalkos-dev/chalkos-router/commit/b0b3133c4e38cf070f627f417707d8fa29e03d3a))
+* **bgp:** show a peer another AS with localAS ([#155](https://github.com/chalkos-dev/chalkos-router/issues/155)) ([87bdba1](https://github.com/chalkos-dev/chalkos-router/commit/87bdba1c995ca28d5ae1cc5a1033dd46a7d32ec9))
+
+
+### Bug Fixes
+
+* **bgp:** leave out only lines of source-only route-maps ([#147](https://github.com/chalkos-dev/chalkos-router/issues/147)) ([5290887](https://github.com/chalkos-dev/chalkos-router/commit/5290887a398d7fe96c24896f30b71e66478441bb))
+* **dhcp6:** reconcile delegated routes in batches per routing table ([#148](https://github.com/chalkos-dev/chalkos-router/issues/148)) ([80e3885](https://github.com/chalkos-dev/chalkos-router/commit/80e38859d46513d98e5a3e2736e8d7b747e14d1a))
+* **dhcp6:** report failures to remove delegated prefix records ([#149](https://github.com/chalkos-dev/chalkos-router/issues/149)) ([66a53c5](https://github.com/chalkos-dev/chalkos-router/commit/66a53c5c81719138d803dd6af1ad1f38322ffe4b)), closes [#136](https://github.com/chalkos-dev/chalkos-router/issues/136)
+* **resolver:** patch a crash of Unbound by a malicious server ([#167](https://github.com/chalkos-dev/chalkos-router/issues/167)) ([d7a0aba](https://github.com/chalkos-dev/chalkos-router/commit/d7a0abadfc56ff7f5ae9ad5aa12e0d13e275e55c))
+* **upgrade:** ask every router that may take over a gateway ([#162](https://github.com/chalkos-dev/chalkos-router/issues/162)) ([f2eb0c0](https://github.com/chalkos-dev/chalkos-router/commit/f2eb0c08d057c23faa35bce6fdfd6e3b75656033))
+* **upgrade:** tell gateways of different LANs apart ([#165](https://github.com/chalkos-dev/chalkos-router/issues/165)) ([7993166](https://github.com/chalkos-dev/chalkos-router/commit/799316641fcb8646ce32ba52ddd7fe60d541a73b)), closes [#163](https://github.com/chalkos-dev/chalkos-router/issues/163)
+
+
+### Dependencies
+
+* update chalkos to v0.38.0 ([#156](https://github.com/chalkos-dev/chalkos-router/issues/156)) ([43a7784](https://github.com/chalkos-dev/chalkos-router/commit/43a77848a2029364491588596e4330e977324f62))
+* update chalkos to v0.39.0 ([#160](https://github.com/chalkos-dev/chalkos-router/issues/160)) ([9ed5697](https://github.com/chalkos-dev/chalkos-router/commit/9ed5697a05ade6d9e48a5e2ed7cd33fbc31fdb05))
+* update chalkos to v0.40.0 ([#164](https://github.com/chalkos-dev/chalkos-router/issues/164)) ([ff2c47d](https://github.com/chalkos-dev/chalkos-router/commit/ff2c47d7370ce1fb7e6535ed7490c1c4f71d3f13))
+* update chalkos to v0.40.1 ([#169](https://github.com/chalkos-dev/chalkos-router/issues/169)) ([0d2aa28](https://github.com/chalkos-dev/chalkos-router/commit/0d2aa28e9e3cba20f1516bac49e5baea8a4171b2))
+
 ## [0.17.2](https://github.com/chalkos-dev/chalkos-router/compare/v0.17.1...v0.17.2) (2026-12-14)
 
 
