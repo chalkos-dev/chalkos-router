@@ -44,11 +44,16 @@ You need:
   as with `chalkctl router routes --node r1` and `--node r2`. A route that only the rebooting
   router carries is gone while it reboots.
 - every virtual router of a router also run by another router of its link, with the same
-  addresses. The gate checks that another router runs each virtual router ID and family as
-  `Backup`, not that it holds the same addresses, so compare the routers' virtual routers with
-  `chalkctl node diag r1 vrrp` and `chalkctl node diag r2 vrrp`, which print their addresses. A
-  virtual address that only the rebooting router holds is gone from the start of the hold until
-  the run's `bgp-restore` ends it.
+  addresses. The gate checks that another router runs each virtual router as `Backup`, with the
+  same ID and family and at least one of its addresses, so gateways of different LANs may have the
+  same ID. It does not check that all addresses are the same, so compare the routers' virtual
+  routers with `chalkctl node diag r1 vrrp` and `chalkctl node diag r2 vrrp`, which print their
+  addresses. A virtual address that only the rebooting router holds is gone from the start of the
+  hold until the run's `bgp-restore` ends it.
+
+  While a router of the cluster still runs an image whose facts lack the addresses, the gate
+  compares the ID and family alone. Until all routers are upgraded, make sure yourself that each
+  gateway has a backup on its own LAN if LANs use the same ID.
 
 With BGP turned off in the image, `chalkos.router.bgp.enable = false`, the routers have nothing to
 hold, and they upgrade as any chalkos node does.

@@ -242,8 +242,26 @@
         "facts": {
           "additionalProperties": false,
           "properties": {
+            "backupOf": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "bgp": {
               "type": "boolean"
+            },
+            "masterOf": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "peers": {
               "items": {
@@ -342,7 +360,9 @@
             }
           },
           "required": [
+            "backupOf",
             "bgp",
+            "masterOf",
             "peers",
             "shutdown",
             "vrrp"
@@ -352,7 +372,9 @@
             "bgp",
             "shutdown",
             "peers",
-            "vrrp"
+            "vrrp",
+            "masterOf",
+            "backupOf"
           ]
         },
         "name": "facts",

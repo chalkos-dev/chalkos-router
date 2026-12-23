@@ -265,7 +265,7 @@ chalkctl node diag r1 vrrp
 Before a router reboots in an upgrade, it shuts its virtual routers down, so a master advertises
 priority 0 and the other router takes the addresses within a fraction of a second. The run goes
 ahead only while another router runs each virtual router the rebooting one is master of as
-`Backup`, by the routers' facts, and while each virtual router of the router it asks is `Master` or
+`Backup`, with the same ID and at least one of its addresses, by the routers' facts, and while each virtual router of the router it asks is `Master` or
 `Backup`. The router it asks also needs an established BGP session in the VRF of each virtual
 router it takes over, when that VRF has sessions, so the gateway keeps an upstream for its LAN.
 [Upgrade routers](../operate/upgrade.md) describes the run.

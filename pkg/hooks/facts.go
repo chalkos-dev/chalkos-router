@@ -17,6 +17,11 @@ type Facts struct {
 	Peers []PeerFact `json:"peers"`
 	// VRRP are the virtual routers of each family.
 	VRRP []VRRPFact `json:"vrrp"`
+	// MasterOf and BackupOf are the gateways that the router is master of and runs as backup, one
+	// "<vrid> (<family>) <address>" for each virtual address. The address tells apart gateways of
+	// different links that have the same ID.
+	MasterOf []string `json:"masterOf"`
+	BackupOf []string `json:"backupOf"`
 }
 
 // VRRPFact is a virtual router of one family in the facts.
@@ -58,12 +63,18 @@ func (h *Hooks) Facts(ctx context.Context, c hook.Call, _ hook.None) hook.Result
 	if err != nil {
 		return hook.Retry[Facts](retryAfter, "%v", err)
 	}
-	f := Facts{BGP: h.o.Vtysh != "", Shutdown: shutdown, Peers: []PeerFact{}, VRRP: []VRRPFact{}}
+	f := Facts{BGP: h.o.Vtysh != "", Shutdown: shutdown, Peers: []PeerFact{}, VRRP: []VRRPFact{}, MasterOf: []string{}, BackupOf: []string{}}
 	for _, p := range peers {
 		f.Peers = append(f.Peers, PeerFact{Node: c.Self, VRF: p.VRF, Name: p.Name, Neighbor: p.Neighbor, State: p.State, Established: p.State == "Established", Shutdown: p.Shutdown, EverEstablished: p.Connections > 0})
 	}
 	for _, r := range routers {
 		f.VRRP = append(f.VRRP, VRRPFact{Interface: r.Interface, VRID: r.VRID, Family: r.Family, State: r.State})
+		switch r.State {
+		case "Master":
+			f.MasterOf = append(f.MasterOf, gatewaysOf(r)...)
+		case "Backup":
+			f.BackupOf = append(f.BackupOf, gatewaysOf(r)...)
+		}
 	}
 	return hook.OK(f, "%d BGP sessions, %d established%s", len(f.Peers), established(peers), running(routers))
 }

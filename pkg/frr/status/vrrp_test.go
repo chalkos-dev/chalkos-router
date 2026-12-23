@@ -16,9 +16,9 @@ func TestParseVRRP(t *testing.T) {
 	}
 	got, err := ParseVRRP(data)
 	want := []*VRRPRouter{
-		{Interface: "guest0", VRID: 2, Family: "ipv4", State: "Initialize", Priority: 100},
-		{Interface: "lan0", VRID: 1, Family: "ipv4", State: "Master", Priority: 200},
-		{Interface: "lan0", VRID: 1, Family: "ipv6", State: "Master", Priority: 200},
+		{Interface: "guest0", VRID: 2, Family: "ipv4", State: "Initialize", Priority: 100, Addresses: []string{"198.51.100.1"}},
+		{Interface: "lan0", VRID: 1, Family: "ipv4", State: "Master", Priority: 200, Addresses: []string{"192.0.2.1"}},
+		{Interface: "lan0", VRID: 1, Family: "ipv6", State: "Master", Priority: 200, Addresses: []string{"2001:db8:1::1"}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("ParseVRRP = %+v, %v", got, err)

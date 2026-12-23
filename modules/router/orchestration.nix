@@ -29,19 +29,25 @@
 let
   inherit (chalkosLib) cel on;
   hooks = config.chalkos.hooks;
-  # The arguments of peer-carries. masters lists the virtual routers that the target is master of.
-  # backups lists, for each other router, those it runs as backup. Both come from the routers' facts,
-  # as "<vrid> (<family>)". A router uses each virtual router ID only once. Routers of different
-  # links that use the same ID are not told apart.
+  # Whether the facts of all routers have masterOf and backupOf, which routers of older images lack.
+  # Until then, the gates compare virtual routers by ID and family alone, and take a gateway of
+  # another link that has the same ID for the same one.
+  haveGateways = "cluster.nodes.all(n, !has(n.status.router) || has(n.status.router.backupOf))";
+  # The arguments of peer-carries. masters lists the gateways that the target is master of. backups
+  # lists, for each other router, those it runs as backup. Both come from the routers' facts, as
+  # "<vrid> (<family>) <address>", or without the address while a router's facts lack it.
   peerCarriesArgs = {
     away = cel "target.name";
     masters = cel ''
-      has(target.status.router) ? target.status.router.vrrp.filter(v, v.state == "Master")
-        .map(v, string(v.vrid) + " (" + v.family + ")") : []
+      !has(target.status.router) ? [] : ${haveGateways} ? target.status.router.masterOf :
+        target.status.router.vrrp.filter(v, v.state == "Master").map(v, string(v.vrid) + " (" + v.family + ")")
     '';
     backups = cel ''
-      cluster.nodes.filter(n, n.name != target.name && n.role.member && has(n.status.router))
-        .map(n, n.status.router.vrrp.filter(v, v.state == "Backup").map(v, string(v.vrid) + " (" + v.family + ")"))
+      ${haveGateways} ?
+        cluster.nodes.filter(n, n.name != target.name && n.role.member && has(n.status.router))
+          .map(n, n.status.router.backupOf) :
+        cluster.nodes.filter(n, n.name != target.name && n.role.member && has(n.status.router))
+          .map(n, n.status.router.vrrp.filter(v, v.state == "Backup").map(v, string(v.vrid) + " (" + v.family + ")"))
     '';
   };
 in
@@ -50,7 +56,7 @@ in
     chalkos.orchestration = {
       # The facts are node.status.router:
       #   {bgp, shutdown, peers: [{node, vrf, name, neighbor, state, established, shutdown,
-      #   everEstablished}], vrrp: [{interface, vrid, family, state}]}
+      #   everEstablished}], vrrp: [{interface, vrid, family, state}], masterOf, backupOf}
       facts = hooks.facts;
       roles.member = cel "true";
       order = [
@@ -89,8 +95,9 @@ in
             (hooks.peer-carries.on
               (on.each (cel ''
                 role.member && node.name != target.name && has(node.status.router) && has(target.status.router) &&
-                node.status.router.vrrp.exists(b, b.state == "Backup" &&
-                  target.status.router.vrrp.exists(m, m.state == "Master" && m.vrid == b.vrid && m.family == b.family))
+                (${haveGateways} ? node.status.router.backupOf.exists(b, b in target.status.router.masterOf) :
+                  node.status.router.vrrp.exists(b, b.state == "Backup" &&
+                    target.status.router.vrrp.exists(m, m.state == "Master" && m.vrid == b.vrid && m.family == b.family)))
               ''))
               {
                 when = cel "cluster.nodes.filter(n, n.role.member).size() > 2";

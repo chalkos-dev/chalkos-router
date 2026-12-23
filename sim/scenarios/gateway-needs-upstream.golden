@@ -1,6 +1,7 @@
 wave 1: r1
 wave 2: r2
 wave 3: r3
+wave 4: r4
 cluster: health OK
 cluster: settle 30s: OK
 r1: installing router-2, which it pulls from registry.test/router-2
@@ -44,5 +45,18 @@ r3: ready gate routing on r3: OK ""
 r3: runs router-2, found healthy
 r3: afterReboot action bgp-restore on r3: OK ""
 cluster: settle 30s: OK
-upgraded 3 nodes to router-2
+r4: installing router-2, which it pulls from registry.test/router-2
+r4: installed router-2, staged as chalkos_2.efi
+r4: beforeReboot gate peer-carries on r1: OK ""
+r4: beforeReboot action bgp-shutdown on r4: OK ""
+r4: activated router-2, which boots next as chalkos_2+3.efi
+r4: rebooting into router-2
+r4: ready gate routing on r4: RETRY 5s ""
+r4: routing on r4 answered RETRY 5s: 
+r4: expected degradation: facts.peers.all(p, p.established || p.shutdown || !p.everEstablished), 10s of 15m
+r4: ready gate routing on r4: OK ""
+r4: runs router-2, found healthy
+r4: afterReboot action bgp-restore on r4: OK ""
+cluster: settle 30s: OK
+upgraded 4 nodes to router-2
 run Succeeded
