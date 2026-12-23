@@ -31,7 +31,8 @@ let
   hooks = config.chalkos.hooks;
   # The arguments of peer-carries. masters lists the virtual routers that the target is master of.
   # backups lists, for each other router, those it runs as backup. Both come from the routers' facts,
-  # as "<vrid> (<family>)". A router uses each virtual router ID only once, so the link is not needed.
+  # as "<vrid> (<family>)". A router uses each virtual router ID only once. Routers of different
+  # links that use the same ID are not told apart.
   peerCarriesArgs = {
     away = cel "target.name";
     masters = cel ''
