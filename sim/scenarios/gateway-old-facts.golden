@@ -1,0 +1,48 @@
+wave 1: r1
+wave 2: r2
+wave 3: r3
+cluster: health OK
+cluster: settle 30s: OK
+r1: installing router-2, which it pulls from registry.test/router-2
+r1: installed router-2, staged as chalkos_2.efi
+r1: beforeReboot gate peer-carries on r2: OK ""
+r1: beforeReboot gate peer-carries on r3: DENIED router/PEER_DOWN ""
+r1: beforeReboot gate peer-carries on r3: OK ""
+r1: beforeReboot action bgp-shutdown on r1: OK ""
+r1: activated router-2, which boots next as chalkos_2+3.efi
+r1: rebooting into router-2
+r1: ready gate routing on r1: RETRY 5s ""
+r1: routing on r1 answered RETRY 5s: 
+r1: expected degradation: facts.peers.all(p, p.established || p.shutdown || !p.everEstablished), 1m40s of 15m
+r1: ready gate routing on r1: OK ""
+r1: runs router-2, found healthy
+r1: afterReboot action bgp-restore on r1: OK ""
+cluster: settle 30s: OK
+r2: installing router-2, which it pulls from registry.test/router-2
+r2: installed router-2, staged as chalkos_2.efi
+r2: beforeReboot gate peer-carries on r1: OK ""
+r2: beforeReboot action bgp-shutdown on r2: OK ""
+r2: activated router-2, which boots next as chalkos_2+3.efi
+r2: rebooting into router-2
+r2: ready gate routing on r2: RETRY 5s ""
+r2: routing on r2 answered RETRY 5s: 
+r2: expected degradation: facts.peers.all(p, p.established || p.shutdown || !p.everEstablished), 10s of 15m
+r2: ready gate routing on r2: OK ""
+r2: runs router-2, found healthy
+r2: afterReboot action bgp-restore on r2: OK ""
+cluster: settle 30s: OK
+r3: installing router-2, which it pulls from registry.test/router-2
+r3: installed router-2, staged as chalkos_2.efi
+r3: beforeReboot gate peer-carries on r1: OK ""
+r3: beforeReboot action bgp-shutdown on r3: OK ""
+r3: activated router-2, which boots next as chalkos_2+3.efi
+r3: rebooting into router-2
+r3: ready gate routing on r3: RETRY 5s ""
+r3: routing on r3 answered RETRY 5s: 
+r3: expected degradation: facts.peers.all(p, p.established || p.shutdown || !p.everEstablished), 10s of 15m
+r3: ready gate routing on r3: OK ""
+r3: runs router-2, found healthy
+r3: afterReboot action bgp-restore on r3: OK ""
+cluster: settle 30s: OK
+upgraded 3 nodes to router-2
+run Succeeded

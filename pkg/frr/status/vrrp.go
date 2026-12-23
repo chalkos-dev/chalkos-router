@@ -20,6 +20,8 @@ type VRRPRouter struct {
 	Priority int    `json:"priority"`
 	// Shutdown is set if the virtual router is shut down, for example during the hold of a reboot.
 	Shutdown bool `json:"shutdown"`
+	// Addresses are the virtual addresses of the family, without a prefix length.
+	Addresses []string `json:"addresses"`
 }
 
 // Running reports whether vrrpd runs the virtual router as master or backup.
@@ -58,7 +60,7 @@ func ParseVRRP(data []byte) ([]*VRRPRouter, error) {
 			if len(f.Addresses) == 0 {
 				continue
 			}
-			out = append(out, &VRRPRouter{Interface: r.Interface, VRID: r.VRID, Family: f.name, State: f.Status, Priority: f.Priority, Shutdown: r.Shutdown})
+			out = append(out, &VRRPRouter{Interface: r.Interface, VRID: r.VRID, Family: f.name, State: f.Status, Priority: f.Priority, Shutdown: r.Shutdown, Addresses: f.Addresses})
 		}
 	}
 	return out, nil

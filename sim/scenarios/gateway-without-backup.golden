@@ -1,0 +1,16 @@
+wave 1: r1
+wave 2: r2
+cluster: health OK
+cluster: settle 30s: OK
+r1: installing router-2, which it pulls from registry.test/router-2
+r1: installed router-2, staged as chalkos_2.efi
+r1: beforeReboot gate peer-carries on r2: DENIED router/PEER_DOWN ""
+run: paused: GateTimeout at a safe point (before r1's hold); resumes 30s after the cluster is healthy
+cluster: settle 30s: OK
+run: resumed
+r1: beforeReboot gate peer-carries on r2: DENIED router/PEER_DOWN ""
+run: paused: GateTimeout at a safe point (before r1's hold); resumes 30s after the cluster is healthy
+cluster: settle 30s: OK
+run: resumed
+r1: beforeReboot gate peer-carries on r2: DENIED router/PEER_DOWN ""
+run Paused (GateTimeout): paused edge-20000101-1 before r1's hold: DENIED router/PEER_DOWN

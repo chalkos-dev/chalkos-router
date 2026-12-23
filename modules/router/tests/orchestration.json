@@ -166,8 +166,8 @@
         {
           "args": {
             "away": "target.name",
-            "backups": "cluster.nodes.filter(n, n.name != target.name && n.role.member && has(n.status.router))\n  .map(n, n.status.router.vrrp.filter(v, v.state == \"Backup\").map(v, string(v.vrid) + \" (\" + v.family + \")\"))\n",
-            "masters": "has(target.status.router) ? target.status.router.vrrp.filter(v, v.state == \"Master\")\n  .map(v, string(v.vrid) + \" (\" + v.family + \")\") : []\n"
+            "backups": "cluster.nodes.all(n, !has(n.status.router) || has(n.status.router.backupOf)) ?\n  cluster.nodes.filter(n, n.name != target.name && n.role.member && has(n.status.router))\n    .map(n, n.status.router.backupOf) :\n  cluster.nodes.filter(n, n.name != target.name && n.role.member && has(n.status.router))\n    .map(n, n.status.router.vrrp.filter(v, v.state == \"Backup\").map(v, string(v.vrid) + \" (\" + v.family + \")\"))\n",
+            "masters": "!has(target.status.router) ? [] : cluster.nodes.all(n, !has(n.status.router) || has(n.status.router.backupOf)) ? target.status.router.masterOf :\n  target.status.router.vrrp.filter(v, v.state == \"Master\").map(v, string(v.vrid) + \" (\" + v.family + \")\")\n"
           },
           "disruptive": {
             "reason": "\"no other router carries the routes and virtual addresses while \" + target.name + \" reboots\"",
@@ -181,12 +181,12 @@
         {
           "args": {
             "away": "target.name",
-            "backups": "cluster.nodes.filter(n, n.name != target.name && n.role.member && has(n.status.router))\n  .map(n, n.status.router.vrrp.filter(v, v.state == \"Backup\").map(v, string(v.vrid) + \" (\" + v.family + \")\"))\n",
-            "masters": "has(target.status.router) ? target.status.router.vrrp.filter(v, v.state == \"Master\")\n  .map(v, string(v.vrid) + \" (\" + v.family + \")\") : []\n"
+            "backups": "cluster.nodes.all(n, !has(n.status.router) || has(n.status.router.backupOf)) ?\n  cluster.nodes.filter(n, n.name != target.name && n.role.member && has(n.status.router))\n    .map(n, n.status.router.backupOf) :\n  cluster.nodes.filter(n, n.name != target.name && n.role.member && has(n.status.router))\n    .map(n, n.status.router.vrrp.filter(v, v.state == \"Backup\").map(v, string(v.vrid) + \" (\" + v.family + \")\"))\n",
+            "masters": "!has(target.status.router) ? [] : cluster.nodes.all(n, !has(n.status.router) || has(n.status.router.backupOf)) ? target.status.router.masterOf :\n  target.status.router.vrrp.filter(v, v.state == \"Master\").map(v, string(v.vrid) + \" (\" + v.family + \")\")\n"
           },
           "hook": "peer-carries",
           "on": {
-            "each": "role.member && node.name != target.name && has(node.status.router) && has(target.status.router) &&\nnode.status.router.vrrp.exists(b, b.state == \"Backup\" &&\n  target.status.router.vrrp.exists(m, m.state == \"Master\" && m.vrid == b.vrid && m.family == b.family))\n"
+            "each": "role.member && node.name != target.name && has(node.status.router) && has(target.status.router) &&\n(cluster.nodes.all(n, !has(n.status.router) || has(n.status.router.backupOf)) ? node.status.router.backupOf.exists(b, b in target.status.router.masterOf) :\n  node.status.router.vrrp.exists(b, b.state == \"Backup\" &&\n    target.status.router.vrrp.exists(m, m.state == \"Master\" && m.vrid == b.vrid && m.family == b.family)))\n"
           },
           "when": "cluster.nodes.filter(n, n.role.member).size() > 2"
         }

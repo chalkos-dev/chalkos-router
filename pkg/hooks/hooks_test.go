@@ -553,6 +553,12 @@ func TestVirtualRouters(t *testing.T) {
 	if vrrp, _ := facts["vrrp"].([]any); len(vrrp) != 3 || !reflect.DeepEqual(vrrp[1], map[string]any{"interface": "lan0", "vrid": float64(1), "family": "ipv4", "state": "Master"}) {
 		t.Errorf("facts = %v", facts)
 	}
+	if !reflect.DeepEqual(facts["masterOf"], []any{"1 (ipv4) 192.0.2.1", "1 (ipv6) 2001:db8:1::1"}) || !reflect.DeepEqual(facts["backupOf"], []any{}) {
+		t.Errorf("facts of the master = %v", facts)
+	}
+	if facts := call(t, backup, "facts", nil).GetFacts().AsMap(); !reflect.DeepEqual(facts["backupOf"], []any{"2 (ipv4) 198.51.100.1"}) {
+		t.Errorf("facts of the backup = %v", facts)
+	}
 
 	// The router away is master of a virtual router that no other router backs up according to the
 	// facts.
@@ -564,6 +570,21 @@ func TestVirtualRouters(t *testing.T) {
 
 	if r := call(t, backup, "peer-carries", map[string]any{"away": "r2", "masters": []any{"1 (ipv4)"}, "backups": []any{[]any{"1 (ipv4)"}}}); r.GetResult() != hookv1.RunResponse_RESULT_OK {
 		t.Errorf("peer-carries with each of away's virtual routers backed = %v", r)
+	}
+
+	// The backup of another link's gateway with the same ID does not count. One address in common is
+	// enough while the routers get a change of the addresses one at a time.
+	for _, tc := range []struct {
+		backups []any
+		denied  string
+	}{
+		{[]any{"1 (ipv4) 203.0.113.1"}, "1 (ipv4) 192.0.2.1, 1 (ipv4) 192.0.2.9"},
+		{[]any{"1 (ipv4) 192.0.2.1"}, ""},
+	} {
+		r := call(t, backup, "peer-carries", map[string]any{"away": "r2", "masters": []any{"1 (ipv4) 192.0.2.1", "1 (ipv4) 192.0.2.9"}, "backups": []any{tc.backups}})
+		if ok := r.GetResult() == hookv1.RunResponse_RESULT_OK; ok != (tc.denied == "") || !ok && !strings.HasSuffix(r.GetMessage(), "is master of: "+tc.denied) {
+			t.Errorf("peer-carries with the backups %v = %v", tc.backups, r)
+		}
 	}
 
 	// If the image's FRR does not run vrrpd, vtysh is not asked for virtual routers.

@@ -1,0 +1,21 @@
+# r3 runs an older image, whose facts lack the gateways' addresses. The gates compare the ID alone, so
+# r1 still finds its backup r3 and waits until r3 has an upstream.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: gateway-old-facts
+model: ../model.yaml
+clusters:
+  - name: edge
+    config: router.yaml
+    nodes:
+      - {name: r1, state: {gateway: Master}}
+      - {name: r2}
+      - {name: r3, state: {gateway: Backup, upstreamFrom: 121s, oldFacts: true}}
+images: [{name: router-2}]
+runs:
+  - {name: upgrade, cluster: edge, kind: upgrade, image: router-2}
+golden: gateway-old-facts.golden
+expect:
+  - called: {hook: peer-carries, on: r3, target: r1, result: DENIED}
+  - order: ["hook peer-carries on r3 for r1: OK", hook bgp-shutdown on r1, reboot r1]
+  - run: {name: upgrade, state: Succeeded}

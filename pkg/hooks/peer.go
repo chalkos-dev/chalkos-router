@@ -10,20 +10,50 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
-// PeerCarriesArgs has the router that is about to reboot, the virtual routers it is master of, and
-// those that each other router runs as backup. They come from the cluster's facts and have the form
-// "vrid (family)".
+// PeerCarriesArgs has the router that is about to reboot, the gateways it is master of, and those
+// that each other router runs as backup. They come from the cluster's facts and have the form
+// "<vrid> (<family>) <address>", one for each virtual address. They have no address while a router of
+// the cluster runs an image whose facts lack it.
 type PeerCarriesArgs struct {
 	Away    string     `json:"away"`
 	Masters []string   `json:"masters"`
 	Backups [][]string `json:"backups"`
 }
 
-// uncovered returns the virtual routers that away is master of and no other router runs as backup.
+// virtualRouter returns a virtual router's ID and family, as "<vrid> (<family>)".
+func virtualRouter(r *status.VRRPRouter) string {
+	return fmt.Sprintf("%d (%s)", r.VRID, r.Family)
+}
+
+// gatewaysOf returns a virtual router's gateways as in the facts, one for each address.
+func gatewaysOf(r *status.VRRPRouter) []string {
+	var out []string
+	for _, a := range r.Addresses {
+		out = append(out, virtualRouter(r)+" "+a)
+	}
+	return out
+}
+
+// withoutAddress returns the "<vrid> (<family>)" of a gateway.
+func withoutAddress(gateway string) string {
+	id, family, _ := strings.Cut(gateway, " ")
+	family, _, _ = strings.Cut(family, " ")
+	return id + " " + family
+}
+
+// uncovered returns the gateways that away is master of and no other router runs as backup. One
+// address in common is enough for a virtual router, because routers get a change of its addresses
+// one at a time.
 func (a PeerCarriesArgs) uncovered() []string {
+	covered := map[string]bool{}
+	for _, m := range a.Masters {
+		if slices.ContainsFunc(a.Backups, func(b []string) bool { return slices.Contains(b, m) }) {
+			covered[withoutAddress(m)] = true
+		}
+	}
 	var out []string
 	for _, m := range a.Masters {
-		if !slices.ContainsFunc(a.Backups, func(b []string) bool { return slices.Contains(b, m) }) {
+		if !covered[withoutAddress(m)] {
 			out = append(out, m)
 		}
 	}
@@ -80,7 +110,7 @@ func (a PeerCarriesArgs) taken(routers []*status.VRRPRouter) []*status.VRRPRoute
 	// The virtual routers that this router takes over from away. Their VRFs need an upstream.
 	var taken []*status.VRRPRouter
 	for _, r := range routers {
-		if slices.Contains(a.Masters, fmt.Sprintf("%d (%s)", r.VRID, r.Family)) {
+		if slices.ContainsFunc(append(gatewaysOf(r), virtualRouter(r)), func(g string) bool { return slices.Contains(a.Masters, g) }) {
 			taken = append(taken, r)
 		}
 	}

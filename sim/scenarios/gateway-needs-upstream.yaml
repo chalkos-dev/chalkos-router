@@ -1,5 +1,6 @@
 # r1 is master of a gateway that only r3 backs up, and r3 has no upstream for it at first. r2 is ready
-# but does not run the gateway. r1 waits until r3 has its upstream.
+# but does not run the gateway. r1 waits until r3 has its upstream. r4 backs up a gateway of another
+# LAN with the same ID and has no upstream for it either. r1 does not wait for r4.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: gateway-needs-upstream
@@ -10,7 +11,8 @@ clusters:
     nodes:
       - {name: r1, state: {gateway: Master}}
       - {name: r2}
-      - {name: r3, state: {gateway: Backup, upstreamFrom: 2m}}
+      - {name: r3, state: {gateway: Backup, upstreamFrom: 121s}}
+      - {name: r4, state: {gateway: Backup, address: 198.51.100.1, upstreamFrom: 24h}}
 images: [{name: router-2}]
 runs:
   - {name: upgrade, cluster: edge, kind: upgrade, image: router-2}
@@ -18,5 +20,6 @@ golden: gateway-needs-upstream.golden
 expect:
   - called: {hook: peer-carries, on: r2, target: r1, result: OK}
   - called: {hook: peer-carries, on: r3, target: r1, result: DENIED}
+  - notCalled: {hook: peer-carries, on: r4, target: r1}
   - order: ["hook peer-carries on r3 for r1: OK", hook bgp-shutdown on r1, reboot r1]
   - run: {name: upgrade, state: Succeeded}
