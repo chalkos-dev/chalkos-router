@@ -60,7 +60,8 @@ priorities stand for numbers, which the
 | postrouting | the highest | conntrack's own | Confirms a new connection, which enters conntrack's table. |
 
 The renderer writes a chain only when a document needs it. A router without a zone has no
-`ct-prerouting`, and one without `PolicyRoute` documents marks nothing.
+`ct-prerouting`. A router marks nothing if it has neither a `PolicyRoute` document nor a `NextHop`
+with `routeReplies: true`.
 
 ### A zone before the lookup
 

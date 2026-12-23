@@ -232,7 +232,9 @@ look for.
 | The descriptor and the hook table as the image carries them | `modules/router/tests/orchestration.json`, `modules/router/tests/hooks.json` |
 
 The hooks ask FRR through vtysh and the kernel through netlink at every call. No program of the
-flavor keeps state between two calls, except the two files.
+flavor keeps state between two calls, except the two files. A restore whose reload of FRR fails
+leaves a third, `/run/router/bgp-shutdown.restoring`. The next `bgp-restore` or `release-hold`
+finds it and reloads FRR again.
 
 ## Check yourself
 
