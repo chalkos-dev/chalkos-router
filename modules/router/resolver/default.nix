@@ -73,7 +73,17 @@ in
       # Removes unbound-control-setup, a shell script that creates keys for remote control over TLS.
       # unbound-control uses a local socket here. The script has to go after the fixup phase,
       # because preFixup runs the install a second time and wraps the script.
+      #
+      # The patch fixes a crash that an authoritative server can cause with one response. Unbound
+      # 1.26.3 has the fix, so the patch can go once nixpkgs has that version.
       package = pkgs.unbound-with-systemd.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [
+          (pkgs.fetchurl {
+            name = "CVE-2026-129515.patch";
+            url = "https://nlnetlabs.nl/downloads/unbound/patch_CVE-2026-129515.diff";
+            hash = "sha256-/WJM4/HN3xZc4E88cJ5ppEKxGhKGmovS0NgNEFpnIcs=";
+          })
+        ];
         postFixup = (old.postFixup or "") + ''
           rm -f $out/bin/unbound-control-setup $out/bin/.unbound-control-setup-wrapped*
         '';
