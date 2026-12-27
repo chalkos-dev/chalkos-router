@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.3](https://github.com/chalkos-dev/chalkos-router/compare/v0.18.2...v0.18.3) (2026-12-27)
+
+
+### Dependencies
+
+* update chalkos to v0.42.0 ([#181](https://github.com/chalkos-dev/chalkos-router/issues/181)) ([2ae13c1](https://github.com/chalkos-dev/chalkos-router/commit/2ae13c145d01ae07e1baf2230dc47ced7d94afea))
+
 ## [0.18.2](https://github.com/chalkos-dev/chalkos-router/compare/v0.18.1...v0.18.2) (2026-12-26)
 
 
